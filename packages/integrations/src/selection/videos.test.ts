@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { known } from "../candidate-fields.js";
-import { videoSelectionSchema } from "./contracts.js";
-import { rankVideoCandidates, classifyVideoLabel } from "./videos.js";
+import { known } from "../candidate-fields.ts";
+import { videoSelectionSchema } from "./contracts.ts";
+import { rankVideoCandidates, classifyVideoLabel } from "./videos.ts";
 import {
   channelId,
   gameContext,
@@ -11,11 +11,11 @@ import {
   source,
   verification,
   video,
-} from "./fixtures.js";
+} from "./fixtures.ts";
 import {
   validateSelectionEvidence,
   validateSelectionPolicy,
-} from "./evidence.js";
+} from "./evidence.ts";
 
 const policy = { trustedYoutubeChannelIds: [channelId] };
 describe("video classification and identity", () => {

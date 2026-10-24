@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ProviderHttpError } from "../../http/index.js";
+import { ProviderHttpError } from "../../http/index.ts";
 
 export const externalIdSchema = z
   .string()
@@ -81,6 +81,16 @@ const relatedFields = [
   "parent_game",
   "version_parent",
 ];
+// Search/identity lookup retains release precision, but never expands platform releases.
+export const summaryFields = searchFields
+  .filter(
+    (field) =>
+      field !== "storyline" &&
+      !field.startsWith("release_dates.platform") &&
+      !field.startsWith("release_dates.release_region") &&
+      !field.startsWith("release_dates.status"),
+  )
+  .join(",");
 export const detailFields = [
   ...searchFields,
   "alternative_names.id",
@@ -135,5 +145,5 @@ export function searchQuery(input: z.output<typeof searchInputSchema>): string {
       ? [`game_type = (${[...new Set(input.gameTypeIds)].join(",")})`]
       : []),
   ];
-  return `fields ${searchFields.join(",")}; search "${input.query}"; ${filters.length ? `where ${filters.join(" & ")}; ` : ""}limit ${input.limit + 1}; offset ${input.offset};`;
+  return `fields ${summaryFields}; search "${input.query}"; ${filters.length ? `where ${filters.join(" & ")}; ` : ""}limit ${input.limit + 1}; offset ${input.offset};`;
 }

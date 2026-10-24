@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { titleDetailsCandidateSchema } from "../catalogue-candidates.js";
-import { gameDetailsCandidateSchema } from "../game-candidates.js";
-import { gameEnrichmentResultSchema } from "../game-supplements.js";
-import { createIgdbAdapter } from "../providers/igdb/adapter.js";
-import { createSteamAdapter } from "../providers/steam/adapter.js";
-import { createTmdbAdapter } from "../providers/tmdb/adapter.js";
+import { titleDetailsCandidateSchema } from "../catalogue-candidates.ts";
+import { gameDetailsCandidateSchema } from "../game-candidates.ts";
+import { gameEnrichmentResultSchema } from "../game-supplements.ts";
+import { createIgdbAdapter } from "../providers/igdb/adapter.ts";
+import { createSteamAdapter } from "../providers/steam/adapter.ts";
+import { createTmdbAdapter } from "../providers/tmdb/adapter.ts";
 
 // Explicit opt-in only. Normal tests/CI never make live provider calls.
 describe.skipIf(process.env["TOWNHAWLL_PROVIDER_SMOKE"] !== "1")(

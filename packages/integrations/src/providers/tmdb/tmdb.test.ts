@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { titleDetailsCandidateSchema } from "../../catalogue-candidates.js";
-import type { CandidateField } from "../../contracts.js";
-import { ProviderHttpError } from "../../http/index.js";
-import { providerIdentityKey, providerMappingKey } from "../../identity.js";
-import { createTmdbAdapter } from "./index.js";
-import { movie, person, series } from "./fixtures.js";
-import { normalizeTitle } from "./normalize.js";
-import { movieSchema } from "./schemas.js";
+import { titleDetailsCandidateSchema } from "../../catalogue-candidates.ts";
+import type { CandidateField } from "../../contracts.ts";
+import { ProviderHttpError } from "../../http/index.ts";
+import { providerIdentityKey, providerMappingKey } from "../../identity.ts";
+import { createTmdbAdapter } from "./index.ts";
+import { movie, person, series } from "./fixtures.ts";
+import { normalizeTitle } from "./normalize.ts";
+import { movieSchema } from "./schemas.ts";
 
 const instant = "2026-10-20T12:00:00.000Z";
 function value<T>(field: CandidateField<T>): T {
@@ -35,6 +35,39 @@ function setup(route: (url: URL) => unknown = () => movie) {
 }
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("TMDB lightweight exact identity lookups", () => {
+  it.each(["movie", "series"] as const)(
+    "retrieves %s identity data without appended sections or people requests",
+    async (type) => {
+      const t = setup((url) => {
+        expect(url.pathname).toBe(
+          type === "movie" ? "/3/movie/254" : "/3/tv/254",
+        );
+        expect(url.searchParams.has("append_to_response")).toBe(false);
+        return type === "movie" ? movie : { ...series, id: 254 };
+      });
+      const result =
+        type === "movie"
+          ? await t.adapter.getMovieSummary("254")
+          : await t.adapter.getSeriesSummary("254");
+      expect(result.identity).toEqual({
+        provider: "TMDB",
+        entity: type,
+        id: "254",
+      });
+      expect(result).not.toHaveProperty("people");
+      expect(result).not.toHaveProperty("recommendations");
+      expect(t.fetch).toHaveBeenCalledOnce();
+    },
+  );
+  it("rejects an unexpected identity in a summary response", async () => {
+    const t = setup(() => movie);
+    await expect(t.adapter.getMovieSummary("999")).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  });
 });
 
 describe("TMDB search", () => {

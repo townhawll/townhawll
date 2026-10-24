@@ -7,13 +7,13 @@ import {
   releaseDateSchema,
   sourceUrlSchema,
   titleCandidateSchema,
-} from "./contracts.js";
+} from "./contracts.ts";
 import {
   providerIdentityKey,
   providerIdentitySchema,
   providerMappingKey,
   type ProviderIdentity,
-} from "./identity.js";
+} from "./identity.ts";
 
 const identity = { provider: "TMDB", entity: "movie", id: "123" } as const;
 const provenance = {

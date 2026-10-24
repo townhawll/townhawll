@@ -1,13 +1,13 @@
 import { z } from "zod";
-import type { NormalizationPolicy } from "../../normalization/ratings.js";
+import type { NormalizationPolicy } from "../../normalization/ratings.ts";
 
-import { loadTmdbEnvironment } from "../../config.js";
+import { loadTmdbEnvironment } from "../../config.ts";
 import {
   createProviderHttpClient,
   ProviderHttpError,
   validateProviderResponse,
   type ProviderHttpOptions,
-} from "../../http/index.js";
+} from "../../http/index.ts";
 
 export type TmdbClientOptions = {
   normalization?: NormalizationPolicy;

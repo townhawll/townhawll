@@ -1,3 +1,3 @@
-export { createIgdbAdapter, type IgdbAdapter } from "./adapter.js";
-export type { IgdbClientOptions } from "./client.js";
-export type { IgdbDetailOptions, IgdbSearchInput } from "./queries.js";
+export { createIgdbAdapter, type IgdbAdapter } from "./adapter.ts";
+export type { IgdbClientOptions } from "./client.ts";
+export type { IgdbDetailOptions, IgdbSearchInput } from "./queries.ts";

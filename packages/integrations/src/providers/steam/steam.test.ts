@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { CandidateField } from "../../contracts.js";
-import { gameDetailsCandidateSchema } from "../../game-candidates.js";
-import { gameSupplementCandidateSchema } from "../../game-supplements.js";
+import type { CandidateField } from "../../contracts.ts";
+import { gameDetailsCandidateSchema } from "../../game-candidates.ts";
+import { gameSupplementCandidateSchema } from "../../game-supplements.ts";
 import {
   steamAppIdentitySchema,
   type SteamAppIdentity,
-} from "../../identity.js";
-import { game as igdbGame } from "../igdb/fixtures.js";
-import { normalizeGame } from "../igdb/normalize.js";
-import { gameSchema } from "../igdb/schemas.js";
-import { app, instant } from "./fixtures.js";
-import { createSteamAdapter } from "./index.js";
-import type { SteamClientOptions } from "./client.js";
+} from "../../identity.ts";
+import { game as igdbGame } from "../igdb/fixtures.ts";
+import { normalizeGame } from "../igdb/normalize.ts";
+import { gameSchema } from "../igdb/schemas.ts";
+import { app, instant } from "./fixtures.ts";
+import { createSteamAdapter } from "./index.ts";
+import type { SteamClientOptions } from "./client.ts";
 
 const identity: SteamAppIdentity = {
   provider: "STEAM",

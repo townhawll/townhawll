@@ -1,6 +1,6 @@
-import type { CandidateField, TitleCandidate } from "../contracts.js";
-import { providerIdentityKey, type ProviderIdentity } from "../identity.js";
-import type { ScoreFactor } from "./contracts.js";
+import type { CandidateField, TitleCandidate } from "../contracts.ts";
+import { providerIdentityKey, type ProviderIdentity } from "../identity.ts";
+import type { ScoreFactor } from "./contracts.ts";
 
 export type SelectionContext = {
   identity: ProviderIdentity;

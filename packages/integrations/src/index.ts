@@ -1,16 +1,16 @@
 // Pure contracts only. Privileged transport/config require explicit server subpaths.
-export * from "./contracts.js";
-export * from "./catalogue-candidates.js";
-export * from "./game-candidates.js";
-export * from "./game-supplements.js";
+export * from "./contracts.ts";
+export * from "./catalogue-candidates.ts";
+export * from "./game-candidates.ts";
+export * from "./game-supplements.ts";
 export {
   providerIdentitySchema,
   providerIdentityKey,
   providerMappingKey,
   steamAppIdentitySchema,
-} from "./identity.js";
+} from "./identity.ts";
 export type {
   CatalogueProvider,
   ProviderIdentity,
   SteamAppIdentity,
-} from "./identity.js";
+} from "./identity.ts";

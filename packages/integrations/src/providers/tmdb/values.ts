@@ -1,15 +1,15 @@
 import { z } from "zod";
 
-import type { CandidateField, Provenance } from "../../contracts.js";
-import type { TitleDetailsCandidate } from "../../catalogue-candidates.js";
-import type { ProviderIdentity } from "../../identity.js";
-import { known, missing } from "../../candidate-fields.js";
-export { known, missing, field, mapField } from "../../candidate-fields.js";
+import type { CandidateField, Provenance } from "../../contracts.ts";
+import type { TitleDetailsCandidate } from "../../catalogue-candidates.ts";
+import type { ProviderIdentity } from "../../identity.ts";
+import { known, missing } from "../../candidate-fields.ts";
+export { known, missing, field, mapField } from "../../candidate-fields.ts";
 export {
   cleanText as clean,
   normalizeLanguageCode as language,
   normalizeCountryCode as country,
-} from "../../normalization/text.js";
+} from "../../normalization/text.ts";
 
 type TmdbIdentity = Extract<ProviderIdentity, { provider: "TMDB" }>;
 export type NormalizationContext = {

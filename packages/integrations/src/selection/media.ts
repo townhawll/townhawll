@@ -1,6 +1,6 @@
-import type { MediaCandidate } from "../contracts.js";
-import { providerIdentityKey } from "../identity.js";
-import { normalizeLanguageCode } from "../normalization/text.js";
+import type { MediaCandidate } from "../contracts.ts";
+import { providerIdentityKey } from "../identity.ts";
+import { normalizeLanguageCode } from "../normalization/text.ts";
 import {
   belongsToTitle,
   clamp,
@@ -10,13 +10,13 @@ import {
   languagePreference,
   round,
   type SelectionContext,
-} from "./common.js";
+} from "./common.ts";
 import type {
   MediaEvaluation,
   MediaSelection,
   ScoreFactor,
   SelectionReason,
-} from "./contracts.js";
+} from "./contracts.ts";
 import {
   mediaCandidateKey,
   validateSelectionEvidence,
@@ -24,7 +24,7 @@ import {
   type MediaEvidence,
   type SelectionPolicy,
   type VisualSignals,
-} from "./evidence.js";
+} from "./evidence.ts";
 
 type Purpose = MediaEvaluation["purpose"];
 const targetRatio = 16 / 9;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { mediaCandidateSchema, videoCandidateSchema } from "../contracts.js";
-import { videoEvidenceSchema, visualSignalsSchema } from "./evidence.js";
+import { mediaCandidateSchema, videoCandidateSchema } from "../contracts.ts";
+import { videoEvidenceSchema, visualSignalsSchema } from "./evidence.ts";
 
 export const selectionStateSchema = z.enum([
   "REJECTED",

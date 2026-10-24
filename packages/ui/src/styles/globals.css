@@ -76,6 +76,18 @@ select {
   outline-offset: 2px;
 }
 
+/* Keep input focus on the control's edge instead of drawing a second frame. */
+input[data-slot="input"]:focus {
+  border-color: var(--accent-hover);
+  outline: 2px solid var(--accent-hover);
+  outline-offset: -1px;
+}
+
+input[data-slot="input"][aria-invalid="true"]:focus {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

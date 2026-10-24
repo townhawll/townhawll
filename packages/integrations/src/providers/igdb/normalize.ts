@@ -2,10 +2,10 @@ import type {
   CandidateField,
   Provenance,
   TitleCandidate,
-} from "../../contracts.js";
-import type { GameDetailsCandidate } from "../../game-candidates.js";
-import type { ProviderIdentity } from "../../identity.js";
-import { media, videos } from "./media.js";
+} from "../../contracts.ts";
+import type { GameDetailsCandidate } from "../../game-candidates.ts";
+import type { ProviderIdentity } from "../../identity.ts";
+import { media, videos } from "./media.ts";
 import {
   normalizeAliases,
   normalizeCompanyReferences,
@@ -13,15 +13,15 @@ import {
   normalizeName,
   selectAgeRating,
   type NormalizationPolicy,
-} from "../../normalization/index.js";
-import { normalizeRatings } from "./ratings.js";
-import { gameType, relationships } from "./relations.js";
+} from "../../normalization/index.ts";
+import { normalizeRatings } from "./ratings.ts";
+import { gameType, relationships } from "./relations.ts";
 import {
   primaryReleaseDate,
   releaseEvents,
   releaseStatus,
-} from "./releases.js";
-import type { IgdbCompletion, IgdbGame, IgdbReference } from "./schemas.js";
+} from "./releases.ts";
+import type { IgdbCompletion, IgdbGame, IgdbReference } from "./schemas.ts";
 import {
   clean,
   field,
@@ -30,9 +30,48 @@ import {
   known,
   missing,
   provenance,
-} from "./values.js";
+} from "./values.ts";
 
 type GameTitle = Extract<TitleCandidate, { type: "GAME" }>;
+
+/** Search projection only: no taxonomy, credits, relationships, ratings or recommendations. */
+export function normalizeGameSummary(
+  raw: IgdbGame,
+  fetchedAt: string,
+): GameTitle {
+  const source = provenance(
+    identity("game", raw.id),
+    fetchedAt,
+    raw.updated_at,
+  );
+  const release = primaryReleaseDate(raw, releaseEvents(raw, source));
+  const status = releaseStatus(raw, release, source);
+  return {
+    type: "GAME",
+    identity: source.identity,
+    mappings: [source],
+    title: normalizeName(raw.name),
+    originalTitle: missing("UNSUPPORTED"),
+    overview: field(clean(raw.summary), source),
+    primaryReleaseDate: release,
+    isAnime: missing("NOT_REQUESTED"),
+    aliases: missing("NOT_REQUESTED"),
+    certifications: missing("NOT_REQUESTED"),
+    videos: missing("NOT_REQUESTED"),
+    media: raw.cover
+      ? known(
+          media({ id: raw.id, name: raw.name, cover: raw.cover }, source),
+          source,
+        )
+      : missing(),
+    metadata: {
+      releaseStatus: status.state === "known" ? status.value : "UNKNOWN",
+      gameType: gameType(raw),
+      primaryLanguageCode: missing("NOT_REQUESTED"),
+      modes: missing("NOT_REQUESTED"),
+    },
+  };
+}
 function modes(
   raw: IgdbGame,
   source: Provenance,

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { ProviderHttpError, type HttpProvider } from "./errors.js";
-import { readJsonResponse } from "./response.js";
-import { RequestScheduler, wait } from "./scheduler.js";
+import { ProviderHttpError, type HttpProvider } from "./errors.ts";
+import { readJsonResponse } from "./response.ts";
+import { RequestScheduler, wait } from "./scheduler.ts";
 
 const optionsSchema = z.object({
   provider: z.enum(["TMDB", "IGDB", "STEAM", "TWITCH"]),

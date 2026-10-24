@@ -1,11 +1,11 @@
-import type { Provenance } from "../../contracts.js";
-import type { GameRelationshipCandidate } from "../../game-candidates.js";
-import type { IgdbGame, IgdbReference } from "./schemas.js";
-import { normalizeRelationshipCandidates } from "../../normalization/references.js";
-import { clean, field, identity, key, known, missing } from "./values.js";
+import type { Provenance } from "../../contracts.ts";
+import type { GameRelationshipCandidate } from "../../game-candidates.ts";
+import type { IgdbGame, IgdbReference } from "./schemas.ts";
+import { normalizeRelationshipCandidates } from "../../normalization/references.ts";
+import { clean, field, identity, key, known, missing } from "./values.ts";
 
 type GameType = Extract<
-  import("../../contracts.js").TitleCandidate,
+  import("../../contracts.ts").TitleCandidate,
   { type: "GAME" }
 >["metadata"]["gameType"];
 export function gameType(raw: IgdbGame): GameType {

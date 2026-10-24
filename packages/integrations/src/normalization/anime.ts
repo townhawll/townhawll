@@ -1,6 +1,6 @@
-import { known, missing } from "../candidate-fields.js";
-import type { CandidateField, Provenance } from "../contracts.js";
-import { comparisonKey } from "./text.js";
+import { known, missing } from "../candidate-fields.ts";
+import type { CandidateField, Provenance } from "../contracts.ts";
+import { comparisonKey } from "./text.ts";
 
 type Evidence = {
   genres: CandidateField<string[]>;

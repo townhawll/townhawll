@@ -1,11 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { mediaCandidateKey } from "@townhawll/integrations/selection";
 import { providerMappingKey } from "@townhawll/integrations/identity";
-import { validateImportSubmission, importRequestHash } from "./validation.ts";
+import {
+  validateImportSubmission,
+  validateReviewCandidate,
+  importRequestHash,
+} from "./validation.ts";
 import { submissionFixture, validFixture } from "./fixtures.ts";
 import { importIdentitySchema } from "./contracts.ts";
 
 describe("catalogue import validation", () => {
+  it("bounds read-only review candidates separately from accepted import submissions", () => {
+    const input = validFixture();
+    input.candidate.title.overview = {
+      state: "known",
+      value: "x".repeat(3 * 1024 * 1024),
+      certainty: "PROVIDED",
+      evidence: [],
+      provenance: input.candidate.title.mappings[0]!,
+    };
+    expect(
+      validateReviewCandidate({ candidate: input.candidate }).errors,
+    ).toEqual([]);
+    expect(validateImportSubmission(input).valid).toBe(false);
+    input.candidate.title.overview.value = "x".repeat(9 * 1024 * 1024);
+    expect(
+      validateReviewCandidate({ candidate: input.candidate }).errors,
+    ).toEqual([{ code: "INVALID_CANDIDATE", path: "candidate" }]);
+  });
   it("rejects numeric metadata that cannot fit PostgreSQL Int fields", () => {
     const input = submissionFixture();
     if (input.candidate.title.type !== "MOVIE")

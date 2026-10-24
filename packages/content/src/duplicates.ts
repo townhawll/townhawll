@@ -2,6 +2,20 @@ import { comparisonKey } from "@townhawll/integrations/normalization";
 import type { DuplicateCheckResult, DuplicateMatch } from "./contracts.ts";
 import type { ValidatedImportSubmission } from "./validation.ts";
 
+/** Only identifying evidence is needed; a quick check does not require a full candidate. */
+export interface DuplicateLookupInput {
+  canonical: Pick<ValidatedImportSubmission["canonical"], "title" | "type">;
+  candidate: {
+    title: Pick<
+      ValidatedImportSubmission["candidate"]["title"],
+      "title" | "originalTitle" | "aliases" | "primaryReleaseDate" | "mappings"
+    >;
+  };
+  gameSupplement?:
+    | Pick<NonNullable<ValidatedImportSubmission["gameSupplement"]>, "identity">
+    | undefined;
+}
+
 export interface DuplicateTitleRow {
   id: string;
   title: string;
@@ -9,9 +23,10 @@ export interface DuplicateTitleRow {
   type: "MOVIE" | "SERIES" | "GAME";
   primaryReleaseDate: Date | null;
   deletedAt: Date | null;
+  publicationStatus: DuplicateMatch["publicationStatus"];
   aliases: { name: string; normalizedKey: string }[];
 }
-export function importNames(input: ValidatedImportSubmission): string[] {
+export function importNames(input: DuplicateLookupInput): string[] {
   const source = input.candidate.title;
   return [
     ...new Set(
@@ -31,7 +46,7 @@ export function importNames(input: ValidatedImportSubmission): string[] {
   ];
 }
 export function possibleDuplicateMatches(
-  input: ValidatedImportSubmission,
+  input: DuplicateLookupInput,
   rows: readonly DuplicateTitleRow[],
 ): DuplicateMatch[] {
   const names = new Set(importNames(input));
@@ -75,6 +90,7 @@ export function possibleDuplicateMatches(
           title: row.title,
           type: row.type,
           deleted: row.deletedAt !== null,
+          publicationStatus: row.publicationStatus,
           evidence,
         },
       ];

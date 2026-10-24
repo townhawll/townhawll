@@ -1,6 +1,6 @@
 import { Parser } from "htmlparser2";
 
-import type { GameSystemRequirementCandidate } from "../../game-supplements.js";
+import type { GameSystemRequirementCandidate } from "../../game-supplements.ts";
 
 const blocks = new Set([
   "li",

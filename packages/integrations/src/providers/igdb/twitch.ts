@@ -4,7 +4,7 @@ import {
   createProviderHttpClient,
   ProviderHttpError,
   validateProviderResponse,
-} from "../../http/index.js";
+} from "../../http/index.ts";
 
 const tokenSchema = z.object({
   access_token: z

@@ -4,15 +4,15 @@ import type {
   TitleDetailsCandidate,
   TitleSearchPage,
   SeasonCandidate,
-} from "../../catalogue-candidates.js";
+} from "../../catalogue-candidates.ts";
 import {
   sourceUrlSchema,
   type CandidateField,
   type Provenance,
   type TitleCandidate,
-} from "../../contracts.js";
-import { normalizeImages, normalizeVideos } from "./media.js";
-import { normalizeCredits } from "./people.js";
+} from "../../contracts.ts";
+import { normalizeImages, normalizeVideos } from "./media.ts";
+import { normalizeCredits } from "./people.ts";
 import {
   classifyAnime,
   exactCalendarDate,
@@ -25,7 +25,7 @@ import {
   releaseDateField,
   selectAgeRating,
   type NormalizationPolicy,
-} from "../../normalization/index.js";
+} from "../../normalization/index.ts";
 import {
   aliasesSchema,
   contentRatingsSchema,
@@ -38,7 +38,7 @@ import {
   watchSchema,
   type TmdbMovie,
   type TmdbSeries,
-} from "./schemas.js";
+} from "./schemas.ts";
 import {
   clean,
   country,
@@ -52,7 +52,7 @@ import {
   section,
   tmdbIdentity,
   type NormalizationContext,
-} from "./values.js";
+} from "./values.ts";
 
 function normalizeAliases(
   raw: unknown,

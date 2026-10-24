@@ -12,6 +12,7 @@ const row: DuplicateTitleRow = {
   originalTitle: null,
   primaryReleaseDate: null,
   deletedAt: null,
+  publicationStatus: "DRAFT",
   aliases: [],
 };
 describe("possible duplicate evidence", () => {

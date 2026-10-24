@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { mediaSelectionSchema } from "./contracts.js";
-import { rankMediaCandidates } from "./media.js";
+import { mediaSelectionSchema } from "./contracts.ts";
+import { rankMediaCandidates } from "./media.ts";
 import {
   gameContext,
   image,
@@ -9,8 +9,8 @@ import {
   movieContext,
   scene,
   source,
-} from "./fixtures.js";
-import { mediaCandidateKey, validateSelectionEvidence } from "./evidence.js";
+} from "./fixtures.ts";
+import { mediaCandidateKey, validateSelectionEvidence } from "./evidence.ts";
 
 describe("media eligibility and recommendations", () => {
   it("retains valid alternatives and changes no source purposes or acceptance state", () => {

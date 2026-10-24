@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { mediaCandidateSchema, type CandidateField } from "../../contracts.js";
+import { mediaCandidateSchema, type CandidateField } from "../../contracts.ts";
 import {
   gameDetailsCandidateSchema,
   gameRelationshipCandidateSchema,
-} from "../../game-candidates.js";
-import { providerIdentityKey } from "../../identity.js";
-import { createIgdbAdapter } from "./index.js";
-import { game, completion, instant } from "./fixtures.js";
-import { normalizeGame, normalizeCompletion } from "./normalize.js";
-import { gameSchema } from "./schemas.js";
-import { identity, provenance } from "./values.js";
+} from "../../game-candidates.ts";
+import { providerIdentityKey } from "../../identity.ts";
+import { createIgdbAdapter } from "./index.ts";
+import { game, completion, instant } from "./fixtures.ts";
+import { normalizeGame, normalizeCompletion } from "./normalize.ts";
+import { gameSchema } from "./schemas.ts";
+import { identity, provenance } from "./values.ts";
 
 function value<T>(field: CandidateField<T>): T {
   expect(field.state).toBe("known");
@@ -48,6 +48,26 @@ function setup(
 }
 
 describe("IGDB queries and transport", () => {
+  it("exact summaries omit heavy fields, full normalization and supplementary requests", async () => {
+    const { adapter, fetch } = setup((_url, init) => {
+      expect(init?.body).toContain("where id = 42; limit 1;");
+      expect(init?.body).not.toMatch(
+        /storyline|videos|artworks|screenshots|involved_companies|external_games|game_time_to_beats|release_dates\.platform/,
+      );
+      return [game];
+    });
+    const summary = await adapter.getGameSummary("42");
+    expect(summary?.identity).toEqual({
+      provider: "IGDB",
+      entity: "game",
+      id: "42",
+    });
+    expect(summary?.aliases.state).toBe("missing");
+    expect(summary?.videos.state).toBe("missing");
+    expect(summary).not.toHaveProperty("game");
+    expect(summary).not.toHaveProperty("recommendations");
+    expect(fetch).toHaveBeenCalledTimes(2); // One Twitch authentication and one bounded game summary.
+  });
   it("searches by name with bounded filters and a look-ahead record for pagination", async () => {
     const { adapter, fetch } = setup((url, init) => {
       expect(url.pathname).toBe("/v4/games");

@@ -8,9 +8,9 @@ import {
   releaseDateSchema,
   sourceUrlSchema,
   titleCandidateSchema,
-} from "./contracts.js";
-import { providerIdentitySchema } from "./identity.js";
-import { catalogueRecommendationsSchema } from "./selection/contracts.js";
+} from "./contracts.ts";
+import { providerIdentitySchema } from "./identity.ts";
+import { catalogueRecommendationsSchema } from "./selection/contracts.ts";
 
 const text = z.string().trim().min(1);
 const count = z.number().int().nonnegative();

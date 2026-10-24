@@ -1,13 +1,13 @@
 import type { z } from "zod";
 
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import {
   releaseDateSchema,
   type CandidateField,
   type Provenance,
   type TitleCandidate,
-} from "../contracts.js";
-import { cleanText, compactToken } from "./text.js";
+} from "../contracts.ts";
+import { cleanText, compactToken } from "./text.ts";
 
 export type ReleaseDate = z.infer<typeof releaseDateSchema>;
 type GameStatus = Extract<

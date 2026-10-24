@@ -4,31 +4,31 @@ import { describe, expect, it, vi } from "vitest";
 import {
   creditCandidateSchema,
   titleDetailsCandidateSchema,
-} from "../catalogue-candidates.js";
+} from "../catalogue-candidates.ts";
 import {
   mediaCandidateSchema,
   titleCandidateSchema,
   videoCandidateSchema,
   type CandidateField,
   type TitleCandidate,
-} from "../contracts.js";
+} from "../contracts.ts";
 import {
   gameDetailsCandidateSchema,
   gameRelationshipCandidateSchema,
-} from "../game-candidates.js";
+} from "../game-candidates.ts";
 import {
   gameEnrichmentResultSchema,
   requirementTierSchema,
   systemPlatformSchema,
-} from "../game-supplements.js";
-import { providerMappingKey } from "../identity.js";
-import { createIgdbAdapter } from "../providers/igdb/adapter.js";
-import { completion, game, instant } from "../providers/igdb/fixtures.js";
-import { createSteamAdapter } from "../providers/steam/adapter.js";
-import { app } from "../providers/steam/fixtures.js";
-import { createTmdbAdapter } from "../providers/tmdb/adapter.js";
-import { movie, person, series } from "../providers/tmdb/fixtures.js";
-import { recommendCatalogueMedia } from "../selection/index.js";
+} from "../game-supplements.ts";
+import { providerMappingKey } from "../identity.ts";
+import { createIgdbAdapter } from "../providers/igdb/adapter.ts";
+import { completion, game, instant } from "../providers/igdb/fixtures.ts";
+import { createSteamAdapter } from "../providers/steam/adapter.ts";
+import { app } from "../providers/steam/fixtures.ts";
+import { createTmdbAdapter } from "../providers/tmdb/adapter.ts";
+import { movie, person, series } from "../providers/tmdb/fixtures.ts";
+import { recommendCatalogueMedia } from "../selection/index.ts";
 
 function knownValue<T>(field: CandidateField<T>): T {
   expect(field.state).toBe("known");

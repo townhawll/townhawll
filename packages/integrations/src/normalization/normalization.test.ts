@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { known, mapField, missing } from "../candidate-fields.js";
+import { known, mapField, missing } from "../candidate-fields.ts";
 import {
   aliasCandidateSchema,
   type CandidateField,
   type Provenance,
-} from "../contracts.js";
+} from "../contracts.ts";
 import {
   classifyAnime,
   comparisonKey,
@@ -18,7 +18,7 @@ import {
   normalizeLanguageCode,
   normalizeReleaseDate,
   releaseDateField,
-} from "./index.js";
+} from "./index.ts";
 
 const source: Provenance = {
   identity: { provider: "TMDB", entity: "movie", id: "1" },

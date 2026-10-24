@@ -16,6 +16,11 @@
       "default": "./src/validation.ts"
     },
     "./duplicates": "./src/duplicates.ts",
+    "./discovery-contracts": "./src/discovery-contracts.ts",
+    "./discovery": {
+      "browser": null,
+      "default": "./src/discovery.ts"
+    },
     "./server": {
       "browser": null,
       "default": "./src/service.ts"

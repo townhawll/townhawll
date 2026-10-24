@@ -1,20 +1,20 @@
 import type {
   PersonCandidate,
   CreditCandidate,
-} from "../../catalogue-candidates.js";
-import type { CandidateField, Provenance } from "../../contracts.js";
+} from "../../catalogue-candidates.ts";
+import type { CandidateField, Provenance } from "../../contracts.ts";
 import {
   exactCalendarDate,
   normalizeCreditCandidates,
   normalizeName,
-} from "../../normalization/index.js";
+} from "../../normalization/index.ts";
 import {
   creditsSchema,
   imagesSchema,
   type TmdbPerson,
   type TmdbPersonReference,
-} from "./schemas.js";
-import { normalizeImages } from "./media.js";
+} from "./schemas.ts";
+import { normalizeImages } from "./media.ts";
 import {
   clean,
   field,
@@ -24,7 +24,7 @@ import {
   section,
   tmdbIdentity,
   type NormalizationContext,
-} from "./values.js";
+} from "./values.ts";
 
 export function personReference(
   person: TmdbPersonReference,

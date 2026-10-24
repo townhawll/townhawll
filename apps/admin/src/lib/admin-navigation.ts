@@ -1,5 +1,5 @@
-import type { Permission } from "@townhawll/auth/permissions";
-import { LayoutDashboard, type LucideIcon } from "lucide-react";
+import { PERMISSION, type Permission } from "@townhawll/auth/permissions";
+import { LayoutDashboard, ListPlus, type LucideIcon } from "lucide-react";
 
 export type AdminNavigationRequirement =
   | { mode: "all"; permissions: readonly Permission[] }
@@ -19,6 +19,13 @@ export const ADMIN_NAVIGATION = [
     href: "/dashboard",
     icon: LayoutDashboard,
     label: "Dashboard",
+  },
+  {
+    group: "Content",
+    href: "/content/new",
+    icon: ListPlus,
+    label: "Import Content",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_CREATE] },
   },
 ] as const satisfies readonly AdminNavigationItem[];
 

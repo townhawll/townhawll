@@ -60,8 +60,9 @@ function denyExpectedAuthorizationError(error: unknown): never {
 
 export async function requireCurrentPermission(
   permission: Permission,
+  callbackUrl = "/dashboard",
 ): Promise<StaffContext> {
-  const staff = await requireCurrentStaff();
+  const staff = await requireCurrentStaff(callbackUrl);
   try {
     requirePermission(staff.roles, permission);
   } catch (error) {

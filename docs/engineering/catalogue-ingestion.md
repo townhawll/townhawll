@@ -116,6 +116,48 @@ use shared Pino logging with safe actor/request IDs. The existing Redis limiter
 caps per-actor import requests; Redis is not the durable idempotency or
 reservation store.
 
+## Provider search and candidate generation
+
+The admin import entry point is `/content/new`. The page and every
+`POST /api/content/discovery` operation require `content.create`; technical
+access alone does not grant editorial access. Requests are same-origin,
+size-bounded and validated. Responses and authorization decisions are not
+cached. Shared rate limits allow 30 searches, 60 checks and 5 generation
+requests per staff member per minute.
+
+Search returns small identifying summaries from IGDB or TMDB. Exact ID lookup
+uses a base identity request, without appended metadata. Results carry
+actor-bound, signed evidence valid for 15 minutes, using the existing
+`AUTH_SECRET`. This is neither a session nor an editorial draft. Selecting a
+result only verifies that evidence and checks PostgreSQL; it does not fetch full
+details, run full normalization or request Steam data.
+
+Duplicate checks include **all** canonical publication statuses and soft-deleted
+records. The preview exposes canonical IDs, publication/deletion state and match
+evidence to authorized editors. Exact, possible, truncated or failed checks
+block generation. No automatic merge or uncertain-match bypass exists.
+Existing-title editors, restore actions and durable match resolution are not yet
+implemented, so the page offers no dead destination links.
+
+Explicit **Generate Draft** rechecks duplicates before full provider retrieval.
+It then runs existing normalization/recommendations, optionally supplements a
+game with one confirmed Steam identity, and checks all resulting mappings and
+aliases again. The service returns `UNSAVED_EDITORIAL_CANDIDATE`, validates it
+without inventing an approved title/slug, and records a safe generation audit
+event. Recommendations remain suggestions. No canonical titles, import
+operations, media assets or processed uploads are created.
+
+Read-only candidate inspection has an 8 MiB bound to retain large valid media
+alternative lists and their explanations. The accepted-import submission keeps
+its existing 2 MiB bound; the future editor must submit an appropriately scoped
+reviewed payload rather than blindly replaying every generated alternative.
+
+The generated candidate is inspectable on the same page, in memory only.
+Refresh/navigation loses it, and the UI explicitly says so. There is no
+cross-request editor handoff or claim of durable saving. Persistent editorial
+drafts and resume/discard/match-resolution controls must precede navigation to
+the future review editor. Canonical catalogue persistence remains separate.
+
 ## Migration and verification
 
 Migration: `20261022000000_create_ingestion_and_audit`. It adds import/audit

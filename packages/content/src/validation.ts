@@ -69,16 +69,43 @@ export type ImportValidationResult =
       missing: string[];
     };
 
+const reviewCandidateSchema = submissionSchema.omit({ canonical: true });
+export interface CandidateValidationReport {
+  errors: ImportValidationIssue[];
+  warnings: ImportValidationIssue[];
+  missing: string[];
+}
+
+/** A provider candidate can be inspected without inventing an approved name or slug. */
+export function validateReviewCandidate(
+  input: unknown,
+): CandidateValidationReport {
+  try {
+    if (
+      new TextEncoder().encode(JSON.stringify(input)).byteLength >
+      8 * 1024 * 1024
+    )
+      throw new Error();
+    const parsed = reviewCandidateSchema.safeParse(input);
+    if (parsed.success) return inspectCandidateReferences(parsed.data);
+  } catch {
+    /* Do not return raw input or provider/Zod errors. */
+  }
+  return {
+    errors: [{ code: "INVALID_CANDIDATE", path: "candidate" }],
+    warnings: [],
+    missing: [],
+  };
+}
+
 function values<T>(field: CandidateField<T[]>): T[] {
   return field.state === "known" ? field.value : [];
 }
 export function validateImportSubmission(
   input: unknown,
 ): ImportValidationResult {
-  const errors: ImportValidationIssue[] = [],
-    warnings: ImportValidationIssue[] = [],
+  const warnings: ImportValidationIssue[] = [],
     missing: string[] = [];
-  const issue = (code: string, path: string) => errors.push({ code, path });
   let parsed: ReturnType<typeof submissionSchema.safeParse>;
   try {
     if (
@@ -104,13 +131,33 @@ export function validateImportSubmission(
       warnings,
       missing,
     };
-  const data = parsed.data,
-    source = data.candidate,
+  const report = inspectCandidateReferences(parsed.data);
+  return report.errors.length
+    ? { valid: false, ...report }
+    : {
+        valid: true,
+        data: parsed.data,
+        errors: [],
+        warnings: report.warnings,
+        missing: report.missing,
+      };
+}
+
+function inspectCandidateReferences(
+  data: z.infer<typeof reviewCandidateSchema> & {
+    canonical?: { type: "MOVIE" | "SERIES" | "GAME" };
+  },
+): CandidateValidationReport {
+  const errors: ImportValidationIssue[] = [],
+    warnings: ImportValidationIssue[] = [],
+    missing: string[] = [];
+  const issue = (code: string, path: string) => errors.push({ code, path });
+  const source = data.candidate,
     title = source.title;
   const titleKey = providerIdentityKey(title.identity);
   if (!importIdentitySchema.safeParse(title.identity).success)
     issue("UNSUPPORTED_PRIMARY_PROVIDER", "candidate.title.identity");
-  if (data.canonical.type !== title.type)
+  if (data.canonical && data.canonical.type !== title.type)
     issue("TITLE_TYPE_MISMATCH", "canonical.type");
   const titleKeys = new Set(
     title.mappings.map((value) => providerIdentityKey(value.identity)),
@@ -341,9 +388,7 @@ export function validateImportSubmission(
         ].includes(titleKey)
       )
         issue("UNRELATED_TITLE_RELATION", "candidate.game.relationships");
-  return errors.length
-    ? { valid: false, errors, warnings, missing }
-    : { valid: true, data, errors: [], warnings, missing };
+  return { errors, warnings, missing };
 }
 
 function stableJson(value: unknown): string {

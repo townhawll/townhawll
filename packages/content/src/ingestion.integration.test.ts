@@ -84,6 +84,50 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
     await db?.$disconnect();
   });
 
+  it.each(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"] as const)(
+    "quick duplicate checks include %s and soft-deleted titles without creating catalogue data",
+    async (publicationStatus) => {
+      for (const deleted of [false, true]) {
+        const input = fixture();
+        const existing = await db.title.create({
+          data: {
+            type: "MOVIE",
+            title: input.canonical.title,
+            slug: key(),
+            publicationStatus,
+            movie: { create: {} },
+            ...(deleted ? { deletedAt: new Date() } : {}),
+            providerMappings: {
+              create: providerMappingKey(input.candidate.title.identity),
+            },
+          },
+        });
+        const before = await db.title.count();
+        const { summarizeProviderTitle, summaryDuplicateInput } =
+          await import("./discovery-providers.ts");
+        const light = summaryDuplicateInput(
+          summarizeProviderTitle(input.candidate.title),
+        );
+        const result = await repository.checkDuplicates(light);
+        expect(result.exact).toEqual([
+          expect.objectContaining({
+            titleId: existing.id,
+            publicationStatus,
+            deleted,
+          }),
+        ]);
+        expect(await db.title.count()).toBe(before);
+        const series = fixture("SERIES");
+        series.candidate.title.mappings[0]!.identity = {
+          provider: "TMDB",
+          entity: "series",
+          id: input.candidate.title.identity.id,
+        };
+        expect((await repository.checkDuplicates(series)).exact).toEqual([]);
+      }
+    },
+  );
+
   it("separates exact TMDB movie/series mappings and detects secondary Steam identities", async () => {
     const input = fixture();
     const mapping = providerMappingKey(input.candidate.title.identity);
@@ -152,6 +196,48 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
     await expect(
       repository.begin(await actor(), input, key(), requestId()),
     ).rejects.toMatchObject({ code: "EXACT_DUPLICATE" });
+  });
+  it("explicit generation records audit evidence without creating a title or import operation", async () => {
+    const staff = await actor(),
+      input = fixture();
+    const { createCatalogueDiscoveryService } = await import("./discovery.ts");
+    const { summarizeProviderTitle } = await import("./discovery-providers.ts");
+    const summary = summarizeProviderTitle(input.candidate.title);
+    const service = createCatalogueDiscoveryService({
+      requireStaff: () => Promise.resolve(staff),
+      secret: () => "t".repeat(32),
+      duplicates: (value) => repository.checkDuplicates(value),
+      rateLimit: () =>
+        Promise.resolve({ allowed: true, remaining: 1, retryAfterSeconds: 0 }),
+      providers: {
+        search: () => Promise.resolve({ summaries: [summary], nextPage: null }),
+        lookup: () => Promise.resolve(summary),
+        details: () => Promise.resolve(input.candidate),
+        supplement: () => Promise.resolve(undefined),
+      },
+    });
+    const counts = {
+      titles: await db.title.count(),
+      operations: await db.catalogueImportOperation.count(),
+    };
+    const result = await service.search(
+      { mode: "id", type: "MOVIE", id: summary.identity.id },
+      requestId(),
+    );
+    const correlation = requestId();
+    expect(
+      (await service.generate(result.results[0]!.source, correlation)).status,
+    ).toBe("generated");
+    expect(await db.title.count()).toBe(counts.titles);
+    expect(await db.catalogueImportOperation.count()).toBe(counts.operations);
+    expect(
+      await db.adminAuditEvent.findFirst({
+        where: { requestId: correlation, actorId: staff.userId },
+      }),
+    ).toMatchObject({
+      action: "catalogue.candidate.generated",
+      result: "SUCCESS",
+    });
   });
   it("finds normalized names and aliases, ignores sequels/type/year collisions, and reports evidence", async () => {
     const name = `Café—Adventure ${key()}`;

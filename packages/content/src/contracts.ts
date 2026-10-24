@@ -48,6 +48,7 @@ export interface DuplicateMatch {
   title: string;
   type: "MOVIE" | "SERIES" | "GAME";
   deleted: boolean;
+  publicationStatus: "DRAFT" | "PUBLISHED" | "HIDDEN" | "ARCHIVED";
   evidence: DuplicateEvidence[];
 }
 export interface DuplicateCheckResult {

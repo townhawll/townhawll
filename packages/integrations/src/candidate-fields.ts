@@ -1,4 +1,4 @@
-import type { CandidateField, Provenance } from "./contracts.js";
+import type { CandidateField, Provenance } from "./contracts.ts";
 
 export function known<T>(
   value: T,

@@ -2,9 +2,9 @@ import type {
   MediaCandidate,
   Provenance,
   VideoCandidate,
-} from "../../contracts.js";
-import type { IgdbGame } from "./schemas.js";
-import { clean, known, missing } from "./values.js";
+} from "../../contracts.ts";
+import type { IgdbGame } from "./schemas.ts";
+import { clean, known, missing } from "./values.ts";
 
 export function media(raw: IgdbGame, source: Provenance): MediaCandidate[] {
   const candidates: MediaCandidate[] = [];

@@ -1,5 +1,5 @@
-import type { VideoCandidate } from "../contracts.js";
-import { comparisonKey, normalizeLanguageCode } from "../normalization/text.js";
+import type { VideoCandidate } from "../contracts.ts";
+import { comparisonKey, normalizeLanguageCode } from "../normalization/text.ts";
 import {
   belongsToTitle,
   compareText,
@@ -8,19 +8,19 @@ import {
   languagePreference,
   round,
   type SelectionContext,
-} from "./common.js";
+} from "./common.ts";
 import type {
   VideoEvaluation,
   VideoSelection,
   SelectionReason,
-} from "./contracts.js";
+} from "./contracts.ts";
 import {
   validateSelectionEvidence,
   validateSelectionPolicy,
   videoCandidateKey,
   type SelectionPolicy,
   type VideoEvidence,
-} from "./evidence.js";
+} from "./evidence.ts";
 
 const blocked = [
   "album",

@@ -1,17 +1,17 @@
 import type { z } from "zod";
 import { describe, expect, it } from "vitest";
 
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import {
   ageRatingSelectionSchema,
   certificationSchema,
   type Provenance,
-} from "../contracts.js";
+} from "../contracts.ts";
 import {
   normalizeCertification,
   selectAgeRating,
   validateNormalizationPolicy,
-} from "./ratings.js";
+} from "./ratings.ts";
 
 const source: Provenance = {
   identity: { provider: "TMDB", entity: "movie", id: "1" },

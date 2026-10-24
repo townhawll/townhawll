@@ -3,8 +3,8 @@ import type {
   MediaCandidate,
   Provenance,
   VideoCandidate,
-} from "../../contracts.js";
-import type { TmdbImages, TmdbVideos } from "./schemas.js";
+} from "../../contracts.ts";
+import type { TmdbImages, TmdbVideos } from "./schemas.ts";
 import {
   clean,
   country,
@@ -13,7 +13,7 @@ import {
   language,
   mapField,
   missing,
-} from "./values.js";
+} from "./values.ts";
 
 export function normalizeImages(
   images: CandidateField<TmdbImages>,

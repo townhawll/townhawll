@@ -4,7 +4,7 @@ import {
   loadIgdbEnvironment,
   loadSteamEnvironment,
   loadTmdbEnvironment,
-} from "./config.js";
+} from "./config.ts";
 
 describe("provider environment ownership", () => {
   it("validates each provider independently and trims credentials", () => {

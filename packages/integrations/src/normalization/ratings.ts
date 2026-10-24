@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import {
   ageRatingSelectionSchema,
   certificationSchema,
   type CandidateField,
-} from "../contracts.js";
-import { providerIdentityKey } from "../identity.js";
-import { cleanText, normalizeCountryCode } from "./text.js";
+} from "../contracts.ts";
+import { providerIdentityKey } from "../identity.ts";
+import { cleanText, normalizeCountryCode } from "./text.ts";
 
 type Certification = z.infer<typeof certificationSchema>;
 type Selection = z.infer<typeof ageRatingSelectionSchema>;

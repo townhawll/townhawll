@@ -1,21 +1,21 @@
-import type { TitleDetailsCandidate } from "../catalogue-candidates.js";
-import type { TitleCandidate } from "../contracts.js";
-import { sourceState, type SelectionContext } from "./common.js";
-import type { CatalogueRecommendations } from "./contracts.js";
+import type { TitleDetailsCandidate } from "../catalogue-candidates.ts";
+import type { TitleCandidate } from "../contracts.ts";
+import { sourceState, type SelectionContext } from "./common.ts";
+import type { CatalogueRecommendations } from "./contracts.ts";
 import {
   validateSelectionEvidence,
   validateSelectionPolicy,
   type SelectionEvidence,
   type SelectionPolicy,
-} from "./evidence.js";
-import { rankMediaCandidates } from "./media.js";
-import { rankVideoCandidates } from "./videos.js";
+} from "./evidence.ts";
+import { rankMediaCandidates } from "./media.ts";
+import { rankVideoCandidates } from "./videos.ts";
 
-export * from "./contracts.js";
-export * from "./evidence.js";
-export { rankMediaCandidates, isSupportedMediaSource } from "./media.js";
-export { rankVideoCandidates, classifyVideoLabel } from "./videos.js";
-export type { SelectionContext } from "./common.js";
+export * from "./contracts.ts";
+export * from "./evidence.ts";
+export { rankMediaCandidates, isSupportedMediaSource } from "./media.ts";
+export { rankVideoCandidates, classifyVideoLabel } from "./videos.ts";
+export type { SelectionContext } from "./common.ts";
 
 export function selectionContext(title: TitleCandidate): SelectionContext {
   const language =

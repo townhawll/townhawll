@@ -68,3 +68,21 @@ test("OWNER can see every currently configured navigation item", () => {
     labels(getVisibleAdminNavigation(permissions, testNavigation)),
   ).toStrictEqual(labels(testNavigation));
 });
+
+test.each(["CONTENT_EDITOR", "ADMIN", "OWNER"] as const)(
+  "%s can navigate to content import",
+  (role) => {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).toContain("Import Content");
+  },
+);
+
+test.each(["TECHNICAL_ADMIN", "MODERATOR"] as const)(
+  "%s does not receive editorial import navigation",
+  (role) => {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).not.toContain("Import Content");
+  },
+);

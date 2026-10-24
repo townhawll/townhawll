@@ -8,7 +8,11 @@ import {
   type DuplicateCheckResult,
   type ImportTransitionInput,
 } from "./contracts.ts";
-import { importNames, possibleDuplicateMatches } from "./duplicates.ts";
+import {
+  importNames,
+  possibleDuplicateMatches,
+  type DuplicateLookupInput,
+} from "./duplicates.ts";
 import { CatalogueImportError, databaseErrorCode } from "./errors.ts";
 import { assertImportTransition } from "./lifecycle.ts";
 import {
@@ -33,12 +37,13 @@ const titleSelect = {
   type: true,
   primaryReleaseDate: true,
   deletedAt: true,
+  publicationStatus: true,
   aliases: { select: { name: true, normalizedKey: true } },
 } as const;
 
 export async function checkCatalogueDuplicates(
   transaction: Transaction,
-  input: ValidatedImportSubmission,
+  input: DuplicateLookupInput,
 ): Promise<DuplicateCheckResult> {
   const mappings = [
     ...input.candidate.title.mappings.map((mapping) => mapping.identity),
@@ -80,6 +85,7 @@ export async function checkCatalogueDuplicates(
             title: mapping.title.title,
             type: mapping.title.type,
             deleted: mapping.title.deletedAt !== null,
+            publicationStatus: mapping.title.publicationStatus,
             evidence: [
               {
                 kind: "PROVIDER_MAPPING" as const,
@@ -182,7 +188,7 @@ export function createIngestionRepository(database: Database) {
     findOperation,
     begin,
     transition,
-    checkDuplicates: (input: ValidatedImportSubmission) =>
+    checkDuplicates: (input: DuplicateLookupInput) =>
       database.$transaction((tx) => checkCatalogueDuplicates(tx, input)),
   };
 }

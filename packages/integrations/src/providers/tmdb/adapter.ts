@@ -1,10 +1,10 @@
 import { createLogger } from "@townhawll/observability/logger";
-import { validateNormalizationPolicy } from "../../normalization/ratings.js";
+import { validateNormalizationPolicy } from "../../normalization/ratings.ts";
 import {
   recommendCatalogueMedia,
   validateSelectionPolicy,
   type SelectionPolicy,
-} from "../../selection/index.js";
+} from "../../selection/index.ts";
 
 import {
   personCandidateSchema,
@@ -12,17 +12,17 @@ import {
   titleSearchPageSchema,
   type PersonCandidate,
   type TitleDetailsCandidate,
-} from "../../catalogue-candidates.js";
+} from "../../catalogue-candidates.ts";
 import {
   ProviderHttpError,
   validateProviderResponse,
-} from "../../http/index.js";
+} from "../../http/index.ts";
 import {
   normalizeMovieSearch,
   normalizeSeriesSearch,
   normalizeTitle,
-} from "./normalize.js";
-import { normalizePerson } from "./people.js";
+} from "./normalize.ts";
+import { normalizePerson } from "./people.ts";
 import {
   assertResponseId,
   createTmdbClient,
@@ -37,15 +37,15 @@ import {
   type TmdbClientOptions,
   type TmdbDetailOptions,
   type TmdbPersonOptions,
-} from "./client.js";
+} from "./client.ts";
 import {
   movieSchema,
   movieSearchSchema,
   personSchema,
   seriesSchema,
   seriesSearchSchema,
-} from "./schemas.js";
-import { missing } from "./values.js";
+} from "./schemas.ts";
+import { missing } from "./values.ts";
 
 const movieAppend =
   "credits,keywords,alternative_titles,images,videos,release_dates,watch/providers";
@@ -127,6 +127,36 @@ export function createTmdbAdapter(
       titleSearchPageSchema,
       normalizeSeriesSearch(raw, now().toISOString()),
     );
+  }
+
+  /** Identity lookup without append-to-response, credits, people or media enrichment. */
+  async function getMovieSummary(id: string, signal?: AbortSignal) {
+    validateInput(externalIdSchema, id);
+    const raw = await client.request(
+      `movie/${id}`,
+      new URLSearchParams({ language: "en-US" }),
+      movieSearchSchema.shape.results.element,
+      signal,
+    );
+    assertResponseId(id, raw.id);
+    return normalizeMovieSearch(
+      { page: 1, total_pages: 1, total_results: 1, results: [raw] },
+      now().toISOString(),
+    ).results[0]!;
+  }
+  async function getSeriesSummary(id: string, signal?: AbortSignal) {
+    validateInput(externalIdSchema, id);
+    const raw = await client.request(
+      `tv/${id}`,
+      new URLSearchParams({ language: "en-US" }),
+      seriesSearchSchema.shape.results.element,
+      signal,
+    );
+    assertResponseId(id, raw.id);
+    return normalizeSeriesSearch(
+      { page: 1, total_pages: 1, total_results: 1, results: [raw] },
+      now().toISOString(),
+    ).results[0]!;
   }
   function detailParams(values: TmdbPersonOptions, append: string) {
     const params = new URLSearchParams({ append_to_response: append });
@@ -282,7 +312,15 @@ export function createTmdbAdapter(
       throw new ProviderHttpError("TMDB", "INVALID_RESPONSE");
     return { ...result, title: result.title };
   }
-  return { searchMovies, searchSeries, getMovie, getSeries, getPerson };
+  return {
+    searchMovies,
+    searchSeries,
+    getMovieSummary,
+    getSeriesSummary,
+    getMovie,
+    getSeries,
+    getPerson,
+  };
 }
 
 export type TmdbAdapter = ReturnType<typeof createTmdbAdapter>;

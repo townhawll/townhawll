@@ -4,8 +4,8 @@ import {
   capacityMb,
   parseSystemRequirement,
   requirementsText,
-} from "./requirements.js";
-import { windowsMinimum } from "./fixtures.js";
+} from "./requirements.ts";
+import { windowsMinimum } from "./fixtures.ts";
 
 describe("Steam requirements text extraction", () => {
   it("decodes entities, keeps readable layout and preserves original HTML exactly", () => {

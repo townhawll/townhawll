@@ -1,12 +1,12 @@
 import type { z } from "zod";
 
-import { aliasCandidateSchema } from "../contracts.js";
+import { aliasCandidateSchema } from "../contracts.ts";
 import {
   comparisonKey,
   normalizeCountryCode,
   normalizeLanguageCode,
   normalizeName,
-} from "./text.js";
+} from "./text.ts";
 
 type Alias = z.infer<typeof aliasCandidateSchema>;
 type Variant = NonNullable<Alias["sourceVariants"]>[number];

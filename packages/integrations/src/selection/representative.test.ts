@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogueRecommendationsSchema } from "./contracts.js";
-import { recommendCatalogueMedia } from "./index.js";
-import { representativeFixtures } from "./representative-fixtures.js";
+import { catalogueRecommendationsSchema } from "./contracts.ts";
+import { recommendCatalogueMedia } from "./index.ts";
+import { representativeFixtures } from "./representative-fixtures.ts";
 
 describe("bounded representative catalogue selection replay", () => {
   it.each([

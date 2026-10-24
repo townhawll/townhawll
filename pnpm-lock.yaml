@@ -191,6 +191,9 @@ importers:
       '@townhawll/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@townhawll/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../../packages/observability

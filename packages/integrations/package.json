@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
+    "./media-urls": "./src/media-urls.ts",
     "./catalogue-candidates": "./src/catalogue-candidates.ts",
     "./game-candidates": "./src/game-candidates.ts",
     "./game-supplements": "./src/game-supplements.ts",

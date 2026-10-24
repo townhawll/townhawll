@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { titleDetailsCandidateSchema } from "../catalogue-candidates.js";
-import { gameDetailsCandidateSchema } from "../game-candidates.js";
-import { createIgdbAdapter } from "../providers/igdb/adapter.js";
-import { game, instant } from "../providers/igdb/fixtures.js";
-import { createTmdbAdapter } from "../providers/tmdb/adapter.js";
-import { movie, series } from "../providers/tmdb/fixtures.js";
+import { titleDetailsCandidateSchema } from "../catalogue-candidates.ts";
+import { gameDetailsCandidateSchema } from "../game-candidates.ts";
+import { createIgdbAdapter } from "../providers/igdb/adapter.ts";
+import { game, instant } from "../providers/igdb/fixtures.ts";
+import { createTmdbAdapter } from "../providers/tmdb/adapter.ts";
+import { movie, series } from "../providers/tmdb/fixtures.ts";
 
 describe("adapter normalization fixture smoke", () => {
   it("returns consistently normalized movie, series and game candidates without extra requests", async () => {

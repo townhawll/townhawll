@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ProviderHttpError, type HttpProvider } from "./errors.js";
+import { ProviderHttpError, type HttpProvider } from "./errors.ts";
 
 export function validateProviderResponse<T>(
   provider: HttpProvider,

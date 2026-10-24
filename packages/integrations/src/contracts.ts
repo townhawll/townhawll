@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { providerIdentitySchema } from "./identity.js";
+import { providerIdentitySchema } from "./identity.ts";
 
 const text = z.string().trim().min(1);
 const count = z.number().int().nonnegative();

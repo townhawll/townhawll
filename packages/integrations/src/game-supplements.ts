@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { titleDetailsCandidateSchema } from "./catalogue-candidates.js";
-import { candidateFieldSchema, provenanceSchema } from "./contracts.js";
-import { gameDetailsCandidateSchema } from "./game-candidates.js";
-import { providerIdentityKey, providerIdentitySchema } from "./identity.js";
+import { titleDetailsCandidateSchema } from "./catalogue-candidates.ts";
+import { candidateFieldSchema, provenanceSchema } from "./contracts.ts";
+import { gameDetailsCandidateSchema } from "./game-candidates.ts";
+import { providerIdentityKey, providerIdentitySchema } from "./identity.ts";
 
 const text = z.string().trim().min(1).max(65_536);
 const nullableText = text.nullable();

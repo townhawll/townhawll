@@ -1,22 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { known } from "../candidate-fields.js";
+import { known } from "../candidate-fields.ts";
 import {
   creditCandidateSchema,
   type CreditCandidate,
-} from "../catalogue-candidates.js";
-import type { Provenance } from "../contracts.js";
+} from "../catalogue-candidates.ts";
+import type { Provenance } from "../contracts.ts";
 import {
   gameRelationshipCandidateSchema,
   type GameRelationshipCandidate,
-} from "../game-candidates.js";
-import { providerIdentitySchema, type ProviderIdentity } from "../identity.js";
+} from "../game-candidates.ts";
+import { providerIdentitySchema, type ProviderIdentity } from "../identity.ts";
 import {
   normalizeCompanyReferences,
   normalizeCreditCandidates,
   normalizeNamedReferences,
   normalizeRelationshipCandidates,
-} from "./references.js";
+} from "./references.ts";
 
 const source: Provenance = {
   identity: { provider: "TMDB", entity: "movie", id: "1" },

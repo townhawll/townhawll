@@ -1,0 +1,11 @@
+import { PERMISSION } from "@townhawll/auth/permissions";
+import type { Metadata } from "next";
+import { requireCurrentPermission } from "@/lib/current-staff";
+import { ContentImport } from "@/components/content-import/content-import";
+
+export const metadata: Metadata = { title: "Import Content | TownHawll Admin" };
+
+export default async function ImportContentPage() {
+  await requireCurrentPermission(PERMISSION.CONTENT_CREATE, "/content/new");
+  return <ContentImport />;
+}
