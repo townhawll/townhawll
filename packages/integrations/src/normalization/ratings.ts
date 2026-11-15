@@ -71,7 +71,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "MPA",
     new Map<string, Bucket>([
-      ["G", "All ages"],
+      ["G", "3+"],
       ["PG", "7+"],
       ["PG13", "13+"],
       ["R", "18+"],
@@ -81,7 +81,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "CBFC",
     new Map<string, Bucket>([
-      ["U", "All ages"],
+      ["U", "3+"],
       ["UA7+", "7+"],
       ["UA13+", "13+"],
       ["UA16+", "16+"],
@@ -91,10 +91,10 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "US_TV",
     new Map<string, Bucket>([
-      ["TVY", "All ages"],
+      ["TVY", "3+"],
       ["TVY7", "7+"],
       ["TVY7FV", "7+"],
-      ["TVG", "All ages"],
+      ["TVG", "3+"],
       ["TVPG", "7+"],
       ["TV14", "16+"],
       ["TVMA", "18+"],
@@ -103,7 +103,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "BBFC",
     new Map<string, Bucket>([
-      ["U", "All ages"],
+      ["U", "3+"],
       ["PG", "7+"],
       ["12", "13+"],
       ["12A", "13+"],
@@ -115,10 +115,10 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "ESRB",
     new Map<string, Bucket>([
-      ["EC", "All ages"],
-      ["EARLYCHILDHOOD", "All ages"],
-      ["E", "All ages"],
-      ["EVERYONE", "All ages"],
+      ["EC", "3+"],
+      ["EARLYCHILDHOOD", "3+"],
+      ["E", "3+"],
+      ["EVERYONE", "3+"],
       ["E10", "13+"],
       ["E10+", "13+"],
       ["EVERYONE10+", "13+"],
@@ -133,7 +133,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "PEGI",
     new Map<string, Bucket>([
-      ["3", "All ages"],
+      ["3", "3+"],
       ["7", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -143,7 +143,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "CERO",
     new Map<string, Bucket>([
-      ["A", "All ages"],
+      ["A", "3+"],
       ["B", "13+"],
       ["C", "16+"],
       ["D", "18+"],
@@ -153,7 +153,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "USK",
     new Map<string, Bucket>([
-      ["0", "All ages"],
+      ["0", "3+"],
       ["6", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -163,7 +163,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "GRAC",
     new Map<string, Bucket>([
-      ["ALL", "All ages"],
+      ["ALL", "3+"],
       ["12", "13+"],
       ["15", "16+"],
       ["18", "18+"],
@@ -172,7 +172,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "CLASS_IND",
     new Map<string, Bucket>([
-      ["L", "All ages"],
+      ["L", "3+"],
       ["10", "13+"],
       ["12", "13+"],
       ["14", "16+"],
@@ -183,7 +183,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "ACB",
     new Map<string, Bucket>([
-      ["G", "All ages"],
+      ["G", "3+"],
       ["PG", "7+"],
       ["M", "16+"],
       ["MA15+", "16+"],
@@ -196,7 +196,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "FSK",
     new Map<string, Bucket>([
-      ["0", "All ages"],
+      ["0", "3+"],
       ["6", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -240,7 +240,7 @@ export function normalizeCertification(
   return bucket ? { system, bucket, systemInferred: !providedSystem } : null;
 }
 const severity = new Map<Bucket, number>([
-  ["All ages", 0],
+  ["3+", 0],
   ["7+", 1],
   ["13+", 2],
   ["16+", 3],

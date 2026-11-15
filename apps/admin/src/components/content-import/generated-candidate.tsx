@@ -89,7 +89,7 @@ export function GeneratedCandidate({
           {metadata.map(([name, value]) => (
             <div key={name}>
               <dt className="text-xs text-foreground-muted">{name}</dt>
-              <dd className="mt-0.5 break-words text-sm">
+              <dd className="mt-0.5 wrap-break-word text-sm">
                 {value?.replaceAll("_", " ")}
               </dd>
             </div>
@@ -166,7 +166,7 @@ export function GeneratedCandidate({
         {"game" in source && (
           <ul className="mt-3 space-y-2 text-xs text-foreground-secondary">
             {list(source.game.relationships).map((relation, index) => (
-              <li className="break-words" key={index}>
+              <li className="wrap-break-word" key={index}>
                 {relation.type.replaceAll("_", " ")}:{" "}
                 {relation.relatedName.state === "known"
                   ? relation.relatedName.value
@@ -274,7 +274,7 @@ export function GeneratedCandidate({
                     entry.candidate.externalKey,
                   );
                   return (
-                    <li className="break-words" key={entry.key}>
+                    <li className="wrap-break-word" key={entry.key}>
                       {url ? (
                         <a
                           className="underline underline-offset-4"
@@ -331,7 +331,7 @@ export function GeneratedCandidate({
                 <h3 className="text-xs font-medium">
                   {requirement.platform} · {requirement.tier}
                 </h3>
-                <p className="mt-1 whitespace-pre-line break-words text-xs leading-5 text-foreground-secondary">
+                <p className="mt-1 whitespace-pre-line wrap-break-word text-xs leading-5 text-foreground-secondary">
                   {requirement.rawText}
                 </p>
               </div>

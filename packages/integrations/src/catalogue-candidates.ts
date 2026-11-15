@@ -68,11 +68,18 @@ const companySchema = z.strictObject({
   logoUrl: sourceUrlSchema.nullable(),
   provenance: provenanceSchema,
 });
+export const franchiseTypeSchema = z.enum([
+  "SERIES",
+  "SHARED_UNIVERSE",
+  "FRANCHISE",
+]);
 const franchiseSchema = z.strictObject({
   identity: providerIdentitySchema.refine((identity) =>
     ["collection", "franchise"].includes(identity.entity),
   ),
   name: text,
+  // Editorial classification is optional in provider data and older drafts.
+  type: franchiseTypeSchema.optional(),
   provenance: provenanceSchema,
 });
 export const seasonCandidateSchema = z.strictObject({
@@ -89,13 +96,53 @@ export const seasonCandidateSchema = z.strictObject({
   media: candidateFieldSchema(z.array(mediaCandidateSchema)),
   provenance: provenanceSchema,
 });
+/** An editor-managed destination, never inferred from the provider's sourceUrl. */
+export const watchUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .transform((value, ctx) => {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (
+        /^https:\/\//i.test(value) &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.port &&
+        !/[\s\\]/u.test(value) &&
+        !Array.from(value).some(
+          (character) =>
+            character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+        )
+      )
+        return url.href;
+    } catch {
+      /* Validate syntax only; never request the destination. */
+    }
+    ctx.addIssue({
+      code: "custom",
+      message: "Enter an absolute HTTPS watch URL without credentials.",
+    });
+    return z.NEVER;
+  })
+  .nullable();
+export const watchAccessTypeSchema = z.enum([
+  "SUBSCRIPTION",
+  "FREE",
+  "ADS",
+  "RENT",
+  "BUY",
+]);
 const watchAvailabilitySchema = z.strictObject({
   identity: providerIdentitySchema.refine(
     (identity) => identity.entity === "watch_provider",
   ),
   name: text,
   regionCode: country,
-  accessType: z.enum(["SUBSCRIPTION", "FREE", "ADS", "RENT", "BUY"]),
+  accessType: watchAccessTypeSchema,
+  watchUrl: watchUrlSchema.optional(),
   sourceUrl: sourceUrlSchema.nullable(),
   logoUrl: sourceUrlSchema.nullable(),
   displayPriority: count.nullable(),

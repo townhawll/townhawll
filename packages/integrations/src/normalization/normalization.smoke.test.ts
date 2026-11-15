@@ -26,6 +26,8 @@ describe("adapter normalization fixture smoke", () => {
             alternative_titles: {
               titles: [
                 ...movie.alternative_titles.titles,
+                { title: "Kong", iso_639_1: "en", iso_3166_1: "US" },
+                { title: "KONG", iso_639_1: "en", iso_3166_1: "GB" },
                 { title: "キング・コング", iso_639_1: "ja", iso_3166_1: "JP" },
                 { title: "KingKong.exe", iso_3166_1: "US" },
               ],
@@ -43,6 +45,11 @@ describe("adapter normalization fixture smoke", () => {
               alternative_names: [
                 ...game.alternative_names,
                 { id: 3, name: "冒険", comment: "Japanese title" },
+                {
+                  id: 4,
+                  name: "Example Adventure II",
+                  comment: "Stylized title",
+                },
               ],
             },
           ]),
@@ -101,13 +108,13 @@ describe("adapter normalization fixture smoke", () => {
         effectiveCertificationCountry: null,
       },
     });
-    expect(film.title.isAnime).toMatchObject({
-      value: false,
-      certainty: "INFERRED",
+    expect(film.title.isAnime).toEqual({
+      state: "missing",
+      reason: "UNSUPPORTED",
     });
-    expect(show.title.isAnime).toMatchObject({
-      value: true,
-      certainty: "INFERRED",
+    expect(show.title.isAnime).toEqual({
+      state: "missing",
+      reason: "UNSUPPORTED",
     });
     expect(title.title.isAnime).toEqual({
       state: "missing",
@@ -119,12 +126,11 @@ describe("adapter normalization fixture smoke", () => {
           normalizedKey: "kong",
           sourceVariants: [{ countryCode: "US" }, { countryCode: "GB" }],
         },
-        { name: "キング・コング", languageCode: "ja", countryCode: "JP" },
       ],
     });
-    // An IGDB comment mentioning Japanese is not a verified language code.
+    // Localized aliases are omitted; eligible game variants never gain a verified language code.
     expect(title.title.aliases).toMatchObject({
-      value: [{ name: "冒険", languageCode: null }],
+      value: [{ name: "Example Adventure II", languageCode: null }],
     });
     expect(film.genres).toMatchObject({
       value: [{ identity: { provider: "TMDB", entity: "genre", id: "12" } }],

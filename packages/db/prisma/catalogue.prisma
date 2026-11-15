@@ -244,6 +244,7 @@ model GameMetadata {
   releaseStatus       GameReleaseStatus @default(UNKNOWN) @map("release_status")
   gameType            GameType          @default(MAIN_GAME) @map("game_type")
   primaryLanguageCode String?           @map("primary_language_code")
+  audioLanguageCodes  String[]          @default([]) @map("audio_language_codes")
   modes               GameMode[]        @default([])
   title               Title             @relation(fields: [titleId], references: [id], onDelete: Cascade)
 

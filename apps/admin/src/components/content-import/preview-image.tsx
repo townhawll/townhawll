@@ -20,7 +20,7 @@ export function PreviewImage({
     <div
       className={cn(
         "flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2 text-foreground-muted",
-        hero ? "aspect-video w-full" : "aspect-[2/3]",
+        hero ? "aspect-video w-full" : "aspect-2/3",
         className,
       )}
     >

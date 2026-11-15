@@ -7,7 +7,8 @@ import type { GameDetailsCandidate } from "../../game-candidates.ts";
 import type { ProviderIdentity } from "../../identity.ts";
 import { media, videos } from "./media.ts";
 import {
-  normalizeAliases,
+  selectEnglishAliases,
+  gameAudioLanguages,
   normalizeCompanyReferences,
   normalizeNamedReferences,
   normalizeName,
@@ -68,6 +69,7 @@ export function normalizeGameSummary(
       releaseStatus: status.state === "known" ? status.value : "UNKNOWN",
       gameType: gameType(raw),
       primaryLanguageCode: missing("NOT_REQUESTED"),
+      audioLanguageCodes: missing("NOT_REQUESTED"),
       modes: missing("NOT_REQUESTED"),
     },
   };
@@ -104,7 +106,7 @@ function modes(
 function aliases(raw: IgdbGame, source: Provenance): GameTitle["aliases"] {
   if (raw.alternative_names == null) return missing();
   return known(
-    normalizeAliases(
+    selectEnglishAliases(
       raw.alternative_names.flatMap((alias) => {
         const name = clean(alias.name);
         return name
@@ -120,6 +122,7 @@ function aliases(raw: IgdbGame, source: Provenance): GameTitle["aliases"] {
           : [];
       }),
       [raw.name],
+      { gameNameVariants: true },
     ),
     source,
   );
@@ -270,6 +273,10 @@ export function normalizeGame(
       releaseStatus: status.state === "known" ? status.value : "UNKNOWN",
       gameType: gameType(raw),
       primaryLanguageCode: missing("UNSUPPORTED"),
+      audioLanguageCodes:
+        raw.language_supports == null
+          ? missing()
+          : known(gameAudioLanguages(raw.language_supports), source),
       modes: modes(raw, source),
     },
   };

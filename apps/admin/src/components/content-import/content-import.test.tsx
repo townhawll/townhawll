@@ -11,6 +11,7 @@ import {
   releaseLabel,
 } from "./presentation";
 import { PreviewImage } from "./preview-image";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const selected: DiscoveryResult = {
   source: "signed-source",

@@ -25,9 +25,10 @@ validate it again before saving.
 Provider candidate, editorial draft, execution record, canonical title and
 media-processing state are separate concepts. The current operation stores
 identity and a request fingerprint, not a resumable candidate/draft payload.
-Durable review state and canonical persistence remain to be implemented. In
-particular, `SUCCEEDED` means the catalogue save succeeded, never that media is
-READY, active or published.
+Durable review state uses a separate `EditorialImportDraft` document and
+lifecycle, described in [Editorial drafts](editorial-drafts.md). Canonical
+persistence remains separate. `SUCCEEDED` means the catalogue save succeeded,
+never that media is READY, active or published.
 
 ## Permissions
 
@@ -135,28 +136,30 @@ details, run full normalization or request Steam data.
 Duplicate checks include **all** canonical publication statuses and soft-deleted
 records. The preview exposes canonical IDs, publication/deletion state and match
 evidence to authorized editors. Exact, possible, truncated or failed checks
-block generation. No automatic merge or uncertain-match bypass exists.
-Existing-title editors, restore actions and durable match resolution are not yet
-implemented, so the page offers no dead destination links.
+block generation by default. An editor may explicitly identify every possible
+match as a different title with a reason; additional matches discovered during
+generation require another decision. Exact matches and incomplete checks cannot
+be bypassed. Existing-title editors and restore actions remain unavailable, so
+the page offers no dead destination links.
 
 Explicit **Generate Draft** rechecks duplicates before full provider retrieval.
 It then runs existing normalization/recommendations, optionally supplements a
 game with one confirmed Steam identity, and checks all resulting mappings and
-aliases again. The service returns `UNSAVED_EDITORIAL_CANDIDATE`, validates it
-without inventing an approved title/slug, and records a safe generation audit
-event. Recommendations remain suggestions. No canonical titles, import
-operations, media assets or processed uploads are created.
+aliases again. The admin binding persists a versioned editorial working draft
+and navigates to `/content/drafts/[draftId]`. Repeated generation resumes an
+authorized active draft without refetching or overwriting corrections.
+Recommendations remain suggestions. No canonical titles, import operations,
+media assets or processed uploads are created.
 
 Read-only candidate inspection has an 8 MiB bound to retain large valid media
 alternative lists and their explanations. The accepted-import submission keeps
-its existing 2 MiB bound; the future editor must submit an appropriately scoped
-reviewed payload rather than blindly replaying every generated alternative.
+its existing 2 MiB bound; accepted editorial submissions retain only explicitly
+selected media references rather than replaying every generated alternative.
 
-The generated candidate is inspectable on the same page, in memory only.
-Refresh/navigation loses it, and the UI explicitly says so. There is no
-cross-request editor handoff or claim of durable saving. Persistent editorial
-drafts and resume/discard/match-resolution controls must precede navigation to
-the future review editor. Canonical catalogue persistence remains separate.
+The editor saves corrections and wizard progress in PostgreSQL with revision
+checking. Refresh restores the last explicit save, not unsaved browser edits.
+The discovery service's unbound candidate result remains useful internally;
+production admin requests always use the durable persistence callback.
 
 ## Migration and verification
 
@@ -164,7 +167,10 @@ Migration: `20261022000000_create_ingestion_and_audit`. It adds import/audit
 tables, constraints, transition/append-only triggers and duplicate-name
 expression indexes. Existing catalogue/auth records are preserved. Apply
 committed migrations through the existing local `pnpm db:migrate` workflow;
-never use `db push`.
+never use `db push`. `20261024000000_create_editorial_drafts` adds the
+independent editorial working-copy table, active-source uniqueness and
+revision/source integrity checks. Restart development servers after generating a
+changed Prisma Client so their cached clients include the new model.
 
 Normal checks:
 

@@ -12,6 +12,12 @@ enum CompanyRole {
   NETWORK
 }
 
+enum FranchiseType {
+  SERIES
+  SHARED_UNIVERSE
+  FRANCHISE
+}
+
 model Platform {
   id               String                    @id @default(cuid())
   name             String
@@ -126,6 +132,7 @@ model TitleCompany {
 model Franchise {
   id       String                     @id @default(cuid())
   name     String
+  type     FranchiseType              @default(FRANCHISE)
   mappings FranchiseProviderMapping[]
   titles   TitleFranchise[]
 
@@ -172,6 +179,7 @@ model TitleWatchProvider {
   watchProviderId String        @map("watch_provider_id")
   regionCode      String        @map("region_code")
   accessType      String?       @map("access_type")
+  watchUrl        String?       @map("watch_url")
   title           Title         @relation(fields: [titleId], references: [id], onDelete: Cascade)
   watchProvider   WatchProvider @relation(fields: [watchProviderId], references: [id], onDelete: Restrict)
 

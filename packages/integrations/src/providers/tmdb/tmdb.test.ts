@@ -164,6 +164,56 @@ describe("TMDB search", () => {
 });
 
 describe("TMDB title normalization", () => {
+  it.each(["MOVIE", "SERIES"] as const)(
+    "leaves %s anime classification to the editor while retaining provider taxonomy",
+    async (kind) => {
+      const { adapter } = setup(() => ({
+        ...(kind === "MOVIE" ? movie : series),
+        original_language: "ja",
+        production_countries: [{ iso_3166_1: "JP" }],
+        origin_country: ["JP"],
+        genres: [{ id: 16, name: "Animation" }],
+        keywords: {
+          keywords: [
+            { id: 1, name: "anime" },
+            { id: 2, name: "2d animation" },
+          ],
+        },
+      }));
+      const result =
+        kind === "MOVIE"
+          ? await adapter.getMovie("254")
+          : await adapter.getSeries("30991");
+      expect(result.title.isAnime).toEqual({
+        state: "missing",
+        reason: "UNSUPPORTED",
+      });
+      expect(value(result.keywords).map((keyword) => keyword.name)).toEqual([
+        "anime",
+        "2d animation",
+      ]);
+      expect(value(result.genres)[0]?.name).toBe("Animation");
+    },
+  );
+  it("validates malformed genres and preserves missing metadata without classifying anime", async () => {
+    const invalid = setup(() => ({ ...movie, genres: "Animation" }));
+    await expect(invalid.adapter.getMovie("254")).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    const absent = setup(() => ({
+      ...movie,
+      genres: null,
+      original_language: null,
+      production_countries: null,
+      keywords: undefined,
+    }));
+    const result = await absent.adapter.getMovie("254");
+    expect(result.genres).toMatchObject({ state: "missing" });
+    expect(result.title.isAnime).toEqual({
+      state: "missing",
+      reason: "UNSUPPORTED",
+    });
+  });
   it("retrieves a complete movie using one appended request", async () => {
     const { adapter, fetch, logger } = setup((url) => {
       expect(url.pathname).toBe("/3/movie/254");
@@ -244,9 +294,8 @@ describe("TMDB title normalization", () => {
       { provider: "TMDB", providerId: "network:12" },
     ]);
     expect(result.title.isAnime).toMatchObject({
-      state: "known",
-      value: true,
-      certainty: "INFERRED",
+      state: "missing",
+      reason: "UNSUPPORTED",
     });
     expect(result.franchises).toEqual({
       state: "missing",
@@ -364,36 +413,70 @@ describe("TMDB title normalization", () => {
     });
   });
 
-  it("keeps alias country separate from language and deduplicates normalized keys", async () => {
+  it("omits unknown-language TMDB prose even when its country is US or GB", async () => {
     const { adapter } = setup();
     const aliases = value((await adapter.getMovie("254")).title.aliases);
-    expect(aliases).toHaveLength(1);
-    expect(aliases[0]).toMatchObject({
-      name: "Kong",
-      normalizedKey: "kong",
-      languageCode: null,
-      countryCode: null,
-      sourceType: "Working title",
-      sourceVariants: [
-        {
-          name: "Kong",
-          countryCode: "US",
-          languageCode: null,
-          sourceType: "Working title",
-        },
-        {
-          name: "KONG",
-          countryCode: "GB",
-          languageCode: null,
-          sourceType: null,
-        },
-      ],
-    });
+    expect(aliases).toEqual([]);
   });
+  it.each(["MOVIE", "SERIES"] as const)(
+    "selects English %s aliases and merges only eligible variants",
+    async (type) => {
+      const entries = [
+        {
+          title: "Kong",
+          iso_639_1: "en",
+          iso_3166_1: "US",
+          type: "Working title",
+        },
+        { title: "KONG", iso_639_1: "en", iso_3166_1: "GB" },
+        { title: "Kong", iso_639_1: "fr", iso_3166_1: "FR" },
+        { title: "Another name", iso_3166_1: "US" },
+        { title: "キング・コング", iso_639_1: "ja", iso_3166_1: "JP" },
+      ];
+      const { adapter } = setup(() =>
+        type === "MOVIE"
+          ? { ...movie, alternative_titles: { titles: entries } }
+          : { ...series, alternative_titles: { results: entries } },
+      );
+      const result =
+        type === "MOVIE"
+          ? await adapter.getMovie("254")
+          : await adapter.getSeries("30991");
+      const aliases = value(result.title.aliases);
+      expect(aliases).toHaveLength(1);
+      expect(aliases[0]).toMatchObject({
+        name: "Kong",
+        normalizedKey: "kong",
+        languageCode: "en",
+        countryCode: null,
+        sourceType: "Working title",
+        sourceVariants: [
+          {
+            name: "Kong",
+            countryCode: "US",
+            languageCode: "en",
+            sourceType: "Working title",
+          },
+          {
+            name: "KONG",
+            countryCode: "GB",
+            languageCode: "en",
+            sourceType: null,
+          },
+        ],
+      });
+    },
+  );
 
   it("keeps all regional access modes and the real TMDB watch link", async () => {
     const { adapter } = setup();
     const availability = value((await adapter.getMovie("254")).watchProviders);
+    expect(availability.every((entry) => entry.watchUrl == null)).toBe(true);
+    expect(
+      availability.some((entry) =>
+        entry.sourceUrl?.includes("themoviedb.org/"),
+      ),
+    ).toBe(true);
     expect(
       availability.map((entry) => [entry.regionCode, entry.accessType]),
     ).toEqual([

@@ -1,10 +1,19 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useId } from "react";
+import Link from "next/link";
 import { AlertCircle, CheckCircle2, Database, RefreshCw } from "lucide-react";
-import { Badge, Button, Spinner } from "@townhawll/ui";
+import {
+  Badge,
+  Button,
+  Spinner,
+  Checkbox,
+  Label,
+  buttonVariants,
+} from "@townhawll/ui";
 import type {
   DiscoveryResult,
   QuickPreview,
+  DistinctTitleDecision,
 } from "@townhawll/content/discovery-contracts";
 import {
   catalogueStatus,
@@ -29,7 +38,7 @@ export function QuickPreviewPanel({
   generated: boolean;
   generationError: string | null;
   onRetry: () => void;
-  onGenerate: () => void;
+  onGenerate: (decision?: DistinctTitleDecision) => void;
 }>) {
   const matchesRef = useRef<HTMLDetailsElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -99,13 +108,13 @@ export function QuickPreviewPanel({
         <div className="min-w-0 flex-1">
           <p className="text-xs text-foreground-muted">Quick Preview</p>
           <h2
-            className="mt-1 break-words text-xl font-semibold tracking-tight"
+            className="mt-1 wrap-break-word text-xl font-semibold tracking-tight"
             id="quick-preview-heading"
           >
             {summary.title}
           </h2>
           {summary.originalTitle && summary.originalTitle !== summary.title && (
-            <p className="mt-1 break-words text-sm text-foreground-secondary">
+            <p className="mt-1 wrap-break-word text-sm text-foreground-secondary">
               {summary.originalTitle}
             </p>
           )}
@@ -130,12 +139,29 @@ export function QuickPreviewPanel({
         </div>
       </div>
       {summary.description && (
-        <p className="mt-4 whitespace-pre-line break-words text-sm leading-6 text-foreground-secondary">
+        <p className="mt-4 whitespace-pre-line wrap-break-word text-sm leading-6 text-foreground-secondary">
           {summary.description}
         </p>
       )}
       <div className="mt-5 border-t border-border-subtle pt-4">
-        {state.status === "error" ? (
+        {state.status === "ready" && state.data.workingDraft ? (
+          <>
+            <p className="text-sm text-foreground-secondary">
+              A saved editorial working draft already exists for this source. It
+              is separate from any canonical catalogue draft.
+            </p>
+            <Link
+              className={buttonVariants({
+                variant: "secondary",
+                size: "sm",
+                className: "mt-3",
+              })}
+              href={`/content/drafts/${state.data.workingDraft.id}`}
+            >
+              Resume Editorial Draft
+            </Link>
+          </>
+        ) : state.status === "error" ? (
           <div role="alert">
             <p className="flex items-center gap-2 text-sm text-danger">
               <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
@@ -164,7 +190,7 @@ export function QuickPreviewPanel({
             <Button
               className="mt-4"
               disabled={generating || generated}
-              onClick={onGenerate}
+              onClick={() => onGenerate()}
             >
               {generating && <Spinner className="size-4" />}
               {generating
@@ -199,8 +225,8 @@ export function QuickPreviewPanel({
               Review Matches
             </Button>
             <p className="mt-2 text-xs leading-5 text-foreground-muted">
-              Existing-title editing, restore actions and match resolution are
-              not available here yet.
+              Existing-title editing and restore actions are not available here
+              yet.
             </p>
           </>
         ) : (
@@ -230,7 +256,9 @@ export function QuickPreviewPanel({
                 className="border-t border-border-subtle pt-3 first:border-0 first:pt-0"
                 key={match.titleId}
               >
-                <p className="break-words text-sm font-medium">{match.title}</p>
+                <p className="wrap-break-word text-sm font-medium">
+                  {match.title}
+                </p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   <Badge>
                     {match.deleted ? "Deleted" : match.publicationStatus}
@@ -241,7 +269,7 @@ export function QuickPreviewPanel({
                 </div>
                 <ul className="mt-2 space-y-1 text-xs text-foreground-secondary">
                   {match.evidence.map((evidence, index) => (
-                    <li className="break-words" key={index}>
+                    <li className="wrap-break-word" key={index}>
                       {evidence.kind.replaceAll("_", " ")}: {evidence.value}
                     </li>
                   ))}
@@ -255,6 +283,16 @@ export function QuickPreviewPanel({
               Generation remains blocked.
             </p>
           )}
+          {!!result.possible.length &&
+            !result.exact.length &&
+            !result.truncated && (
+              <DistinctTitleConfirmation
+                key={JSON.stringify(result.possible)}
+                titleIds={result.possible.map((match) => match.titleId)}
+                pending={generating}
+                onConfirm={onGenerate}
+              />
+            )}
         </details>
       )}
       <p className="mt-5 text-xs leading-5 text-foreground-muted">
@@ -262,5 +300,53 @@ export function QuickPreviewPanel({
         . Private and unpublished catalogue records are included in checks.
       </p>
     </section>
+  );
+}
+
+function DistinctTitleConfirmation({
+  titleIds,
+  pending,
+  onConfirm,
+}: Readonly<{
+  titleIds: string[];
+  pending: boolean;
+  onConfirm: (decision: DistinctTitleDecision) => void;
+}>) {
+  const [reason, setReason] = useState(""),
+    [confirmed, setConfirmed] = useState(false),
+    id = useId();
+  return (
+    <div className="mt-4 space-y-3 border-t border-border-subtle pt-4">
+      <Label htmlFor={id}>Why is this a distinct title?</Label>
+      <textarea
+        data-slot="textarea"
+        id={id}
+        className="min-h-24 w-full rounded-md border border-border-default bg-surface-1 p-3 text-sm"
+        maxLength={500}
+        disabled={pending}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+      />
+      <label className="flex items-start gap-2 text-xs leading-5 text-foreground-secondary">
+        <Checkbox
+          checked={confirmed}
+          disabled={pending}
+          onCheckedChange={(value) => setConfirmed(value === true)}
+        />
+        I reviewed these matches and confirm this is a separate title, not an
+        existing catalogue record.
+      </label>
+      <Button
+        size="sm"
+        disabled={pending || !confirmed || reason.trim().length < 15}
+        onClick={() => onConfirm({ titleIds, reason: reason.trim() })}
+      >
+        Generate Separate Draft
+      </Button>
+      <p className="text-xs text-foreground-muted">
+        This decision is recorded. Newly discovered matches must be reviewed
+        again; exact duplicates can never be bypassed.
+      </p>
+    </div>
   );
 }

@@ -1,0 +1,309 @@
+import { z } from "zod";
+import {
+  audioLanguageCode,
+  normalizeCountryCode,
+} from "@townhawll/integrations/normalization";
+import { providerIdentitySchema } from "@townhawll/integrations/identity";
+import {
+  titleDetailsCandidateSchema,
+  personCandidateSchema,
+  seasonCandidateSchema,
+} from "@townhawll/integrations/catalogue-candidates";
+import {
+  titleCandidateSchema,
+  candidateFieldSchema,
+  aliasCandidateSchema,
+  certificationSchema,
+  releaseDateSchema,
+} from "@townhawll/integrations/contracts";
+import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candidates";
+import {
+  gameSupplementCandidateSchema,
+  gameSystemRequirementCandidateSchema,
+} from "@townhawll/integrations/game-supplements";
+import type {
+  DuplicateCheckResult,
+  ImportValidationIssue,
+} from "../contracts.ts";
+import { manualWatchAvailabilitySchema } from "../watch-availability.ts";
+export type { WatchProviderOption } from "../watch-availability.ts";
+
+export const EDITORIAL_STEPS = [
+  "Basic Information",
+  "Media & Videos",
+  "Taxonomy & Classification",
+  "Languages & Availability",
+  "People & Relationships",
+  "Additional Information",
+  "Final Review",
+] as const;
+export const editorialCandidateSchema = z.union([
+  gameDetailsCandidateSchema,
+  titleDetailsCandidateSchema.refine((source) => source.title.type !== "GAME"),
+]);
+export type EditorialCandidate = z.infer<typeof editorialCandidateSchema>;
+const text = z.string().trim().min(1).max(100_000);
+const field = candidateFieldSchema;
+const audioCode = z
+  .string()
+  .max(100)
+  .transform((value, ctx) => {
+    const code = audioLanguageCode(value);
+    if (code) return code;
+    ctx.addIssue({ code: "custom", message: "Choose an audio language." });
+    return z.NEVER;
+  });
+const audioCodes = z
+  .array(audioCode)
+  .max(200)
+  .transform((codes) => [...new Set(codes)]);
+const countryCodes = z
+  .array(
+    z
+      .string()
+      .max(10)
+      .transform((value, ctx) => {
+        const code = normalizeCountryCode(value);
+        if (code) return code;
+        ctx.addIssue({ code: "custom", message: "Choose a country." });
+        return z.NEVER;
+      }),
+  )
+  .max(250)
+  .transform((codes) => [...new Set(codes)]);
+export const editorialChangesSchema = z.strictObject({
+  title: z
+    .strictObject({
+      originalTitle: field(z.string().trim().min(1).max(500)).optional(),
+      overview: field(text).optional(),
+      primaryReleaseDate: field(releaseDateSchema).optional(),
+      aliases: field(z.array(aliasCandidateSchema).max(200)).optional(),
+      isAnime: field(z.boolean()).optional(),
+      certifications: field(z.array(certificationSchema).max(500)).optional(),
+    })
+    .optional(),
+  movie: titleCandidateSchema.options[0].shape.metadata
+    .extend({
+      originalLanguageCode: field(audioCode),
+      dubbedLanguageCodes: field(audioCodes),
+      productionCountryCodes: field(countryCodes),
+    })
+    .partial()
+    .optional(),
+  series: titleCandidateSchema.options[1].shape.metadata
+    .extend({
+      originalLanguageCode: field(audioCode),
+      dubbedLanguageCodes: field(audioCodes),
+      originCountryCodes: field(countryCodes),
+    })
+    .partial()
+    .optional(),
+  gameMetadata: titleCandidateSchema.options[2].shape.metadata
+    .extend({
+      primaryLanguageCode: field(audioCode),
+      audioLanguageCodes: field(audioCodes).optional(),
+    })
+    .partial()
+    .optional(),
+  genres: titleDetailsCandidateSchema.shape.genres.optional(),
+  keywords: titleDetailsCandidateSchema.shape.keywords.optional(),
+  people: z.array(personCandidateSchema).max(1000).optional(),
+  credits: titleDetailsCandidateSchema.shape.credits.optional(),
+  companies: titleDetailsCandidateSchema.shape.companies.optional(),
+  franchises: titleDetailsCandidateSchema.shape.franchises.optional(),
+  seasons: field(z.array(seasonCandidateSchema).max(200)).optional(),
+  watchProviders: titleDetailsCandidateSchema.shape.watchProviders.optional(),
+  game: gameDetailsCandidateSchema.shape.game
+    .pick({
+      themes: true,
+      platforms: true,
+      releaseEvents: true,
+      relationships: true,
+      completionTime: true,
+    })
+    .partial()
+    .optional(),
+  requirements: z
+    .array(
+      gameSystemRequirementCandidateSchema
+        .omit({ provenance: true, originalText: true })
+        .extend({
+          rawText: z.string().max(65_536),
+          source: z.string().trim().min(1).max(200),
+        }),
+    )
+    .max(6)
+    .optional(),
+});
+export const editorialEditsSchema = z.strictObject({
+  manualWatchProviders: z
+    .array(manualWatchAvailabilitySchema)
+    .max(100)
+    .optional(),
+  customVideos: z
+    .array(
+      z
+        .strictObject({
+          platform: z.enum(["YouTube", "Vimeo"]),
+          externalKey: z.string().min(1).max(20),
+          label: z.string().trim().min(1).max(200),
+          type: z.enum(["TRAILER", "TEASER", "GAMEPLAY", "OTHER"]),
+        })
+        .superRefine((video, ctx) => {
+          if (
+            !(
+              video.platform === "YouTube"
+                ? /^[A-Za-z0-9_-]{11}$/
+                : /^[1-9]\d{0,11}$/
+            ).test(video.externalKey)
+          )
+            ctx.addIssue({ code: "custom", message: "Invalid video ID." });
+        }),
+    )
+    .max(20)
+    .optional(),
+  videoLabels: z
+    .array(
+      z.strictObject({
+        key: z.string().min(1).max(200),
+        label: z.string().trim().min(1).max(200),
+        type: z.enum(["TRAILER", "TEASER", "GAMEPLAY", "OTHER"]),
+      }),
+    )
+    .max(20)
+    .optional(),
+  canonical: z.strictObject({
+    title: z.string().trim().max(500),
+    slug: z.string().trim().max(200),
+  }),
+  changes: editorialChangesSchema,
+  selectedMedia: z
+    .array(
+      z.strictObject({
+        key: z.string().min(1).max(4096),
+        purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE", "LOGO"]),
+      }),
+    )
+    .max(100),
+  selectedVideos: z.array(z.string().min(1).max(200)).max(20),
+  primaryVideoKey: z.string().min(1).max(200).nullable(),
+  duplicateResolution: z
+    .strictObject({
+      fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+      reason: z.string().trim().max(500),
+    })
+    .nullable(),
+  visitedSteps: z.array(z.number().int().min(1).max(7)).max(7),
+  completedSteps: z.array(z.number().int().min(1).max(7)).max(7).default([]),
+});
+export const editorialDocumentSchema = z.strictObject({
+  personDetails: z
+    .array(
+      z.strictObject({
+        person: personCandidateSchema,
+        existingPersonId: z.string().min(1).max(100).nullable(),
+      }),
+    )
+    .max(1000)
+    .optional(),
+  generationWarnings: z
+    .array(
+      z.strictObject({
+        code: z
+          .string()
+          .regex(/^[A-Z0-9_]+$/)
+          .max(100),
+        path: z.string().max(200),
+      }),
+    )
+    .max(1000)
+    .default([]),
+  version: z.literal(1),
+  source: editorialCandidateSchema,
+  gameSupplement: gameSupplementCandidateSchema.optional(),
+  edits: editorialEditsSchema,
+});
+export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
+export type EditorialEdits = z.infer<typeof editorialEditsSchema>;
+export type EditorialDocument = z.infer<typeof editorialDocumentSchema>;
+export interface EditorialDraft {
+  id: string;
+  creatorId: string;
+  status: "WORKING" | "READY";
+  revision: number;
+  currentStep: number;
+  createdAt: string;
+  updatedAt: string;
+  document: EditorialDocument;
+}
+export interface EditorialDraftSummary {
+  id: string;
+  title: string;
+  type: "GAME" | "MOVIE" | "SERIES";
+  status: "WORKING" | "READY";
+  revision: number;
+  currentStep: number;
+  updatedAt: string;
+}
+export interface EditorialReview {
+  errors: ImportValidationIssue[];
+  warnings: ImportValidationIssue[];
+  missing: string[];
+  duplicates: DuplicateCheckResult;
+  duplicateFingerprint: string;
+  ready: boolean;
+}
+export const draftIdSchema = z.uuid();
+export const draftSaveSchema = z.strictObject({
+  id: draftIdSchema,
+  revision: z.number().int().nonnegative().max(2_147_483_646),
+  currentStep: z.number().int().min(1).max(7),
+  edits: editorialEditsSchema,
+});
+export const editorialRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("person"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative(),
+    identity: providerIdentitySchema.refine(
+      (identity) =>
+        identity.provider === "TMDB" && identity.entity === "person",
+    ),
+  }),
+  draftSaveSchema.extend({ action: z.literal("save") }),
+  z.strictObject({
+    action: z.literal("review"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    action: z.literal("discard"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative(),
+    confirmed: z.literal(true),
+  }),
+]);
+export const EDITORIAL_ERRORS = {
+  PERSON_UNAVAILABLE:
+    "Person details could not be loaded. Your saved draft is safe. Try again.",
+  INVALID_INPUT: "Check the highlighted fields. The draft was not changed.",
+  AUTH_REQUIRED: "Your session expired. Sign in again before saving.",
+  FORBIDDEN: "You do not have permission to manage editorial drafts.",
+  NOT_FOUND: "This draft is unavailable or you do not have access to it.",
+  IN_USE:
+    "Another editor already has an active draft for this provider identity.",
+  CONFLICT:
+    "This draft changed in another tab or was discarded. Your edits have not been overwritten. Reload the saved version to continue.",
+  RATE_LIMITED: "Too many requests. Wait a moment and try again.",
+  UNAVAILABLE:
+    "The draft could not be saved. Your edits are still on this page. Try again.",
+  INVALID_SOURCE: "The provider candidate cannot be used as a draft.",
+  NOT_READY:
+    "Validate this saved draft again before preparing accepted catalogue content.",
+} as const;
+export class EditorialDraftError extends Error {
+  override name = "EditorialDraftError";
+  constructor(readonly code: keyof typeof EDITORIAL_ERRORS) {
+    super(EDITORIAL_ERRORS[code]);
+  }
+}

@@ -1,4 +1,4 @@
-import type { MediaCandidate } from "./contracts.ts";
+import type { MediaCandidate, VideoCandidate } from "./contracts.ts";
 import { isSupportedMediaSource } from "./selection/media.ts";
 
 /** Provider thumbnails only; no download, processing or storage side effects. */
@@ -20,4 +20,30 @@ export function providerPreviewImageUrl(
     );
   // Steam CDN paths have no interchangeable, documented size token here.
   return url.toString();
+}
+
+/** Embed only supported platform IDs; never pass an arbitrary source URL to an iframe. */
+export function providerVideoEmbedUrl(
+  video: Pick<VideoCandidate, "platform" | "externalKey">,
+): string | null {
+  if (
+    video.platform.toLowerCase() === "youtube" &&
+    /^[A-Za-z0-9_-]{11}$/.test(video.externalKey)
+  )
+    return `https://www.youtube-nocookie.com/embed/${video.externalKey}?rel=0&playsinline=1`;
+  if (
+    video.platform.toLowerCase() === "vimeo" &&
+    /^[1-9]\d{0,11}$/.test(video.externalKey)
+  )
+    return `https://player.vimeo.com/video/${video.externalKey}?dnt=1`;
+  return null;
+}
+
+export function providerVideoThumbnailUrl(
+  video: Pick<VideoCandidate, "platform" | "externalKey">,
+): string | null {
+  return video.platform.toLowerCase() === "youtube" &&
+    /^[A-Za-z0-9_-]{11}$/.test(video.externalKey)
+    ? `https://i.ytimg.com/vi/${video.externalKey}/mqdefault.jpg`
+    : null;
 }

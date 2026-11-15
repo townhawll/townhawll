@@ -78,16 +78,19 @@ export interface DiscoverySearchPage {
   page: number;
 }
 export interface QuickPreview {
+  workingDraft?: { id: string };
   summary: DiscoverySummary;
   duplicates: DuplicateCheckResult;
   checkedAt: string;
 }
 export type GenerateCandidateResult =
+  | { status: "draft"; draftId: string; reused: boolean }
   | { status: "blocked"; preview: QuickPreview }
   | { status: "generated"; handoff: EditorialCandidateHandoff };
 
 /** Transport only: not approved, not a durable draft, never a Prisma write input. */
 export interface EditorialCandidateHandoff {
+  duplicateResolution?: { fingerprint: string; reason: string };
   version: 1;
   kind: "UNSAVED_EDITORIAL_CANDIDATE";
   generatedAt: string;
@@ -109,6 +112,15 @@ export const discoveryRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("generate"),
     source: z.string().min(1).max(24000),
+    distinctTitle: z
+      .strictObject({
+        titleIds: z
+          .array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/))
+          .min(1)
+          .max(100),
+        reason: z.string().trim().min(15).max(500),
+      })
+      .optional(),
   }),
 ]);
 export const DISCOVERY_ERRORS = {
@@ -135,3 +147,9 @@ export class CatalogueDiscoveryError extends Error {
 export type DiscoveryResponse<T> =
   | { ok: true; data: T }
   | { ok: false; code: DiscoveryErrorCode; error: string; requestId?: string };
+export type DistinctTitleDecision = NonNullable<
+  Extract<
+    z.infer<typeof discoveryRequestSchema>,
+    { action: "generate" }
+  >["distinctTitle"]
+>;

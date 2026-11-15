@@ -16,6 +16,13 @@ import type {
   MediaCandidate,
 } from "@townhawll/integrations/contracts";
 import { z } from "zod";
+import { manualWatchAvailabilitySchema } from "./watch-availability.ts";
+import {
+  normalizeTitleSlugName,
+  originalReleaseYear,
+  titleSlug,
+  titleSlugSchema,
+} from "./title-slugs.ts";
 
 import {
   importIdentitySchema,
@@ -30,15 +37,15 @@ const submissionSchema = z
   .strictObject({
     // A reviewed transport envelope, separate from provider output and not a persistence input.
     candidate: sourceSchema,
+    manualWatchProviders: z
+      .array(manualWatchAvailabilitySchema)
+      .max(100)
+      .default([]),
     gameSupplement: gameSupplementCandidateSchema.optional(),
     canonical: z.strictObject({
       type: z.enum(["MOVIE", "SERIES", "GAME"]),
       title: z.string().trim().min(1).max(500),
-      slug: z
-        .string()
-        .min(1)
-        .max(200)
-        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+      slug: z.string().max(200),
     }),
     selectedMedia: z
       .array(
@@ -145,7 +152,7 @@ export function validateImportSubmission(
 
 function inspectCandidateReferences(
   data: z.infer<typeof reviewCandidateSchema> & {
-    canonical?: { type: "MOVIE" | "SERIES" | "GAME" };
+    canonical?: ValidatedImportSubmission["canonical"];
   },
 ): CandidateValidationReport {
   const errors: ImportValidationIssue[] = [],
@@ -159,6 +166,19 @@ function inspectCandidateReferences(
     issue("UNSUPPORTED_PRIMARY_PROVIDER", "candidate.title.identity");
   if (data.canonical && data.canonical.type !== title.type)
     issue("TITLE_TYPE_MISMATCH", "canonical.type");
+  if (data.canonical) {
+    const year = originalReleaseYear(title.primaryReleaseDate),
+      base = normalizeTitleSlugName(data.canonical.title);
+    if (year === null)
+      issue("SLUG_RELEASE_YEAR_REQUIRED", "candidate.title.primaryReleaseDate");
+    if (!base) issue("SLUG_TITLE_REQUIRED", "canonical.title");
+    if (year !== null && base) {
+      if (!titleSlugSchema.safeParse(data.canonical.slug).success)
+        issue("INVALID_SLUG", "canonical.slug");
+      else if (data.canonical.slug !== titleSlug(data.canonical.title, year))
+        issue("SLUG_CONVENTION_MISMATCH", "canonical.slug");
+    }
+  }
   const titleKeys = new Set(
     title.mappings.map((value) => providerIdentityKey(value.identity)),
   );

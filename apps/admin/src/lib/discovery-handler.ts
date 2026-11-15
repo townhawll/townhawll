@@ -1,10 +1,12 @@
 import * as Sentry from "@sentry/nextjs";
+import { revalidatePath } from "next/cache";
 import { getOrCreateRequestId } from "@townhawll/observability/context";
 import {
   CatalogueDiscoveryError,
   discoveryRequestSchema,
 } from "@townhawll/content/discovery-contracts";
 import type { createCatalogueDiscoveryService } from "@townhawll/content/discovery";
+import { EditorialDraftError } from "@townhawll/content/editorial-contracts";
 
 type Service = ReturnType<typeof createCatalogueDiscoveryService>;
 async function readInput(request: Request): Promise<unknown> {
@@ -48,9 +50,39 @@ export function createDiscoveryHandler(service: Service) {
           ? await service.search(input.input, requestId, request.signal)
           : input.action === "check"
             ? await service.check(input.source, requestId, request.signal)
-            : await service.generate(input.source, requestId, request.signal);
+            : await service.generate(
+                input.source,
+                requestId,
+                request.signal,
+                input.distinctTitle,
+              );
+      if (
+        input.action === "generate" &&
+        "status" in data &&
+        data.status === "draft"
+      )
+        revalidatePath("/content/new");
       return Response.json({ ok: true, data }, { headers });
     } catch (error) {
+      if (error instanceof EditorialDraftError)
+        return Response.json(
+          { ok: false, code: error.code, error: error.message, requestId },
+          {
+            status:
+              error.code === "AUTH_REQUIRED"
+                ? 401
+                : error.code === "FORBIDDEN"
+                  ? 403
+                  : error.code === "NOT_FOUND"
+                    ? 404
+                    : error.code === "IN_USE" || error.code === "CONFLICT"
+                      ? 409
+                      : error.code === "RATE_LIMITED"
+                        ? 429
+                        : 503,
+            headers,
+          },
+        );
       const safe =
         error instanceof CatalogueDiscoveryError
           ? error

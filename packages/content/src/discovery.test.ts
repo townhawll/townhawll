@@ -83,6 +83,48 @@ const exact = (
 });
 
 describe("provider search and quick checks", () => {
+  it("requires an explicit reason for every possible match and rechecks newly discovered matches", async () => {
+    const t = setup();
+    const matches = { ...empty, possible: exact("DRAFT").exact };
+    t.duplicates.mockResolvedValue(matches);
+    const result = (
+      await t.service.search(
+        { mode: "id", type: "MOVIE", id: "123" },
+        requestId,
+      )
+    ).results[0]!;
+    const decision = {
+      titleIds: ["canonical-title"],
+      reason: "A different release with a distinct original identity.",
+    };
+    await expect(
+      t.service.generate(result.source, requestId, undefined, {
+        ...decision,
+        reason: "yes",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(t.providers.details).not.toHaveBeenCalled();
+    expect(
+      (await t.service.generate(result.source, requestId, undefined, decision))
+        .status,
+    ).toBe("generated");
+    t.duplicates.mockResolvedValueOnce(matches).mockResolvedValueOnce({
+      ...matches,
+      possible: [
+        ...matches.possible,
+        { ...matches.possible[0]!, titleId: "newly-discovered" },
+      ],
+    });
+    expect(
+      (await t.service.generate(result.source, requestId, undefined, decision))
+        .status,
+    ).toBe("blocked");
+    t.duplicates.mockResolvedValue(exact("PUBLISHED"));
+    expect(
+      (await t.service.generate(result.source, requestId, undefined, decision))
+        .status,
+    ).toBe("blocked");
+  });
   it.each(["GAME", "MOVIE", "SERIES"] as const)(
     "searches %s and checks lightweight results without full normalization/fetch",
     async (type) => {

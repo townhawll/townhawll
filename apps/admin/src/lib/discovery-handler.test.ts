@@ -3,6 +3,7 @@ import { CatalogueDiscoveryError } from "@townhawll/content/discovery-contracts"
 import { createDiscoveryHandler } from "./discovery-handler";
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { captureException } from "@sentry/nextjs";
 
 const service = { search: vi.fn(), check: vi.fn(), generate: vi.fn() };

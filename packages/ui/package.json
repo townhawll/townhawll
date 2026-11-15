@@ -30,6 +30,7 @@
   "dependencies": {
     "@fontsource-variable/inter": "catalog:",
     "@radix-ui/react-checkbox": "catalog:",
+    "@radix-ui/react-select": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
     "lucide-react": "catalog:",

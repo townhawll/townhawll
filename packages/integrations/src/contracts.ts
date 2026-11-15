@@ -84,8 +84,13 @@ export const certificationSchema = z.strictObject({
   languageCode: language.nullable().optional(),
 });
 
+export const ageRatingBucketSchema = z.enum(["3+", "7+", "13+", "16+", "18+"]);
 export const ageRatingSelectionSchema = z.strictObject({
-  normalizedAgeRating: z.enum(["All ages", "7+", "13+", "16+", "18+"]),
+  // Upgrade legacy saved candidates on read; never reinterpret raw certifications.
+  normalizedAgeRating: z.preprocess(
+    (value) => (value === "All ages" ? "3+" : value),
+    ageRatingBucketSchema,
+  ),
   effectiveCertification: text,
   effectiveCertificationSystem: text,
   effectiveCertificationCountry: country.nullable(),
@@ -254,6 +259,10 @@ const gameSchema = z.strictObject({
     "OTHER",
   ]),
   primaryLanguageCode: candidateFieldSchema(language),
+  // Optional for existing stored editorial documents generated before audio support.
+  audioLanguageCodes: candidateFieldSchema(
+    z.array(language).max(200),
+  ).optional(),
   modes: candidateFieldSchema(
     z.array(
       z.enum(["SINGLE_PLAYER", "MULTIPLAYER", "CO_OP", "MMO", "SPLIT_SCREEN"]),

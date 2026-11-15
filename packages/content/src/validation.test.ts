@@ -135,8 +135,11 @@ describe("catalogue import validation", () => {
         code: "MISSING_POSTER",
         path: "selectedMedia",
       });
-      expect(result.missing).toContain("candidate.title.primaryReleaseDate");
-      expect(input.candidate.title.primaryReleaseDate.state).toBe("missing");
+      expect(result.missing).toContain("candidate.title.overview");
+      expect(input.candidate.title.primaryReleaseDate).toMatchObject({
+        state: "known",
+        value: { precision: "YEAR", year: 2020 },
+      });
       expect(input).not.toHaveProperty("publicationStatus");
     },
   );

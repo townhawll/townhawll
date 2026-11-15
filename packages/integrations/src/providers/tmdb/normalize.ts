@@ -14,10 +14,9 @@ import {
 import { normalizeImages, normalizeVideos } from "./media.ts";
 import { normalizeCredits } from "./people.ts";
 import {
-  classifyAnime,
   exactCalendarDate,
   mapProvidedStatus,
-  normalizeAliases as sharedAliases,
+  selectEnglishAliases,
   normalizeCodes,
   normalizeCompanyReferences,
   normalizeNamedReferences,
@@ -62,7 +61,7 @@ function normalizeAliases(
   return mapField(
     section(aliasesSchema, raw, "alternative_titles", context),
     (data) =>
-      sharedAliases(
+      selectEnglishAliases(
         ("titles" in data ? data.titles : data.results).flatMap((alias) => {
           const name = clean(alias.title);
           return name
@@ -337,17 +336,7 @@ export function normalizeTitle(
       movie ? data.release_date : data.first_air_date,
       source,
     ),
-    isAnime: classifyAnime(
-      {
-        genres: mapField(genres, (values) => values.map((value) => value.name)),
-        keywords: mapField(keywords, (values) =>
-          values.map((value) => value.name),
-        ),
-        originalLanguage,
-        countries,
-      },
-      source,
-    ),
+    isAnime: missing("UNSUPPORTED"),
     aliases: normalizeAliases(
       data.alternative_titles,
       [name, original ?? name],

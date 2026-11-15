@@ -10,12 +10,23 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./title-slugs": "./src/title-slugs.ts",
+    "./title-slug-repository": {
+      "browser": null,
+      "default": "./src/title-slug-repository.ts"
+    },
     ".": "./src/contracts.ts",
     "./validation": {
       "browser": null,
       "default": "./src/validation.ts"
     },
     "./duplicates": "./src/duplicates.ts",
+    "./editorial-contracts": "./src/editorial/contracts.ts",
+    "./editorial": "./src/editorial/document.ts",
+    "./editorial-server": {
+      "browser": null,
+      "default": "./src/editorial/service.ts"
+    },
     "./discovery-contracts": "./src/discovery-contracts.ts",
     "./discovery": {
       "browser": null,

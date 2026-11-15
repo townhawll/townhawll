@@ -9,6 +9,10 @@ function change<T extends z.ZodType>(value: T) {
 }
 // Extend this allowlist with each actual domain action; never accept arbitrary raw payloads.
 export const auditChangesSchema = z.strictObject({
+  duplicateFingerprint: change(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
+  editorialStatus: change(z.enum(["WORKING", "READY", "DISCARDED"])).optional(),
+  revision: change(z.number().int().nonnegative()).optional(),
+  currentStep: change(z.number().int().min(1).max(7)).optional(),
   status: change(
     z.enum(["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]),
   ).optional(),

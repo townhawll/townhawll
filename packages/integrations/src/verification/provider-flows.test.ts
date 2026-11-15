@@ -88,7 +88,9 @@ const screens = [
       original_language: "ja",
       production_countries: [{ iso_3166_1: "JP" }],
       genres: [{ id: 16, name: "Animation" }],
-      keywords: { keywords: [{ id: 1, name: "anime" }] },
+      keywords: {
+        keywords: [{ id: 1, name: "anime" }],
+      },
     },
   },
   {
@@ -334,8 +336,8 @@ describe("bounded provider-to-candidate verification", () => {
         });
       if (label.startsWith("anime") || label.startsWith("completed anime"))
         expect(result.title.isAnime).toMatchObject({
-          value: true,
-          certainty: "INFERRED",
+          state: "missing",
+          reason: "UNSUPPORTED",
         });
       if (label.startsWith("completed")) {
         expect(knownValue(result.seasons)).toHaveLength(2);

@@ -55,6 +55,15 @@ export const gameSchema = z.object({
     .nullish(),
   release_dates: z.array(releaseSchema).max(2000).nullish(),
   platforms: references,
+  language_supports: z
+    .array(
+      z.object({
+        language: z.object({ name: text, locale: text }).nullish(),
+        language_support_type: z.object({ name: text }).nullish(),
+      }),
+    )
+    .max(2000)
+    .nullish(),
   genres: references,
   themes: references,
   keywords: references,

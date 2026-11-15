@@ -1,0 +1,37 @@
+.editor {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Feature density stays local; public forms keep their existing sizing. */
+.editor :global(.text-sm) {
+  font-size: 13px;
+}
+
+.editor :global(input[data-slot="input"]),
+.editor :global(select[data-slot="select"]) {
+  height: 32px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+
+.editor :global(summary) {
+  border-radius: var(--shape-radius-sm);
+  cursor: pointer;
+}
+
+.editor :global(summary):focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 3px;
+}
+
+@media (max-width: 639px) {
+  .editor :global(input[data-slot="input"]),
+  .editor :global(select[data-slot="select"]) {
+    height: 40px;
+    font-size: 16px;
+  }
+  .editor :global(textarea) {
+    font-size: 16px;
+  }
+}

@@ -78,7 +78,7 @@ does not need its own emitted build or custom Turbo task.
 ## Shared normalization
 
 `src/normalization` contains deterministic alias, certification, date/status,
-anime, code and reference helpers. Import them from
+code and reference helpers. Import them from
 `@townhawll/integrations/normalization`. They perform no I/O and never produce
 Prisma inputs, accepted taxonomy or canonical entity IDs. Adapters retain their
 own provider status vocabulary, date-format interpretation and relationship
@@ -87,8 +87,14 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
 - Alias comparison uses NFKC, Unicode letters/numbers/combining marks,
   normalized spacing and punctuation. Trademarks are removed before
   compatibility folding. Canonical titles, executable/file labels, placeholders
-  and obvious noise are excluded. Multilingual alternatives and romanizations
-  remain eligible. When duplicate keys have differing
+  and obvious noise are excluded. Provider detail adapters select up to 30
+  English aliases: explicit English language/labels or neutral abbreviations.
+  Unknown-language prose, non-English localizations and unlabeled romanizations
+  are omitted. IGDB also permits Latin-script alternative, stylized or working
+  names sharing meaningful canonical-title words; their language remains
+  unknown. Country alone never establishes English. The lower-level
+  `normalizeAliases` utility remains language-neutral for explicit editorial
+  data. When retained duplicate keys have differing
   names/languages/regions/types, `sourceVariants` preserves those variants;
   conflicting language/region values remain null on the merged alias. Neither
   script nor country proves a language.
@@ -98,11 +104,15 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
   detail adapters populate it. It is inferred, never provider-approved or a
   legal age gate. Supported MPA, CBFC, US TV, BBFC, ESRB, PEGI, CERO, USK, GRAC,
   ClassInd, ACB and FSK labels map explicitly to the catalogue's coarse display
-  buckets (`All ages`, `7+`, `13+`, `16+`, `18+`). Intermediate numeric
-  thresholds round upward to an available bucket. Advisory labels use explicit
-  editorial mappings; systems are not interchangeable. Legacy CBFC `UA`/`U/A`,
-  specialist `S`, pending/unrated labels and unsupported systems remain unknown.
-  No general digit extraction or default-to-all-ages rule is used.
+  buckets (`3+`, `7+`, `13+`, `16+`, `18+`). The lowest bucket was previously
+  labelled `All ages`; legacy saved candidates normalize to `3+` on read. This
+  is a display grouping, not an assertion that every underlying authority
+  specifies a minimum age of three. Original certifications remain intact.
+  Intermediate numeric thresholds round upward to an available bucket. Advisory
+  labels use explicit editorial mappings; systems are not interchangeable.
+  Legacy CBFC `UA`/`U/A`, specialist `S`, pending/unrated labels and unsupported
+  systems remain unknown. No general digit extraction or
+  default-to-lowest-bucket rule is used.
 - Configure
   `{ normalization: { preferredMarket: "IN", fallbackMarkets: ["US", "GB"] } }`
   on `createTmdbAdapter` or `createIgdbAdapter`. There is **no implicit
@@ -118,10 +128,11 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
   provider labels, take precedence. Game inference requires an exact first
   release day and compares it with the fixed UTC fetch date, marking evidence
   and certainty separately from the original provider status.
-- Anime requires Animation plus either an explicit anime keyword or Japanese
-  original language **and** Japanese origin. Animation alone stays uncertain;
-  conflicting genre/keyword evidence stays unsupported. Results are inferred.
-  Language/country helpers normalize well-formed codes and explicit common
+- Anime classification is manual. Provider adapters return `isAnime` as missing
+  (`UNSUPPORTED`); genres, keywords, languages and countries remain available as
+  metadata without determining the flag. The editorial Basics control owns the
+  explicit decision for movies, series and games.
+- Language/country helpers normalize well-formed codes and explicit common
   aliases; they are not a complete ISO registry. Spoken-language lists never
   establish verified dubbing, which remains unsupported in these adapters.
 - Credits preserve scoped person IDs, characters, jobs, departments and credit
@@ -280,7 +291,8 @@ Spoken languages do not prove dubbed releases; dubbing and verified video audio
 stay unknown. Certification values, countries and release-event context are
 preserved; TMDB does not normally identify an authority system, so it remains
 null in the raw evidence. The shared normalization policy separately derives
-effective certification/age selection and evidence-based anime classification.
+effective certification/age selection. Anime classification is left to the
+editor.
 
 Detail language is optional. Supplying a language can filter TMDB images/videos;
 use `imageLanguages`, such as `["en", "ja", "null"]`, to expand image coverage.

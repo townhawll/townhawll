@@ -14,6 +14,7 @@ import type { DuplicateCheckResult } from "./contracts.ts";
 import {
   CatalogueDiscoveryError,
   discoverySearchSchema,
+  discoveryRequestSchema,
   type DiscoverySearchPage,
   type QuickPreview,
   type GenerateCandidateResult,
@@ -26,8 +27,20 @@ import {
 } from "./discovery-providers.ts";
 import { createDiscoverySource } from "./discovery-source.ts";
 import { validateReviewCandidate } from "./validation.ts";
+import { EditorialDraftError } from "./editorial/contracts.ts";
+import { duplicateFingerprint } from "./editorial/fingerprint.ts";
 
 interface Dependencies {
+  findWorkingDraft?: (
+    staff: StaffContext,
+    identity: import("@townhawll/integrations/identity").ProviderIdentity,
+    requestId: string,
+  ) => Promise<{ id: string } | null>;
+  persistCandidate?: (
+    staff: StaffContext,
+    handoff: import("./discovery-contracts.ts").EditorialCandidateHandoff,
+    requestId: string,
+  ) => Promise<{ id: string; reused: boolean }>;
   requireStaff(): Promise<StaffContext>;
   secret(): string;
   providers?: DiscoveryProviders;
@@ -90,6 +103,7 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
       if (signal?.aborted) throw new CatalogueDiscoveryError("CANCELLED");
       return result;
     } catch (error) {
+      if (error instanceof EditorialDraftError) throw error;
       const safe =
         error instanceof CatalogueDiscoveryError
           ? error
@@ -122,8 +136,17 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
       throw safe;
     }
   }
-  const blocked = (result: DuplicateCheckResult) =>
-    result.exact.length > 0 || result.possible.length > 0 || result.truncated;
+  const blocked = (
+    result: DuplicateCheckResult,
+    decision?: { titleIds: string[]; reason: string },
+  ) =>
+    result.exact.length > 0 ||
+    result.truncated ||
+    (result.possible.length > 0 &&
+      (!decision ||
+        result.possible.some(
+          (match) => !decision.titleIds.includes(match.titleId),
+        )));
   return {
     search(
       input: unknown,
@@ -167,7 +190,13 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
     ): Promise<QuickPreview> {
       return run("check", requestId, signal, async (staff) => {
         const summary = sources.verify(source, staff.userId);
+        const workingDraft = await dependencies.findWorkingDraft?.(
+          staff,
+          summary.identity,
+          requestId,
+        );
         return {
+          ...(workingDraft ? { workingDraft: { id: workingDraft.id } } : {}),
           summary,
           duplicates: await duplicates(summaryDuplicateInput(summary), signal),
           checkedAt: new Date(now()).toISOString(),
@@ -178,14 +207,30 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
       source: string,
       requestId: string,
       signal?: AbortSignal,
+      distinctTitle?: unknown,
     ): Promise<GenerateCandidateResult> {
       return run("generate", requestId, signal, async (staff) => {
+        const parsed = discoveryRequestSchema.safeParse({
+          action: "generate",
+          source,
+          ...(distinctTitle !== undefined ? { distinctTitle } : {}),
+        });
+        if (!parsed.success || parsed.data.action !== "generate")
+          throw new CatalogueDiscoveryError("INVALID_INPUT");
+        const decision = parsed.data.distinctTitle;
         const summary = sources.verify(source, staff.userId);
+        const working = await dependencies.findWorkingDraft?.(
+          staff,
+          summary.identity,
+          requestId,
+        );
+        if (working)
+          return { status: "draft", draftId: working.id, reused: true };
         const initial = await duplicates(
           summaryDuplicateInput(summary),
           signal,
         );
-        if (blocked(initial))
+        if (blocked(initial, decision))
           return {
             status: "blocked",
             preview: {
@@ -230,7 +275,7 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           },
           signal,
         );
-        if (blocked(final))
+        if (blocked(final, decision))
           return {
             status: "blocked",
             preview: {
@@ -260,6 +305,30 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           throw new CatalogueDiscoveryError("PROVIDER_UNAVAILABLE");
         if (signal?.aborted) throw new CatalogueDiscoveryError("CANCELLED");
         const targetId = `${summary.identity.provider}_${summary.identity.entity}_${summary.identity.id}`;
+        if (dependencies.persistCandidate) {
+          const draft = await dependencies.persistCandidate(
+            staff,
+            {
+              version: 1,
+              kind: "UNSAVED_EDITORIAL_CANDIDATE",
+              generatedAt: new Date(now()).toISOString(),
+              candidate,
+              ...(gameSupplement ? { gameSupplement } : {}),
+              validation,
+              duplicates: final,
+              ...(decision && final.possible.length
+                ? {
+                    duplicateResolution: {
+                      fingerprint: duplicateFingerprint(final),
+                      reason: decision.reason,
+                    },
+                  }
+                : {}),
+            },
+            requestId,
+          );
+          return { status: "draft", draftId: draft.id, reused: draft.reused };
+        }
         if (dependencies.recordGenerated)
           await dependencies.recordGenerated(staff, targetId, requestId);
         else {

@@ -1,0 +1,651 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Save,
+  ArrowLeft,
+  Trash2,
+} from "lucide-react";
+import { Spinner, cn } from "@townhawll/ui";
+import { EditorButton as Button } from "./fields";
+import styles from "./editorial.module.css";
+import {
+  EDITORIAL_STEPS,
+  editorialEditsSchema,
+  type EditorialDraft,
+  type EditorialEdits,
+  type EditorialReview,
+  type EditorialDocument,
+  type WatchProviderOption,
+} from "@townhawll/content/editorial-contracts";
+import {
+  editorialIssueStep,
+  materializeEditorial,
+  synchronizeEditorialSlug,
+} from "@townhawll/content/editorial";
+import { BasicSection } from "./basic-section";
+import { MediaSection } from "./media-section";
+import { TaxonomySection } from "./taxonomy-section";
+import { AvailabilitySection } from "./availability-section";
+import { RelationshipsSection } from "./relationships-section";
+import { AdditionalSection } from "./additional-section";
+import { ReviewSection } from "./review-section";
+
+const stepLabels = [
+  "Basics",
+  "Media & videos",
+  "Classification",
+  "Languages & regions",
+  "People & links",
+  "Additional details",
+  "Review",
+];
+
+type Receipt = Pick<
+  EditorialDraft,
+  "id" | "revision" | "status" | "currentStep" | "updatedAt"
+> & {
+  edits: EditorialEdits;
+  personDetails?: EditorialDocument["personDetails"];
+};
+async function mutate<T>(body: object): Promise<T> {
+  const response = await fetch("/api/content/drafts", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const result: unknown = await response.json().catch(() => null);
+  if (!result || typeof result !== "object" || !("ok" in result))
+    throw new Error(
+      "The request could not be completed. Your edits remain on this page.",
+    );
+  if (!response.ok || !result.ok) {
+    const error = new Error(
+      "error" in result && typeof result.error === "string"
+        ? result.error
+        : "Please try again.",
+    );
+    if ("code" in result) Object.assign(error, { code: result.code });
+    throw error;
+  }
+  if (!("data" in result)) throw new Error("Incomplete response.");
+  return result.data as T;
+}
+export function EditorialWizard({
+  initial,
+  watchProviderOptions = [],
+}: Readonly<{
+  initial: EditorialDraft;
+  watchProviderOptions?: readonly WatchProviderOption[];
+}>) {
+  const router = useRouter(),
+    [draft, setDraft] = useState(initial),
+    [edits, setEdits] = useState(initial.document.edits),
+    [step, setStep] = useState(initial.currentStep),
+    [pending, setPending] = useState(false),
+    [pendingAction, setPendingAction] = useState<
+      "save" | "review" | "discard" | "person" | null
+    >(null),
+    [error, setError] = useState<string | null>(null),
+    [conflict, setConflict] = useState(false),
+    [notice, setNotice] = useState<string | null>(null),
+    [review, setReview] = useState<EditorialReview | null>(null),
+    [invalid, setInvalid] = useState<{ path: string; message: string }[]>([]),
+    discardDialog = useRef<HTMLDialogElement>(null),
+    leaveDialog = useRef<HTMLDialogElement>(null),
+    [leaveUrl, setLeaveUrl] = useState<string | null>(null),
+    allowLeave = useRef(false),
+    heading = useRef<HTMLHeadingElement>(null);
+  const dirty =
+    JSON.stringify(edits) !== JSON.stringify(draft.document.edits) ||
+    step !== draft.currentStep;
+  const document = useMemo(
+    () => ({ ...draft.document, edits }),
+    [draft.document, edits],
+  );
+  const candidate = useMemo(() => materializeEditorial(document), [document]);
+  useEffect(() => {
+    if (!dirty) return;
+    function unload(event: BeforeUnloadEvent) {
+      if (!allowLeave.current) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    function click(event: MouseEvent) {
+      if (
+        allowLeave.current ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link =
+        event.target instanceof Element
+          ? event.target.closest("a[href]")
+          : null;
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.target === "_blank" ||
+        link.hasAttribute("download") ||
+        link.href === location.href ||
+        link.getAttribute("href")?.startsWith("#")
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLeaveUrl(link.href);
+      leaveDialog.current?.showModal();
+    }
+    window.addEventListener("beforeunload", unload);
+    function traverse(event: NavigateEvent) {
+      if (
+        event.navigationType !== "traverse" ||
+        !event.cancelable ||
+        allowLeave.current
+      )
+        return;
+      event.preventDefault();
+      setLeaveUrl(event.destination.url);
+      leaveDialog.current?.showModal();
+    }
+    window.navigation?.addEventListener("navigate", traverse);
+    window.document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      window.navigation?.removeEventListener("navigate", traverse);
+      window.document.removeEventListener("click", click, true);
+    };
+  }, [dirty]);
+  function change(next: EditorialEdits) {
+    setEdits(synchronizeEditorialSlug(draft.document, next));
+    setNotice(null);
+    // Keep the current duplicate evidence visible while its resolution is typed.
+    // Any edit invalidates readiness; the next validation refreshes all evidence.
+    setReview((previous) => (previous ? { ...previous, ready: false } : null));
+    allowLeave.current = false;
+  }
+  function navigate(value: number) {
+    allowLeave.current = false;
+    setStep(value);
+    setEdits((previous) => ({
+      ...previous,
+      visitedSteps: [...new Set([...previous.visitedSteps, value])],
+    }));
+    heading.current?.focus();
+  }
+  function next() {
+    allowLeave.current = false;
+    setEdits((previous) => ({
+      ...previous,
+      completedSteps: [...new Set([...previous.completedSteps, step])],
+      visitedSteps: [...new Set([...previous.visitedSteps, step + 1])],
+    }));
+    setStep(step + 1);
+    heading.current?.focus();
+  }
+  function failure(cause: unknown) {
+    setError(
+      cause instanceof Error
+        ? cause.message
+        : "The request failed. Your edits remain on this page.",
+    );
+    if (
+      cause &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      cause.code === "CONFLICT"
+    )
+      setConflict(true);
+  }
+  async function save(): Promise<Receipt | null> {
+    const parsed = editorialEditsSchema.safeParse(edits);
+    if (!parsed.success) {
+      setInvalid(
+        parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      );
+      setError(
+        "Correct the invalid field values before saving. Optional fields can be cleared.",
+      );
+      return null;
+    }
+    const receipt = await mutate<Receipt>({
+      action: "save",
+      id: draft.id,
+      revision: draft.revision,
+      currentStep: step,
+      edits: parsed.data,
+    });
+    setDraft((old) => ({
+      ...old,
+      ...receipt,
+      document: {
+        ...old.document,
+        edits: receipt.edits,
+        ...(receipt.personDetails
+          ? { personDetails: receipt.personDetails }
+          : {}),
+      },
+    }));
+    setEdits(receipt.edits);
+    setInvalid([]);
+    setReview(null);
+    setNotice("Draft saved.");
+    allowLeave.current = true;
+    return receipt;
+  }
+  async function perform(action: "save" | "review") {
+    if (pending) return;
+    setPending(true);
+    setPendingAction(action);
+    setError(null);
+    try {
+      const saved =
+        action === "save" || dirty ? await save() : { ...draft, edits };
+      if (!saved) return;
+      if (action === "review") {
+        const result = await mutate<{
+          draft: Receipt;
+          review: EditorialReview;
+        }>({ action: "review", id: draft.id, revision: saved.revision });
+        setDraft((old) => ({
+          ...old,
+          ...result.draft,
+          document: {
+            ...old.document,
+            edits: result.draft.edits,
+            ...(result.draft.personDetails
+              ? { personDetails: result.draft.personDetails }
+              : {}),
+          },
+        }));
+        setEdits(result.draft.edits);
+        setReview(result.review);
+        setStep(7);
+        setNotice(
+          result.review.ready
+            ? "Draft validated."
+            : "Draft saved. Resolve the issues below.",
+        );
+      } else setNotice("Draft saved.");
+    } catch (cause) {
+      failure(cause);
+    } finally {
+      setPending(false);
+      setPendingAction(null);
+    }
+  }
+  const section = {
+    document,
+    candidate,
+    edits,
+    onChange: change,
+    onLoadPerson: async (
+      identity: EditorialDocument["source"]["people"][number]["identity"],
+    ) => {
+      if (pending || conflict) return;
+      setPending(true);
+      setPendingAction("person");
+      setError(null);
+      try {
+        const saved = dirty ? await save() : draft;
+        if (!saved) return;
+        const receipt = await mutate<Receipt>({
+          action: "person",
+          id: draft.id,
+          revision: saved.revision,
+          identity,
+        });
+        setDraft((old) => ({
+          ...old,
+          ...receipt,
+          document: {
+            ...old.document,
+            edits: receipt.edits,
+            ...(receipt.personDetails
+              ? { personDetails: receipt.personDetails }
+              : {}),
+          },
+        }));
+        setEdits(receipt.edits);
+        setReview(null);
+        setNotice("Person details saved with this draft.");
+      } catch (cause) {
+        failure(cause);
+      } finally {
+        setPending(false);
+        setPendingAction(null);
+      }
+    },
+    issuePaths: [
+      ...invalid.map((issue) => issue.path),
+      ...(review?.errors.map((issue) => issue.path) ?? []),
+    ],
+  };
+  async function discardDraft() {
+    setPending(true);
+    setPendingAction("discard");
+    try {
+      await mutate({
+        action: "discard",
+        id: draft.id,
+        revision: draft.revision,
+        confirmed: true,
+      });
+      allowLeave.current = true;
+      router.push("/content/new");
+      router.refresh();
+    } catch (cause) {
+      failure(cause);
+      discardDialog.current?.close();
+    } finally {
+      setPending(false);
+      setPendingAction(null);
+    }
+  }
+  const problems = new Set([
+    ...invalid.map((i) => editorialIssueStep(i.path)),
+    ...(review?.errors.map((i) => editorialIssueStep(i.path)) ?? []),
+  ]);
+  return (
+    <div className={cn(styles.editor, "mx-auto w-full max-w-[78rem]")}>
+      <header className="mb-6 border-b border-border-subtle pb-5">
+        <Link
+          className="inline-flex items-center gap-1.5 rounded-sm text-xs text-foreground-muted hover:text-foreground"
+          href="/content/new"
+        >
+          <ArrowLeft className="size-3" aria-hidden="true" /> Import content
+        </Link>
+        <div className="mt-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="wrap-break-word text-xl font-semibold tracking-tight focus:outline-none"
+            >
+              {edits.canonical.title || "Untitled draft"}
+            </h1>
+            <p className="mt-1 text-xs text-foreground-muted">
+              {candidate.title.type === "GAME"
+                ? "Game"
+                : candidate.title.type === "SERIES"
+                  ? "Series"
+                  : "Movie"}{" "}
+              draft <span className="mx-1">·</span>{" "}
+              {candidate.title.identity.provider}
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            disabled={pending}
+            onClick={() => discardDialog.current?.showModal()}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            Discard
+          </Button>
+        </div>
+      </header>
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-7">
+        <nav
+          aria-label="Editorial review steps"
+          className="self-start lg:sticky lg:top-20 lg:border-r lg:border-border-subtle lg:pr-5"
+        >
+          <ol className="grid grid-cols-2 gap-0.5 sm:grid-cols-3 lg:grid-cols-1">
+            {EDITORIAL_STEPS.map((label, index) => {
+              const number = index + 1,
+                problem = problems.has(number),
+                done =
+                  (edits.completedSteps.includes(number) ||
+                    (number === 7 && draft.status === "READY" && !dirty)) &&
+                  !problem;
+              return (
+                <li key={label}>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => navigate(number)}
+                    aria-current={step === number ? "step" : undefined}
+                    aria-label={`${number}. ${label}`}
+                    className={cn(
+                      "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] leading-4 transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 max-sm:min-h-10",
+                      step === number
+                        ? "bg-surface-2 font-medium text-foreground"
+                        : "text-foreground-secondary",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center text-[11px] tabular-nums",
+                        problem
+                          ? "text-warning"
+                          : done
+                            ? "text-success"
+                            : step === number
+                              ? "text-accent-hover"
+                              : "text-foreground-muted",
+                      )}
+                    >
+                      {problem ? (
+                        <AlertCircle
+                          aria-label="Validation issue"
+                          className="size-3.5"
+                        />
+                      ) : done ? (
+                        <Check aria-label="Reviewed" className="size-3.5" />
+                      ) : (
+                        String(number).padStart(2, "0")
+                      )}
+                    </span>
+                    {stepLabels[index]}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        <div className="min-w-0">
+          <span role="status" className="sr-only">
+            {notice}
+          </span>
+          {error && (
+            <div
+              className="mb-5 rounded-md border border-border-default bg-surface-2 p-3"
+              role="alert"
+            >
+              <p
+                className={`text-sm ${error ? "text-danger" : "text-foreground-secondary"}`}
+              >
+                {error}
+              </p>
+              {conflict && (
+                <Button
+                  className="mt-3"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setLeaveUrl("RELOAD");
+                    leaveDialog.current?.showModal();
+                  }}
+                >
+                  Reload Saved Version
+                </Button>
+              )}
+            </div>
+          )}
+          {invalid.length > 0 && (
+            <ul className="mb-5 space-y-2 text-xs text-danger">
+              {invalid.map((issue, index) => (
+                <li key={index}>
+                  {issue.path}: {issue.message}{" "}
+                  <button
+                    className="cursor-pointer underline"
+                    type="button"
+                    onClick={() => navigate(editorialIssueStep(issue.path))}
+                  >
+                    Go to section
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <fieldset disabled={pending || conflict} className="min-w-0">
+            {step === 1 ? (
+              <BasicSection {...section} />
+            ) : step === 2 ? (
+              <MediaSection {...section} />
+            ) : step === 3 ? (
+              <TaxonomySection {...section} />
+            ) : step === 4 ? (
+              <AvailabilitySection
+                {...section}
+                watchProviderOptions={watchProviderOptions}
+              />
+            ) : step === 5 ? (
+              <RelationshipsSection {...section} />
+            ) : step === 6 ? (
+              <AdditionalSection {...section} />
+            ) : (
+              <ReviewSection
+                {...section}
+                review={review}
+                onStep={navigate}
+                watchProviderOptions={watchProviderOptions}
+              />
+            )}
+          </fieldset>
+          <footer className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-background py-3">
+            <div className="flex items-center gap-3">
+              <Button
+                disabled={pending || conflict}
+                variant="secondary"
+                onClick={() => void perform("save")}
+              >
+                {pendingAction === "save" ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <Save aria-hidden="true" className="size-3.5" />
+                )}
+                Save draft
+              </Button>
+              <span
+                className="text-[11px] text-foreground-muted"
+                aria-live="polite"
+              >
+                {pending
+                  ? pendingAction === "review"
+                    ? "Checking…"
+                    : pendingAction === "person"
+                      ? "Loading person…"
+                      : pendingAction === "discard"
+                        ? "Discarding…"
+                        : "Saving…"
+                  : dirty
+                    ? "Unsaved changes"
+                    : notice === "Draft saved."
+                      ? "Saved just now"
+                      : draft.status === "READY"
+                        ? "Validated"
+                        : "Saved"}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                disabled={step === 1 || pending}
+                onClick={() => navigate(step - 1)}
+              >
+                <ChevronLeft aria-hidden="true" className="size-4" />
+                Back
+              </Button>
+              {step < 7 ? (
+                <Button disabled={pending} onClick={next}>
+                  Continue
+                  <ChevronRight aria-hidden="true" className="size-4" />
+                </Button>
+              ) : (
+                <Button
+                  disabled={pending || conflict}
+                  onClick={() => void perform("review")}
+                >
+                  {pending && <Spinner className="size-3.5" />}Check draft
+                </Button>
+              )}
+            </div>
+          </footer>
+        </div>
+      </div>
+      <dialog
+        ref={discardDialog}
+        aria-labelledby="discard-title"
+        className="m-auto w-[min(28rem,94vw)] rounded-lg border border-border-default bg-surface-1 p-5 text-foreground shadow-overlay backdrop:bg-black/70"
+      >
+        <h2 id="discard-title" className="text-lg font-semibold">
+          Discard this draft?
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-foreground-secondary">
+          This removes the working draft and its saved edits. Catalogue titles
+          are unaffected.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() => discardDialog.current?.close()}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => void discardDraft()}
+          >
+            Discard Draft
+          </Button>
+        </div>
+      </dialog>
+      <dialog
+        ref={leaveDialog}
+        aria-labelledby="leave-title"
+        className="m-auto w-[min(28rem,94vw)] rounded-lg border border-border-default bg-surface-1 p-5 text-foreground shadow-overlay backdrop:bg-black/70"
+      >
+        <h2 id="leave-title" className="text-lg font-semibold">
+          Leave unsaved changes?
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-foreground-secondary">
+          Your last saved draft is safe. Changes since the last save will be
+          lost.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => leaveDialog.current?.close()}
+          >
+            Keep Editing
+          </Button>
+          <Button
+            onClick={() => {
+              allowLeave.current = true;
+              leaveDialog.current?.close();
+              if (leaveUrl === "RELOAD") location.reload();
+              else if (leaveUrl) router.push(leaveUrl);
+            }}
+          >
+            Leave Without Saving
+          </Button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

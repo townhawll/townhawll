@@ -48,11 +48,62 @@ function setup(
 }
 
 describe("IGDB queries and transport", () => {
+  it("does not classify games from genres, themes or anime keywords", async () => {
+    for (const input of [
+      game,
+      { ...game, keywords: [{ id: 99, name: "anime" }] },
+      { id: 42, name: "Incomplete game" },
+    ]) {
+      const { adapter } = setup(() => [input]);
+      const result = await adapter.getGame("42", {
+        includeCompletionTime: false,
+      });
+      expect(result?.title.isAnime).toEqual({
+        state: "missing",
+        reason: "UNSUPPORTED",
+      });
+    }
+  });
+  it("requests audio evidence only for full details and normalizes it without inferring the original language", async () => {
+    const { adapter } = setup((url, init) => {
+      if (url.pathname.endsWith("game_time_to_beats")) return [];
+      expect(init?.body).toContain("language_supports.language.locale");
+      expect(init?.body).toContain(
+        "language_supports.language_support_type.name",
+      );
+      return [
+        {
+          ...game,
+          language_supports: [
+            {
+              language: { name: "English", locale: "en_US" },
+              language_support_type: { name: "Audio" },
+            },
+            {
+              language: { name: "Hindi", locale: "hi_IN" },
+              language_support_type: { name: "Subtitles" },
+            },
+          ],
+        },
+      ];
+    });
+    const result = await adapter.getGame("42");
+    if (!result || result.title.type !== "GAME")
+      throw new Error("Expected game");
+    expect(result.title.metadata.audioLanguageCodes).toMatchObject({
+      value: ["en-US"],
+    });
+    expect(result.title.metadata.primaryLanguageCode.state).toBe("missing");
+    const absent = normalized();
+    if (absent.title.type !== "GAME") throw new Error("Expected game");
+    expect(absent.title.metadata.audioLanguageCodes?.state).toBe("missing");
+    expect(() => normalized({ ...game, language_supports: "bad" })).toThrow();
+  });
   it("exact summaries omit heavy fields, full normalization and supplementary requests", async () => {
     const { adapter, fetch } = setup((_url, init) => {
       expect(init?.body).toContain("where id = 42; limit 1;");
       expect(init?.body).not.toMatch(
-        /storyline|videos|artworks|screenshots|involved_companies|external_games|game_time_to_beats|release_dates\.platform/,
+        /storyline|videos|artworks|screenshots|involved_companies|external_games|game_time_to_beats|release_dates\.platform|language_supports/,
       );
       return [game];
     });
@@ -323,6 +374,27 @@ describe("IGDB authentication recovery", () => {
 });
 
 describe("IGDB pure normalization", () => {
+  it("filters localized alternatives while keeping name variants and abbreviations", () => {
+    const result = normalized({
+      ...game,
+      name: "Red Dead Redemption 2",
+      alternative_names: [
+        { id: 1, name: "Red Dead Redemption II", comment: "Stylized title" },
+        { id: 2, name: "RDR2", comment: "Abbreviation" },
+        { id: 3, name: "Red Dead Redemption II", comment: "French title" },
+        { id: 4, name: "荒野大镖客2", comment: "Alternative title" },
+        { id: 5, name: "An unrelated game", comment: "Working title" },
+        { id: 6, name: "RedDead.exe", comment: "English title" },
+      ],
+    });
+    const aliases = value(result.title.aliases);
+    expect(aliases.map((alias) => alias.name)).toEqual([
+      "Red Dead Redemption II",
+      "RDR2",
+    ]);
+    expect(aliases.every((alias) => alias.languageCode === null)).toBe(true);
+    expect(aliases[0]?.sourceType).toBe("Stylized title");
+  });
   it("preserves scoped identities and complete game metadata without canonical IDs", () => {
     const result = normalized();
     expect(result.title.type).toBe("GAME");

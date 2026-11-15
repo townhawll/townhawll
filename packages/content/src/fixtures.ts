@@ -5,6 +5,7 @@ import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candida
 import { getEffectivePermissions } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { StaffRole } from "@townhawll/db";
+import { titleSlug } from "./title-slugs.ts";
 import {
   validateImportSubmission,
   type ValidatedImportSubmission,
@@ -32,7 +33,13 @@ export function submissionFixture(
     title,
     originalTitle: missing,
     overview: missing,
-    primaryReleaseDate: missing,
+    primaryReleaseDate: {
+      state: "known",
+      value: { precision: "YEAR", year: 2020 },
+      certainty: "PROVIDED",
+      evidence: [],
+      provenance: source,
+    },
     isAnime: missing,
     aliases: missing,
     certifications: missing,
@@ -117,7 +124,7 @@ export function submissionFixture(
       : titleDetailsCandidateSchema.parse(baseDetails);
   return {
     candidate,
-    canonical: { type, title, slug: `fixture-${id}-${type.toLowerCase()}` },
+    canonical: { type, title, slug: titleSlug(title, 2020)! },
     selectedMedia: [],
     selectedVideos: [],
   };

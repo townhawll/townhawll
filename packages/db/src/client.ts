@@ -36,6 +36,7 @@ export {
   KeywordType,
   CreditType,
   CompanyRole,
+  FranchiseType,
   TitleRelationType,
   IndustryAwardResult,
   MediaPurpose,

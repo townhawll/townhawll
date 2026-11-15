@@ -31,6 +31,8 @@ model User {
   staffRoleAssignments      StaffRoleAssignment[]
   catalogueImportOperations CatalogueImportOperation[]
   adminAuditEvents          AdminAuditEvent[]
+  createdEditorialDrafts    EditorialImportDraft[]     @relation("EditorialDraftCreator")
+  editedEditorialDrafts     EditorialImportDraft[]     @relation("EditorialDraftEditor")
 
   @@map("users")
 }

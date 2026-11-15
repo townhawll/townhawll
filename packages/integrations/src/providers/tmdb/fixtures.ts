@@ -180,7 +180,9 @@ export const series = {
   origin_country: ["JP"],
   spoken_languages: [{ iso_639_1: "ja" }, { iso_639_1: "en" }],
   genres: [{ id: 16, name: "Animation" }],
-  keywords: { results: [{ id: 210024, name: "anime" }] },
+  keywords: {
+    results: [{ id: 210024, name: "anime" }],
+  },
   alternative_titles: { results: [] },
   production_companies: [{ id: 12, name: "Studio" }],
   networks: [{ id: 12, name: "Network" }],

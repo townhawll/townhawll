@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { useRouter } from "next/navigation";
 import { Film, Gamepad2, Search, Tv, ChevronDown } from "lucide-react";
 import { Badge, Button, Input, Label, Spinner, cn } from "@townhawll/ui";
 import type {
@@ -11,6 +18,7 @@ import type {
   QuickPreview,
   EditorialCandidateHandoff,
   GenerateCandidateResult,
+  DistinctTitleDecision,
 } from "@townhawll/content/discovery-contracts";
 import { createLatestRequest } from "@/lib/latest-request";
 import {
@@ -53,7 +61,10 @@ const key = (result: DiscoveryResult) =>
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "Please try again.";
 
-export function ContentImport() {
+export function ContentImport({
+  children,
+}: Readonly<{ children?: ReactNode }>) {
+  const router = useRouter();
   const [type, setType] = useState<DiscoveryType>("GAME");
   const [query, setQuery] = useState("");
   const [providerId, setProviderId] = useState("");
@@ -180,13 +191,16 @@ export function ContentImport() {
       }
     }
   }
-  async function generate() {
+  async function generate(distinctTitle?: DistinctTitleDecision) {
     if (
       !selected ||
       generating ||
       generated ||
       quick.status !== "ready" ||
-      !canGenerateCandidate(quick.data.duplicates)
+      (!canGenerateCandidate(quick.data.duplicates) &&
+        (!distinctTitle ||
+          quick.data.duplicates.exact.length > 0 ||
+          quick.data.duplicates.truncated))
     )
       return;
     const request = generateLane.start();
@@ -194,7 +208,11 @@ export function ContentImport() {
     setGenerationError(null);
     try {
       const result = await discoveryRequest<GenerateCandidateResult>(
-        { action: "generate", source: selected.source },
+        {
+          action: "generate",
+          source: selected.source,
+          ...(distinctTitle ? { distinctTitle } : {}),
+        },
         request.signal,
       );
       if (!request.isCurrent()) return;
@@ -204,7 +222,9 @@ export function ContentImport() {
           ...previous,
           [key(selected)]: catalogueStatus(result.preview.duplicates),
         }));
-      } else setGenerated(result.handoff);
+      } else if (result.status === "draft")
+        router.push(`/content/drafts/${result.draftId}`);
+      else setGenerated(result.handoff);
     } catch (error) {
       if (request.isCurrent()) setGenerationError(message(error));
     } finally {
@@ -232,6 +252,7 @@ export function ContentImport() {
           editorial review.
         </p>
       </header>
+      {children}
       <div className="mt-6 border-y border-border-default py-4">
         <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
           <fieldset>
@@ -390,7 +411,7 @@ export function ContentImport() {
                   <button
                     aria-pressed={!!active}
                     className={cn(
-                      "flex w-full cursor-pointer items-start gap-3 rounded-md border border-transparent p-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                      "flex w-full cursor-pointer items-start gap-3 rounded-md border border-transparent p-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline focus-visible:outline-accent",
                       active && "border-accent/50 bg-accent-muted",
                     )}
                     onClick={() => {
@@ -404,7 +425,7 @@ export function ContentImport() {
                       title={`${summary.title} cover`}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words text-sm font-medium leading-5">
+                      <span className="block wrap-break-word text-sm font-medium leading-5">
                         {summary.title}
                       </span>
                       {summary.originalTitle &&
@@ -460,13 +481,13 @@ export function ContentImport() {
                 : ""}
           </p>
         </section>
-        <div className={cn("min-w-0", selected && "order-first lg:order-none")}>
+        <div className={cn("min-w-0", selected && "order-first lg:order-0")}>
           <QuickPreviewPanel
             generated={!!generated}
             generating={generating}
             generationError={generationError}
-            onGenerate={() => {
-              void generate();
+            onGenerate={(decision) => {
+              void generate(decision);
             }}
             onRetry={() => {
               if (selected) void select(selected);

@@ -26,8 +26,9 @@ TownHawll combines entertainment discovery, ratings/reviews, personal libraries,
 collections, and selected title intelligence in one product.
 
 - **Games:** `/games`, with canonical title pages at `/games/[slug]`.
-- **Screen:** movies and shows share `/screen` and `/screen/[slug]`. They remain
-  distinct data types; do not create separate top-level movie/show applications.
+- **Screen:** movies and series share discovery at `/screen`; canonical title
+  URLs use `/movies/[slug]` and `/series/[slug]` within the same public
+  application.
 - Browse, search, profiles, collections, and libraries are shared systems.
 - Onboarding preferences change defaults and personalization, not permissions.
 - Spoiler protection is the default. Private moderation and account information
@@ -200,8 +201,9 @@ ERD.
   the TownHawll Title ID rather than provider-specific records.
 - ProviderMapping relates an internal entity to provider, provider entity type
   where needed, and external ID. One title may map to IGDB and Steam.
-- Internal generated IDs survive provider, mapping, and slug changes. Choose one
-  consistent strategy during bootstrap; CUID2 versus UUIDv7 is not locked here.
+- Internal generated IDs survive provider and mapping changes. Canonical title
+  slugs are allocated once from the reviewed title and original release year,
+  then remain stable when names or dates are corrected.
 - Enforce important uniqueness/integrity in PostgreSQL, including one review per
   user/title and appropriate provider-mapping/idempotency constraints.
 - Collections support Public, Private, and Unlisted visibility. Collection item

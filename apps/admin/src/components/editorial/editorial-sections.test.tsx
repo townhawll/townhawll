@@ -1,0 +1,464 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { handoff } from "../../../../../packages/content/src/editorial/fixtures.ts";
+import {
+  initialEditorialDocument,
+  materializeEditorial,
+  editorialField,
+} from "@townhawll/content/editorial";
+import {
+  EDITORIAL_STEPS,
+  type EditorialDraft,
+} from "@townhawll/content/editorial-contracts";
+import { BasicSection } from "./basic-section";
+import { AvailabilitySection } from "./availability-section";
+import { AdditionalSection } from "./additional-section";
+import { MediaSection } from "./media-section";
+import { EditorialWizard } from "./editorial-wizard";
+import { ReviewSection } from "./review-section";
+import { RelationshipsSection } from "./relationships-section";
+import { TaxonomySection } from "./taxonomy-section";
+import { VideoEditor } from "./video-editor";
+import { VideoPreview } from "./video-preview";
+import { AudioLanguagePicker } from "./audio-language-picker";
+import { CountryPicker } from "./country-picker";
+import { personFixture } from "../../../../../packages/content/src/editorial/fixtures.ts";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+function fixture(type: "MOVIE" | "SERIES" | "GAME" = "MOVIE") {
+  const document = initialEditorialDocument(handoff(type));
+  const draft: EditorialDraft = {
+    id: "11111111-1111-4111-8111-111111111111",
+    creatorId: "staff",
+    revision: 0,
+    currentStep: 1,
+    status: "WORKING",
+    createdAt: "2026-10-24T10:00:00Z",
+    updatedAt: "2026-10-24T10:00:00Z",
+    document,
+  };
+  return {
+    draft,
+    props: {
+      document,
+      candidate: materializeEditorial(document),
+      edits: document.edits,
+      onChange: vi.fn(),
+    },
+  };
+}
+describe("editorial review UI", () => {
+  it.each(["MOVIE", "SERIES", "GAME"] as const)(
+    "shows an unselected manual anime control below the %s description",
+    (type) => {
+      const data = fixture(type);
+      data.props.document.source.title.isAnime = {
+        state: "known",
+        value: true,
+        certainty: "INFERRED",
+        evidence: ["Legacy provider inference"],
+        provenance: data.props.document.source.title.mappings[0]!,
+      };
+      data.props.candidate = materializeEditorial(data.props.document);
+      const html = renderToStaticMarkup(<BasicSection {...data.props} />);
+      expect(html).toContain("Is it anime?");
+      expect(html.indexOf("Description")).toBeLessThan(
+        html.indexOf("Is it anime?"),
+      );
+      expect(html.match(/type="radio"/g)).toHaveLength(2);
+      expect(html).not.toContain('checked=""');
+      expect(
+        renderToStaticMarkup(<TaxonomySection {...data.props} />),
+      ).not.toContain("Anime classification");
+      for (const choice of [true, false]) {
+        data.props.edits.changes.title = {
+          isAnime: editorialField(
+            choice,
+            data.props.document.source.title.mappings[0]!,
+          ),
+        };
+        data.props.candidate = materializeEditorial(data.props.document);
+        const selected = renderToStaticMarkup(<BasicSection {...data.props} />);
+        expect(selected).toContain(`checked="" value="${choice}"`);
+        expect(selected.match(/checked=""/g)).toHaveLength(1);
+      }
+      const invalid = renderToStaticMarkup(
+        <BasicSection {...data.props} issuePaths={["changes.title.isAnime"]} />,
+      );
+      expect(invalid).toContain('aria-invalid="true"');
+      expect(invalid).toContain("Choose Yes or No.");
+    },
+  );
+  it.each(["MOVIE", "SERIES"] as const)(
+    "shows named country dropdowns and full names in %s review",
+    (type) => {
+      const data = fixture(type);
+      const source = data.props.document.source.title.mappings[0]!;
+      data.props.edits.changes =
+        type === "MOVIE"
+          ? {
+              movie: {
+                productionCountryCodes: editorialField(["IN", "US"], source),
+              },
+            }
+          : {
+              series: {
+                originCountryCodes: editorialField(["IN", "US"], source),
+              },
+            };
+      data.props.candidate = materializeEditorial(data.props.document);
+      const html = renderToStaticMarkup(
+        <AvailabilitySection {...data.props} />,
+      );
+      const countryTriggers =
+        html.match(/<button[^>]*role="combobox"[^>]*>.*?<\/button>/g) ?? [];
+      expect(
+        countryTriggers.some((trigger) => trigger.includes(">India</span>")),
+      ).toBe(true);
+      expect(
+        countryTriggers.some((trigger) =>
+          trigger.includes(">United States</span>"),
+        ),
+      ).toBe(true);
+      expect(html).toContain("Add country");
+      expect(html).toContain(
+        `Remove India from ${type === "MOVIE" ? "production" : "origin"} countries`,
+      );
+      expect(html).not.toContain("US, GB");
+      expect(html).not.toContain("ISO codes");
+      const review = renderToStaticMarkup(
+        <ReviewSection {...data.props} review={null} onStep={vi.fn()} />,
+      );
+      expect(review).toContain("India, United States");
+      expect(review).not.toContain("IN, US");
+      const empty = renderToStaticMarkup(
+        <CountryPicker
+          label="Origin countries"
+          codes={[]}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(empty).toContain("Add country");
+      expect(empty).not.toContain(">India</span>");
+    },
+  );
+  it("shows the 3+ TownHawll age group alongside unchanged raw certifications", () => {
+    const data = fixture();
+    const source = data.props.document.source.title.mappings[0]!;
+    data.props.edits.changes.title = {
+      certifications: editorialField(
+        [
+          {
+            certification: "G",
+            system: "MPA",
+            country: "US",
+            provenance: source,
+          },
+        ],
+        source,
+      ),
+    };
+    data.props.candidate = materializeEditorial(data.props.document);
+    const html = renderToStaticMarkup(<TaxonomySection {...data.props} />);
+    expect(html).toContain("TownHawll age group");
+    expect(html).toContain("3+");
+    expect(html).toContain("MPA");
+    expect(html).not.toContain("All ages");
+  });
+  it("shows named audio choices with add/edit/remove controls and retains uncommon saved codes", () => {
+    const html = renderToStaticMarkup(
+      <AudioLanguagePicker
+        label="Dubbed audio languages"
+        multiple
+        codes={["hi", "sw"]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(html).toContain("Hindi");
+    expect(html).toMatch(/role="combobox"[^>]*><span[^>]*>sw<\/span>/);
+    expect(html).toContain("Add language");
+    expect(html).toContain(
+      'aria-label="Remove Hindi from dubbed audio languages"',
+    );
+    expect(html).not.toContain("source_url");
+    const game = renderToStaticMarkup(
+      <AvailabilitySection {...fixture("GAME").props} />,
+    );
+    expect(game).toContain("Supported audio languages");
+    expect(game).toContain("Original audio language");
+    expect(game).not.toContain("Subtitles");
+  });
+  it("shows optional watch URLs and canonical-provider controls, and retains links in review", () => {
+    const data = fixture();
+    const source = data.props.document.source.title.mappings[0]!;
+    data.props.document.source.watchProviders = editorialField(
+      [
+        {
+          identity: { provider: "TMDB", entity: "watch_provider", id: "8" },
+          name: "Netflix",
+          regionCode: "IN",
+          accessType: "SUBSCRIPTION",
+          sourceUrl: "https://www.themoviedb.org/movie/1/watch",
+          logoUrl: null,
+          displayPriority: null,
+          attribution: "JustWatch",
+          provenance: source,
+          watchUrl: "https://www.netflix.com/title/80000001",
+        },
+      ],
+      source,
+    );
+    data.props.edits.manualWatchProviders = [
+      { watchProviderId: "prime", regionCode: "US", accessType: "RENT" },
+    ];
+    data.props.candidate = materializeEditorial(data.props.document);
+    const watchProviderOptions = [{ id: "prime", name: "Prime Video" }];
+    const html = renderToStaticMarkup(
+      <AvailabilitySection
+        {...data.props}
+        watchProviderOptions={watchProviderOptions}
+      />,
+    );
+    expect(html).toContain("Watch URL (optional)");
+    expect(html).toContain("https://www.netflix.com/title/80000001");
+    expect(html).toContain("Add provider");
+    expect(html).toContain("Prime Video");
+    expect(html).toContain("Added by editor");
+    expect(html).toContain('aria-label="Remove Prime Video in United States"');
+    const review = renderToStaticMarkup(
+      <ReviewSection
+        {...data.props}
+        review={null}
+        onStep={vi.fn()}
+        watchProviderOptions={watchProviderOptions}
+      />,
+    );
+    expect(review).toContain("Watch links");
+    expect(review).toContain("https://www.netflix.com/title/80000001");
+    expect(review).toContain("No direct link");
+  });
+  it("centers the wide-screen editor and keeps Save draft available on final review", () => {
+    const initial = fixture().draft;
+    initial.currentStep = 7;
+    const html = renderToStaticMarkup(<EditorialWizard initial={initial} />);
+    expect(html).toContain("mx-auto w-full max-w");
+    expect(html).toContain("Save draft");
+    expect(html).toContain("Check draft");
+    expect(html).not.toContain("Save to Catalogue");
+  });
+  it("shows provider taxonomy as unselected suggestions", () => {
+    const data = fixture(),
+      provenance = data.props.document.source.title.mappings[0]!;
+    data.props.document.source.genres = editorialField(
+      [
+        {
+          identity: { provider: "TMDB", entity: "genre", id: "18" },
+          name: "Drama",
+          provenance,
+        },
+      ],
+      provenance,
+    );
+    data.props.candidate = materializeEditorial(data.props.document);
+    const html = renderToStaticMarkup(<TaxonomySection {...data.props} />);
+    expect(html).toContain("Drama");
+    expect(html).toContain('aria-checked="false"');
+    expect(html).not.toContain('aria-checked="true"');
+  });
+  it("provides custom video links, editable labels and categories", () => {
+    const data = fixture();
+    data.props.edits.customVideos = [
+      {
+        platform: "YouTube",
+        externalKey: "abcdefghijk",
+        label: "My trailer",
+        type: "TRAILER",
+      },
+    ];
+    data.props.edits.selectedVideos = ["YouTube:abcdefghijk"];
+    const html = renderToStaticMarkup(<VideoEditor {...data.props} />);
+    expect(html).toContain("Add video");
+    expect(html).toContain("Video URL");
+    expect(html).toContain("Video label");
+    expect(html).toContain('value="My trailer"');
+    expect(html).toContain("Added by editor");
+    expect(html).toContain(
+      "https://www.youtube-nocookie.com/embed/abcdefghijk",
+    );
+    expect(html).toContain('title="Preview: My trailer"');
+    expect(html).toContain("Make primary");
+    expect(html).toContain('aria-label="Available videos"');
+    expect(html).not.toContain('href="https://www.youtube.com/');
+    expect(html).not.toContain("(new tab)");
+  });
+  it("loads only the active preview and keeps other videos in the compact list", () => {
+    const data = fixture();
+    data.props.edits.customVideos = [
+      {
+        platform: "YouTube",
+        externalKey: "abcdefghijk",
+        label: "Trailer",
+        type: "TRAILER",
+      },
+      {
+        platform: "YouTube",
+        externalKey: "lmnopqrstuv",
+        label: "Teaser",
+        type: "TEASER",
+      },
+    ];
+    data.props.edits.selectedVideos = [
+      "YouTube:abcdefghijk",
+      "YouTube:lmnopqrstuv",
+    ];
+    data.props.edits.primaryVideoKey = "YouTube:lmnopqrstuv";
+    const html = renderToStaticMarkup(<VideoEditor {...data.props} />);
+    expect(html.match(/<iframe /g)).toHaveLength(1);
+    expect(html).toContain('title="Preview: Teaser"');
+    expect(html).toContain('aria-label="Preview Trailer"');
+    expect(html).toContain('aria-label="Preview Teaser"');
+    expect(html).toContain("Primary video");
+    expect(html).toContain("aria-labelledby=");
+    expect(html).toContain("<dialog");
+    expect(html).not.toContain("<details");
+  });
+  it("uses a titled inline Vimeo player and safely handles unsupported video references", () => {
+    const html = renderToStaticMarkup(
+      <VideoPreview
+        video={{ platform: "Vimeo", externalKey: "123456789", name: "Teaser" }}
+      />,
+    );
+    expect(html).toContain("https://player.vimeo.com/video/123456789");
+    expect(html).toContain('referrerPolicy="strict-origin-when-cross-origin"');
+    expect(html).toContain("allowFullScreen");
+    const invalid = renderToStaticMarkup(
+      <VideoPreview
+        video={{
+          platform: "Other",
+          externalKey: "https://evil.test",
+          name: "Invalid",
+        }}
+      />,
+    );
+    expect(invalid).not.toContain("iframe");
+    expect(invalid).toContain("Video preview unavailable");
+  });
+  it("shows cast portraits as selectable people cards instead of an artwork-owner dropdown", () => {
+    const data = fixture(),
+      person = personFixture();
+    data.props.document.source.people = [person];
+    data.props.document.personDetails = [
+      { person, existingPersonId: "existing-person" },
+    ];
+    data.props.candidate = materializeEditorial(data.props.document);
+    const people = renderToStaticMarkup(
+      <RelationshipsSection {...data.props} />,
+    );
+    expect(people).toContain("Example Actor");
+    expect(people).toContain("In catalogue");
+    expect(people).toContain("Select a person");
+    const media = renderToStaticMarkup(<MediaSection {...data.props} />);
+    expect(media).not.toContain("Artwork for");
+    expect(media).not.toContain("Example Actor");
+  });
+  it("shows exactly seven navigation steps, explicit save and discard/leave confirmation", () => {
+    const html = renderToStaticMarkup(
+      <EditorialWizard initial={fixture().draft} />,
+    );
+    for (const label of EDITORIAL_STEPS)
+      expect(html).toContain(label.replaceAll("&", "&amp;"));
+    expect(html).toContain('aria-label="Editorial review steps"');
+    expect(html).toContain('aria-current="step"');
+    expect(html).toContain("Save draft");
+    expect(html).toContain("Continue");
+    expect(html).toContain("Discard this draft?");
+    expect(html).toContain("Leave unsaved changes?");
+    expect(html).not.toContain("Moving between sections keeps");
+  });
+  it.each(["MOVIE", "SERIES", "GAME"] as const)(
+    "populates %s identity and previews a generated year-qualified URL",
+    (type) => {
+      const html = renderToStaticMarkup(
+        <BasicSection {...fixture(type).props} />,
+      );
+      expect(html).toContain("Editorial fixture 123");
+      expect(html).toContain("editorial-fixture-123-2020");
+      expect(html).toContain(
+        type === "GAME"
+          ? "/games/"
+          : type === "SERIES"
+            ? "/series/"
+            : "/movies/",
+      );
+      expect(html).toContain("Catalogue URL");
+      expect(html).not.toContain('aria-label="URL slug"');
+      expect(html).toContain("Status");
+      expect(html).toContain("URL &amp; source");
+      expect(html).not.toContain("no separate short-description field");
+    },
+  );
+  it("keeps game-only requirements out of movie/series forms", () => {
+    expect(
+      renderToStaticMarkup(<AdditionalSection {...fixture("GAME").props} />),
+    ).toContain("PC system requirements");
+    expect(
+      renderToStaticMarkup(<AdditionalSection {...fixture("MOVIE").props} />),
+    ).not.toContain("PC system requirements");
+    expect(
+      renderToStaticMarkup(<AdditionalSection {...fixture("SERIES").props} />),
+    ).toContain("Episodes");
+  });
+  it("does not show OTT availability for games or turn spoken languages into confirmed dubs", () => {
+    expect(
+      renderToStaticMarkup(<AvailabilitySection {...fixture("GAME").props} />),
+    ).not.toContain("watch availability");
+    const html = renderToStaticMarkup(
+      <AvailabilitySection {...fixture().props} />,
+    );
+    expect(html).toContain("Original audio language");
+    expect(html).toContain("Dubbed audio languages");
+    expect(html).toContain("without a source URL");
+    expect(html).not.toContain("require audio evidence");
+    expect(html).toContain("not verified dubs");
+  });
+  it("does not force optional media selection or claim uploads happen in the editor", () => {
+    const html = renderToStaticMarkup(<MediaSection {...fixture().props} />);
+    expect(html).toContain("0 images selected");
+    expect(html).toContain("No videos available");
+    expect(html).not.toContain("Nothing is downloaded, processed, uploaded");
+    expect(html).toContain('aria-label="Media purpose"');
+  });
+  it("opens one relationship view at a time instead of stacking unrelated forms", () => {
+    const html = renderToStaticMarkup(
+      <RelationshipsSection {...fixture().props} />,
+    );
+    expect(html).toContain('aria-label="Relationship sections"');
+    expect(html).toContain("Cast &amp; crew");
+    expect(html).not.toContain("Company role");
+    expect(html).not.toContain("Place of birth");
+  });
+  it("shows actionable review errors without raw validation codes and paths", () => {
+    const html = renderToStaticMarkup(
+      <ReviewSection
+        {...fixture().props}
+        onStep={vi.fn()}
+        review={{
+          ready: false,
+          errors: [
+            { code: "CANONICAL_TITLE_REQUIRED", path: "canonical.title" },
+          ],
+          warnings: [{ code: "MISSING_HERO", path: "selectedMedia" }],
+          missing: ["candidate.title.originalTitle"],
+          duplicateFingerprint: "0".repeat(64),
+          duplicates: { exact: [], possible: [], truncated: false },
+        }}
+      />,
+    );
+    expect(html).toContain("Add a title.");
+    expect(html).toContain("Optional details");
+    expect(html).not.toContain("CANONICAL_TITLE_REQUIRED");
+    expect(html).not.toContain("canonical.title");
+    expect(html).not.toContain("candidate.title.originalTitle");
+  });
+});
