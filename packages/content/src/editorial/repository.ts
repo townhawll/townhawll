@@ -1,3 +1,12 @@
+import {
+  lockTaxonomy,
+  readTaxonomy,
+  checkDraftTaxonomy,
+} from "../taxonomy/repository.ts";
+import {
+  emptyTaxonomySelection,
+  taxonomySelectionIssues,
+} from "../taxonomy/index.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -377,6 +386,13 @@ export function createEditorialRepository(database: Database) {
       document = { ...previous.document, edits };
     await validateAvailability(document);
     return database.$transaction(async (tx) => {
+      await lockTaxonomy(tx);
+      checkDraftTaxonomy(
+        edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
+        previous.document.edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
+        document.source.title.type,
+        await readTaxonomy(tx),
+      );
       const changed = await tx.editorialImportDraft.updateMany({
         where: {
           id: old.id,
@@ -401,6 +417,28 @@ export function createEditorialRepository(database: Database) {
         result: "SUCCESS",
         requestId,
         changes: {
+          ...(JSON.stringify(
+            previous.document.edits.canonicalTaxonomy?.genreIds ?? [],
+          ) !== JSON.stringify(edits.canonicalTaxonomy?.genreIds ?? [])
+            ? {
+                genreIds: {
+                  before:
+                    previous.document.edits.canonicalTaxonomy?.genreIds ?? [],
+                  after: edits.canonicalTaxonomy?.genreIds ?? [],
+                },
+              }
+            : {}),
+          ...(JSON.stringify(
+            previous.document.edits.canonicalTaxonomy?.keywordIds ?? [],
+          ) !== JSON.stringify(edits.canonicalTaxonomy?.keywordIds ?? [])
+            ? {
+                keywordIds: {
+                  before:
+                    previous.document.edits.canonicalTaxonomy?.keywordIds ?? [],
+                  after: edits.canonicalTaxonomy?.keywordIds ?? [],
+                },
+              }
+            : {}),
           revision: { before: input.revision, after: input.revision + 1 },
           currentStep: { before: old.currentStep, after: input.currentStep },
           editorialStatus: { before: old.status, after: "WORKING" },
@@ -424,6 +462,21 @@ export function createEditorialRepository(database: Database) {
     const old = await load(staff, id);
     const document = (await resolvedView(old)).document;
     return database.$transaction(async (tx) => {
+      await lockTaxonomy(tx);
+      const anime = document.edits.changes.title?.isAnime;
+      if (
+        status === "READY" &&
+        taxonomySelectionIssues(
+          document.edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
+          document.source.title.type,
+          anime?.state === "known" &&
+            anime.value === true &&
+            anime.certainty === "PROVIDED" &&
+            anime.evidence.includes("EDITORIAL_EDIT"),
+          (await readTaxonomy(tx)).terms,
+        ).length
+      )
+        throw new EditorialDraftError("INVALID_INPUT");
       const changed = await tx.editorialImportDraft.updateMany({
         where: { id, revision, status: { not: "DISCARDED" } },
         data: {

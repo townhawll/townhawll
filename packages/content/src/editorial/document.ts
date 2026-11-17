@@ -1,3 +1,4 @@
+import { emptyTaxonomySelection } from "../taxonomy/index.ts";
 import type {
   CandidateField,
   MediaCandidate,
@@ -140,6 +141,7 @@ export function initialEditorialDocument(
       ? { gameSupplement: handoff.gameSupplement }
       : {}),
     edits: {
+      canonicalTaxonomy: emptyTaxonomySelection(),
       canonical: {
         title: handoff.candidate.title.title,
         slug:
@@ -587,6 +589,7 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
   const { recommendations: _recommendations, ...candidate } = source;
   return {
     canonical: { ...edits.canonical, type: source.title.type },
+    canonicalTaxonomy: edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
     manualWatchProviders: edits.manualWatchProviders ?? [],
     candidate: {
       ...candidate,
@@ -653,6 +656,7 @@ export function editorialRequirements(document: EditorialDocument) {
 }
 export function editorialIssueStep(path: string): number {
   if (path === "duplicates") return 7;
+  if (path.startsWith("canonicalTaxonomy")) return 3;
   if (/aliases|isAnime/.test(path)) return 1;
   if (
     /runtimeMinutes|averageEpisodeRuntime|numberOfSeasons|numberOfEpisodes|lastAirDate/.test(

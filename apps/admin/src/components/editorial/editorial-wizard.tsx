@@ -1,4 +1,9 @@
 "use client";
+import {
+  EMPTY_TAXONOMY,
+  taxonomySnapshotSchema,
+  type TaxonomySnapshot,
+} from "@townhawll/content/taxonomy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -79,11 +84,32 @@ async function mutate<T>(body: object): Promise<T> {
 }
 export function EditorialWizard({
   initial,
+  initialTaxonomy = EMPTY_TAXONOMY,
   watchProviderOptions = [],
 }: Readonly<{
   initial: EditorialDraft;
+  initialTaxonomy?: TaxonomySnapshot;
   watchProviderOptions?: readonly WatchProviderOption[];
 }>) {
+  const [taxonomy, setTaxonomy] = useState(initialTaxonomy);
+  async function refreshTaxonomy() {
+    try {
+      const response = await fetch("/api/content/taxonomy?view=vocabulary", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      const result: unknown = await response.json();
+      if (!result || typeof result !== "object" || !("data" in result))
+        throw new Error();
+      const snapshot = taxonomySnapshotSchema.parse(result.data);
+      setTaxonomy(snapshot);
+      setReview(null);
+    } catch {
+      setError(
+        "Taxonomy could not be refreshed. Saved selections are unchanged. Try again.",
+      );
+    }
+  }
   const router = useRouter(),
     [draft, setDraft] = useState(initial),
     [edits, setEdits] = useState(initial.document.edits),
@@ -288,6 +314,7 @@ export function EditorialWizard({
     }
   }
   const section = {
+    taxonomy,
     document,
     candidate,
     edits,
@@ -506,7 +533,19 @@ export function EditorialWizard({
             ) : step === 2 ? (
               <MediaSection {...section} />
             ) : step === 3 ? (
-              <TaxonomySection {...section} />
+              <div className="space-y-3">
+                <div className="flex justify-end">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      void refreshTaxonomy();
+                    }}
+                  >
+                    Refresh taxonomy
+                  </Button>
+                </div>
+                <TaxonomySection {...section} />
+              </div>
             ) : step === 4 ? (
               <AvailabilitySection
                 {...section}

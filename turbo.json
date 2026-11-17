@@ -23,7 +23,10 @@
     "IGDB_CLIENT_ID",
     "IGDB_CLIENT_SECRET",
     "STEAM_API_KEY",
-    "TOWNHAWLL_DB_INTEGRATION"
+    "TOWNHAWLL_DB_INTEGRATION",
+    "GROQ_CREDENTIALS_JSON",
+    "GROQ_MODEL",
+    "GROQ_MODEL_PRICING_JSON"
   ],
   "tasks": {
     "build": {
@@ -95,6 +98,11 @@
       "cache": false,
       "env": ["NEXT_PUBLIC_SENTRY_DSN_ADMIN"],
       "persistent": true
+    },
+    "@townhawll/ai#test": {
+      "dependsOn": ["^test"],
+      "cache": false,
+      "outputs": []
     }
   }
 }

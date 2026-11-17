@@ -18,22 +18,23 @@ enum EditorialDraftStatus {
 
 // A resumable editorial working copy, never a canonical Title or execution job.
 model EditorialImportDraft {
-  id                 String               @id @default(uuid()) @db.Uuid
-  creatorId          String               @map("creator_id")
-  lastEditorId       String               @map("last_editor_id")
-  provider           String               @db.VarChar(32)
-  providerEntity     String               @map("provider_entity") @db.VarChar(32)
-  providerExternalId String               @map("provider_external_id") @db.VarChar(128)
-  titleType          TitleType            @map("title_type")
-  status             EditorialDraftStatus @default(WORKING)
-  revision           Int                  @default(0)
-  currentStep        Int                  @default(1) @map("current_step")
-  data               Json
-  createdAt          DateTime             @default(now()) @map("created_at")
-  updatedAt          DateTime             @updatedAt @map("updated_at")
-  discardedAt        DateTime?            @map("discarded_at")
-  creator            User                 @relation("EditorialDraftCreator", fields: [creatorId], references: [id], onDelete: Restrict)
-  lastEditor         User                 @relation("EditorialDraftEditor", fields: [lastEditorId], references: [id], onDelete: Restrict)
+  id                   String                  @id @default(uuid()) @db.Uuid
+  creatorId            String                  @map("creator_id")
+  lastEditorId         String                  @map("last_editor_id")
+  provider             String                  @db.VarChar(32)
+  providerEntity       String                  @map("provider_entity") @db.VarChar(32)
+  providerExternalId   String                  @map("provider_external_id") @db.VarChar(128)
+  titleType            TitleType               @map("title_type")
+  status               EditorialDraftStatus    @default(WORKING)
+  revision             Int                     @default(0)
+  currentStep          Int                     @default(1) @map("current_step")
+  data                 Json
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
+  discardedAt          DateTime?               @map("discarded_at")
+  creator              User                    @relation("EditorialDraftCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  lastEditor           User                    @relation("EditorialDraftEditor", fields: [lastEditorId], references: [id], onDelete: Restrict)
+  enrichmentOperations AiEnrichmentOperation[]
 
   // The migration adds a partial unique index for active provider identities.
   @@index([creatorId, status, updatedAt])

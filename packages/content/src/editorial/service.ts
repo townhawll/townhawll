@@ -1,3 +1,7 @@
+import { TaxonomyError } from "../taxonomy/contracts.ts";
+import { readTaxonomy } from "../taxonomy/repository.ts";
+import type { TaxonomySnapshot } from "../taxonomy/index.ts";
+import { emptyTaxonomySelection } from "../taxonomy/index.ts";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import { takeRateLimit } from "@townhawll/cache";
 import { createTmdbAdapter } from "@townhawll/integrations/tmdb";
@@ -36,19 +40,25 @@ export { duplicateFingerprint } from "./fingerprint.ts";
 export function reviewEditorialDocument(
   document: EditorialDocument,
   duplicates: DuplicateCheckResult,
+  taxonomy?: TaxonomySnapshot,
 ): EditorialReview {
   validateEditorialEdits(document, document.edits);
   const candidate = materializeEditorial(document),
-    report = validateReviewCandidate({
-      candidate,
-      ...(document.gameSupplement
-        ? { gameSupplement: document.gameSupplement }
-        : {}),
-      selectedMedia: document.edits.selectedMedia,
-      selectedVideos: document.edits.selectedVideos,
-    });
+    report = validateReviewCandidate(
+      {
+        candidate,
+        canonicalTaxonomy:
+          document.edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
+        ...(document.gameSupplement
+          ? { gameSupplement: document.gameSupplement }
+          : {}),
+        selectedMedia: document.edits.selectedMedia,
+        selectedVideos: document.edits.selectedVideos,
+      },
+      taxonomy,
+    );
   const submission = acceptedEditorialSubmission(document),
-    accepted = validateImportSubmission(submission);
+    accepted = validateImportSubmission(submission, taxonomy);
   const errors = [...report.errors, ...accepted.errors],
     warnings = [
       ...report.warnings,
@@ -131,7 +141,11 @@ export function createEditorialService(dependencies: Dependencies) {
         ? { gameSupplement: draft.document.gameSupplement }
         : {}),
     });
-    const review = reviewEditorialDocument(draft.document, duplicates);
+    const review = reviewEditorialDocument(
+      draft.document,
+      duplicates,
+      await readTaxonomy(db),
+    );
     if (
       draft.document.edits.canonical.slug &&
       (await db.title.findUnique({
@@ -173,6 +187,10 @@ export function createEditorialService(dependencies: Dependencies) {
         createEditorialRepository((await import("@townhawll/db")).db);
       return await execute(staff, repository);
     } catch (error) {
+      if (error instanceof TaxonomyError)
+        throw new EditorialDraftError(
+          error.code === "CONFLICT" ? "CONFLICT" : "INVALID_INPUT",
+        );
       if (error instanceof EditorialDraftError) throw error;
       logger.error(
         {
@@ -223,6 +241,7 @@ export function createEditorialService(dependencies: Dependencies) {
           throw new EditorialDraftError("NOT_READY");
         const validated = validateImportSubmission(
           acceptedEditorialSubmission(draft.document),
+          await readTaxonomy((await import("@townhawll/db")).db),
         );
         if (!validated.valid) throw new EditorialDraftError("NOT_READY");
         const requirements = editorialRequirements(draft.document);

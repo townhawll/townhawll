@@ -9,7 +9,11 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./cooldowns": {
+      "browser": null,
+      "default": "./src/cooldowns.ts"
+    }
   },
   "dependencies": {
     "@townhawll/config": "workspace:*",

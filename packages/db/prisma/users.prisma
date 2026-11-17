@@ -33,6 +33,7 @@ model User {
   adminAuditEvents          AdminAuditEvent[]
   createdEditorialDrafts    EditorialImportDraft[]     @relation("EditorialDraftCreator")
   editedEditorialDrafts     EditorialImportDraft[]     @relation("EditorialDraftEditor")
+  enrichmentOperations      AiEnrichmentOperation[]
 
   @@map("users")
 }

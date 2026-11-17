@@ -1,4 +1,5 @@
 "use client";
+import type { TaxonomySnapshot } from "@townhawll/content/taxonomy";
 import { useId, useState, type ReactNode } from "react";
 import {
   Input,
@@ -18,6 +19,7 @@ import type {
 import { editorialField, missing } from "@townhawll/content/editorial";
 
 export interface SectionProps {
+  taxonomy?: TaxonomySnapshot;
   document: EditorialDocument;
   candidate: EditorialCandidate;
   edits: EditorialEdits;

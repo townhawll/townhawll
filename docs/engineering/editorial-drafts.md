@@ -34,14 +34,17 @@ updates retain the original immutable source JSON. A separate data migration
 renames existing canonical `Title.normalizedAgeRating` values only. Unrated,
 unsupported and missing classifications remain unknown.
 
-Genres and keywords begin unselected. Provider suggestions remain available for
-explicit selection. Provider availability suggestions are scoped to India and
-the supported mainstream services; legacy Hotstar names display as JioHotstar
-without inventing a new provider mapping or availability claim. Original
-multi-region evidence remains in the source snapshot. Spoken-language metadata
-never proves a dubbed track. Editors may add, edit or remove original and dubbed
-audio languages without supplying an evidence URL. Interface and subtitle
-languages are outside these audio fields.
+Approved genres and discovery keywords begin unselected in a separate canonical
+selection field. Provider label matches remain suggestions and preserve their
+external references. See [approved catalogue taxonomy](catalogue-taxonomy.md)
+for database authority, lifecycle, draft compatibility and bootstrap rules.
+Provider availability suggestions are scoped to India and the supported
+mainstream services; legacy Hotstar names display as JioHotstar without
+inventing a new provider mapping or availability claim. Original multi-region
+evidence remains in the source snapshot. Spoken-language metadata never proves a
+dubbed track. Editors may add, edit or remove original and dubbed audio
+languages without supplying an evidence URL. Interface and subtitle languages
+are outside these audio fields.
 
 Production/origin countries use full-name dropdowns with add, change and remove
 controls. Country names also appear in review, availability regions and regional

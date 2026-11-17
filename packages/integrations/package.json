@@ -38,13 +38,19 @@
     "./config": {
       "browser": null,
       "default": "./src/config.ts"
-    }
+    },
+    "./groq": {
+      "browser": null,
+      "default": "./src/providers/groq/index.ts"
+    },
+    "./groq-contracts": "./src/providers/groq/contracts.ts"
   },
   "dependencies": {
     "@townhawll/config": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "htmlparser2": "catalog:",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@townhawll/cache": "workspace:*"
   },
   "devDependencies": {
     "@townhawll/eslint-config": "workspace:*",

@@ -1,3 +1,4 @@
+import { bootstrapSnapshot } from "../../../../../packages/content/src/taxonomy/fixtures.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { handoff } from "../../../../../packages/content/src/editorial/fixtures.ts";
@@ -41,6 +42,7 @@ function fixture(type: "MOVIE" | "SERIES" | "GAME" = "MOVIE") {
   return {
     draft,
     props: {
+      taxonomy: bootstrapSnapshot,
       document,
       candidate: materializeEditorial(document),
       edits: document.edits,
@@ -263,8 +265,10 @@ describe("editorial review UI", () => {
     data.props.candidate = materializeEditorial(data.props.document);
     const html = renderToStaticMarkup(<TaxonomySection {...data.props} />);
     expect(html).toContain("Drama");
-    expect(html).toContain('aria-checked="false"');
-    expect(html).not.toContain('aria-checked="true"');
+    expect(html).toContain("Provider genre matches");
+    expect(html).toContain("No genres selected");
+    expect(html).toContain('aria-label="Add Drama"');
+    expect(html).not.toContain('aria-label="Remove Drama"');
   });
   it("provides custom video links, editable labels and categories", () => {
     const data = fixture();

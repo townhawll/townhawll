@@ -3,9 +3,9 @@ import {
   COUNTRY_OPTIONS,
   countryName,
 } from "@townhawll/integrations/normalization";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Checkbox } from "@townhawll/ui";
-import { editorialField, missing, values } from "@townhawll/content/editorial";
+import { editorialField, values } from "@townhawll/content/editorial";
 import {
   TextField,
   EditorButton as Button,
@@ -15,15 +15,20 @@ import {
   type SectionProps,
 } from "./fields";
 
+import { emptyTaxonomySelection } from "@townhawll/content/taxonomy";
+import { TaxonomySelector } from "./taxonomy-selector";
+
 export function TaxonomySection({
   document,
+  taxonomy,
   candidate,
   edits,
   onChange,
 }: SectionProps) {
   const source = document.source.title.mappings[0]!,
-    title = candidate.title,
-    id = useId();
+    title = candidate.title;
+  const [kind, setKind] = useState<"genres" | "keywords">("genres");
+  const anime = edits.changes.title?.isAnime;
   const [cert, setCert] = useState(""),
     [system, setSystem] = useState(""),
     [country, setCountry] = useState("");
@@ -38,56 +43,55 @@ export function TaxonomySection({
   return (
     <div className="space-y-6">
       <SectionHeading title="Classification" />
-      {(["genres", "keywords"] as const).map((key) => (
-        <Group title={key === "genres" ? "Genres" : "Keywords"} key={key}>
-          <div className="flex flex-wrap gap-2">
-            {values(document.source[key]).map((item, index) => {
-              const active = values(candidate[key]).some(
-                (value) =>
-                  value.identity.id === item.identity.id &&
-                  value.identity.provider === item.identity.provider,
-              );
-              return (
-                <label
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-border-subtle bg-surface-1 px-2 py-1.5 text-xs hover:border-border-strong"
-                  htmlFor={`${id}-${key}-${index}`}
-                  key={`${item.identity.provider}-${item.identity.id}`}
-                >
-                  <Checkbox
-                    className="size-3.5 rounded-sm data-[state=checked]:border-border-strong data-[state=checked]:bg-surface-3"
-                    id={`${id}-${key}-${index}`}
-                    checked={active}
-                    onCheckedChange={() => {
-                      const selected = values(candidate[key]);
-                      onChange({
-                        ...edits,
-                        changes: {
-                          ...edits.changes,
-                          [key]: editorialField(
-                            active
-                              ? selected.filter(
-                                  (value) =>
-                                    value.identity.id !== item.identity.id,
-                                )
-                              : [...selected, item],
-                            source,
-                          ),
-                        },
-                      });
-                    }}
-                  />
-                  {item.name}
-                </label>
-              );
-            })}
-            {!values(document.source[key]).length && (
-              <p className="text-sm text-foreground-muted">
-                No suggestions available.
-              </p>
-            )}
-          </div>
-        </Group>
-      ))}
+      <div
+        className="flex gap-1 border-b border-border-subtle pb-2"
+        aria-label="Taxonomy sections"
+      >
+        {(["genres", "keywords"] as const).map((value) => (
+          <Button
+            key={value}
+            variant={kind === value ? "secondary" : "ghost"}
+            aria-pressed={kind === value}
+            onClick={() => setKind(value)}
+          >
+            {value === "genres" ? "Genres" : "Discovery keywords"}
+          </Button>
+        ))}
+      </div>
+      {!edits.canonicalTaxonomy &&
+        (values(candidate.genres).length > 0 ||
+          values(candidate.keywords).length > 0) && (
+          <p className="text-xs text-foreground-muted">
+            Previous provider selections remain suggestions. Choose final
+            TownHawll terms below.
+          </p>
+        )}
+      <TaxonomySelector
+        key={kind}
+        terms={taxonomy?.terms ?? []}
+        kind={kind}
+        type={title.type}
+        selection={edits.canonicalTaxonomy ?? emptyTaxonomySelection()}
+        adminConfirmedAnime={
+          anime?.state === "known" &&
+          anime.value === true &&
+          anime.certainty === "PROVIDED" &&
+          anime.evidence.includes("EDITORIAL_EDIT")
+        }
+        references={
+          kind === "genres"
+            ? values(document.source.genres)
+            : [
+                ...values(document.source.keywords),
+                ...("game" in document.source
+                  ? values(document.source.game.themes)
+                  : []),
+              ]
+        }
+        onChange={(canonicalTaxonomy) =>
+          onChange({ ...edits, canonicalTaxonomy })
+        }
+      />
       {title.type === "GAME" && (
         <Group title="Game classification">
           <div className="max-w-xs">
@@ -156,52 +160,6 @@ export function TaxonomySection({
               );
             })}
           </div>
-          {"game" in candidate && (
-            <div className="flex flex-wrap gap-4">
-              {values(
-                document.source.title.type === "GAME" &&
-                  "game" in document.source
-                  ? document.source.game.themes
-                  : missing,
-              ).map((theme) => {
-                const selected = values(candidate.game.themes),
-                  active = selected.some(
-                    (row) => row.identity.id === theme.identity.id,
-                  );
-                return (
-                  <label
-                    className="flex items-center gap-2 text-sm"
-                    key={theme.identity.id}
-                  >
-                    <Checkbox
-                      checked={active}
-                      onCheckedChange={() =>
-                        onChange({
-                          ...edits,
-                          changes: {
-                            ...edits.changes,
-                            game: {
-                              ...edits.changes.game,
-                              themes: editorialField(
-                                active
-                                  ? selected.filter(
-                                      (row) =>
-                                        row.identity.id !== theme.identity.id,
-                                    )
-                                  : [...selected, theme],
-                                source,
-                              ),
-                            },
-                          },
-                        })
-                      }
-                    />
-                    {theme.name}
-                  </label>
-                );
-              })}
-            </div>
-          )}
         </Group>
       )}
       <Group title="Age certifications">

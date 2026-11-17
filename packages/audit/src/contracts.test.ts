@@ -56,3 +56,53 @@ describe("safe audit records", () => {
     ).toThrow();
   });
 });
+
+describe("extensible typed admin changes", () => {
+  it("accepts new namespaced actions with validated payloads without a database action enum", () => {
+    for (const action of [
+      "catalogue.taxonomy.updated",
+      "catalogue.title.keywords_changed",
+      "catalogue.person.updated",
+    ]) {
+      const result = prepareAuditEvent({
+        actorId: "staff_id",
+        actorRoles: ["ADMIN"],
+        action,
+        targetType: "taxonomyKeyword",
+        targetId: "keyword_id",
+        result: "SUCCESS",
+        requestId: "request_123",
+        changes: {
+          taxonomyName: { before: "Old", after: "New" },
+          keywordIds: { before: [], after: ["keywords:custom-new-term"] },
+        },
+      });
+      expect(result.action).toBe(action);
+    }
+  });
+  it("rejects unvalidated payload keys, unsafe values and oversized definitions", () => {
+    const event = {
+      actorId: "staff_id",
+      actorRoles: ["ADMIN"],
+      action: "catalogue.taxonomy.updated",
+      targetType: "taxonomyKeyword",
+      targetId: "keyword_id",
+      result: "SUCCESS",
+      requestId: "request_123",
+    };
+    expect(() =>
+      prepareAuditEvent({
+        ...event,
+        changes: { rawProviderPayload: { secret: "private" } },
+      }),
+    ).toThrow();
+    expect(() =>
+      prepareAuditEvent({
+        ...event,
+        changes: {
+          taxonomyDefinition: { before: null, after: "x".repeat(4001) },
+        },
+      }),
+    ).toThrow();
+  });
+});

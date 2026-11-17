@@ -1,0 +1,146 @@
+enum AiEnrichmentTask {
+  OVERVIEW_GENRES
+  KEYWORDS
+  FRANCHISE_DISCOVERY
+  BIOGRAPHY_RESEARCH
+}
+
+enum AiEnrichmentStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AiDispatchStatus {
+  PENDING
+  CLAIMED
+  PUBLISHED
+}
+
+enum AiAttemptStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+enum AiProposalStatus {
+  PENDING
+  STALE
+  ACCEPTED
+  REJECTED
+}
+
+// Durable execution intent. This never replaces draft state or catalogue identity.
+model AiEnrichmentOperation {
+  id                       String                @id @default(uuid()) @db.Uuid
+  draftId                  String                @map("draft_id") @db.Uuid
+  actorId                  String                @map("actor_id")
+  task                     AiEnrichmentTask
+  status                   AiEnrichmentStatus    @default(PENDING)
+  draftRevision            Int                   @map("draft_revision")
+  targetIdentity           Json                  @map("target_identity")
+  targetKey                String                @map("target_key") @db.VarChar(200)
+  inputFingerprint         String                @map("input_fingerprint") @db.Char(64)
+  configuration            Json
+  configurationFingerprint String                @map("configuration_fingerprint") @db.Char(64)
+  promptVersion            String                @map("prompt_version") @db.VarChar(100)
+  policyVersion            String                @map("policy_version") @db.VarChar(100)
+  outputContract           String                @map("output_contract") @db.VarChar(100)
+  outputSchemaFingerprint  String                @map("output_schema_fingerprint") @db.Char(64)
+  taxonomyVersion          String?               @map("taxonomy_version") @db.Char(64)
+  taxonomySnapshot         Json?                 @map("taxonomy_snapshot")
+  reuseFingerprint         String                @map("reuse_fingerprint") @db.Char(64)
+  idempotencyKey           String                @map("idempotency_key") @db.VarChar(128)
+  model                    String                @db.VarChar(128)
+  requestedCredentialId    String?               @map("credential_id") @db.VarChar(48)
+  requestId                String                @map("request_id") @db.VarChar(128)
+  attemptCount             Int                   @default(0) @map("attempt_count")
+  leaseToken               String?               @map("lease_token") @db.Uuid
+  leaseEpoch               Int                   @default(0) @map("lease_epoch")
+  leaseExpiresAt           DateTime?             @map("lease_expires_at")
+  executionService         String?               @map("execution_service") @db.VarChar(64)
+  dispatchStatus           AiDispatchStatus      @default(PENDING) @map("dispatch_status")
+  dispatchToken            String?               @map("dispatch_token") @db.Uuid
+  dispatchLeaseUntil       DateTime?             @map("dispatch_lease_until")
+  dispatchCount            Int                   @default(0) @map("dispatch_count")
+  nextDispatchAt           DateTime              @default(now()) @map("next_dispatch_at")
+  publishedAt              DateTime?             @map("published_at")
+  lastErrorCode            String?               @map("last_error_code") @db.VarChar(64)
+  failureRetryable         Boolean               @default(false) @map("failure_retryable")
+  retryAfterMs             Int?                  @map("retry_after_ms")
+  createdAt                DateTime              @default(now()) @map("created_at")
+  updatedAt                DateTime              @updatedAt @map("updated_at")
+  startedAt                DateTime?             @map("started_at")
+  completedAt              DateTime?             @map("completed_at")
+  draft                    EditorialImportDraft  @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  actor                    User                  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  attempts                 AiProviderAttempt[]
+  proposal                 AiEnrichmentProposal?
+
+  @@unique([actorId, idempotencyKey])
+  @@index([draftId, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@index([dispatchStatus, nextDispatchAt])
+  @@index([reuseFingerprint, status])
+  @@index([task, model, requestedCredentialId, createdAt], map: "ai_enrichment_operations_task_model_credential_id_created_a_idx")
+  @@map("ai_enrichment_operations")
+}
+
+// One record per attempted provider POST, including unresolved billing outcomes.
+model AiProviderAttempt {
+  id                 String                @id @db.Uuid
+  operationId        String                @map("operation_id") @db.Uuid
+  sequence           Int
+  leaseEpoch         Int                   @map("lease_epoch")
+  provider           String                @db.VarChar(32)
+  model              String                @db.VarChar(128)
+  credentialId       String                @map("credential_id") @db.VarChar(48)
+  organizationId     String?               @map("organization_id") @db.VarChar(48)
+  projectId          String?               @map("project_id") @db.VarChar(48)
+  cooldown           Json?
+  requestId          String                @map("request_id") @db.VarChar(128)
+  status             AiAttemptStatus       @default(STARTED)
+  startedAt          DateTime              @map("started_at")
+  finishedAt         DateTime?             @map("finished_at")
+  durationMs         Int?                  @map("duration_ms")
+  httpStatus         Int?                  @map("http_status")
+  inputTokens        Int?                  @map("input_tokens")
+  outputTokens       Int?                  @map("output_tokens")
+  totalTokens        Int?                  @map("total_tokens")
+  reasoningTokens    Int?                  @map("reasoning_tokens")
+  cachedInputTokens  Int?                  @map("cached_input_tokens")
+  errorCode          String?               @map("error_code") @db.VarChar(64)
+  retryable          Boolean               @default(false)
+  retryAfterMs       Int?                  @map("retry_after_ms")
+  providerRequestId  String?               @map("provider_request_id") @db.VarChar(128)
+  outcomeUncertain   Boolean               @default(true) @map("outcome_uncertain")
+  receiptFingerprint String?               @map("receipt_fingerprint") @db.Char(64)
+  operation          AiEnrichmentOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@unique([operationId, sequence])
+  @@index([provider, model, credentialId, startedAt])
+  @@index([status, startedAt])
+  @@index([organizationId, projectId, model, startedAt], map: "ai_provider_attempts_organization_id_project_id_model_started_i")
+  @@map("ai_provider_attempts")
+}
+
+// Validated generation output awaiting future revision-checked editorial review.
+model AiEnrichmentProposal {
+  id                 String                @id @default(uuid()) @db.Uuid
+  operationId        String                @unique @map("operation_id") @db.Uuid
+  status             AiProposalStatus      @default(PENDING)
+  contractVersion    Int                   @default(1) @map("contract_version")
+  outputContract     String                @map("output_contract") @db.VarChar(100)
+  data               Json
+  dataFingerprint    String                @map("data_fingerprint") @db.Char(64)
+  evidenceReferences String[]              @map("evidence_references")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+  operation          AiEnrichmentOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@map("ai_enrichment_proposals")
+}

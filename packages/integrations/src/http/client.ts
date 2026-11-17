@@ -5,7 +5,7 @@ import { readJsonResponse } from "./response.ts";
 import { RequestScheduler, wait } from "./scheduler.ts";
 
 const optionsSchema = z.object({
-  provider: z.enum(["TMDB", "IGDB", "STEAM", "TWITCH"]),
+  provider: z.enum(["TMDB", "IGDB", "STEAM", "TWITCH", "GROQ"]),
   baseUrl: z.url().refine((value) => {
     const url = new URL(value);
     return (
@@ -41,6 +41,22 @@ export type ProviderRequest = {
   signal?: AbortSignal;
   /** Only opt in for known read-only POST queries (e.g. IGDB), never mutations. */
   retryable?: boolean;
+  /** Durable intent must commit before sending a potentially billable POST. Failure prevents sending. */
+  beforeSend?: () => Promise<void>;
+  /** Safe transport metadata only; never expose response headers or raw error bodies. */
+  onResponse?: (metadata: {
+    status: number;
+    requestId: string | null;
+    retryAfterMs: number | null;
+  }) => void;
+  /** Adapter-owned bounded error parsing; generic transport never retains raw error data. */
+  onErrorResponse?: (response: Response, signal: AbortSignal) => Promise<void>;
+  onRateLimitHeaders?: (headers: {
+    remainingRequests: string | null;
+    remainingTokens: string | null;
+    resetRequests: string | null;
+    resetTokens: string | null;
+  }) => void;
 };
 
 export function retryAfterMilliseconds(
@@ -161,6 +177,14 @@ export function createProviderHttpClient(
     const timer = setTimeout(() => timeout.abort(), options.timeoutMs);
     const attemptSignal = AbortSignal.any([signal, timeout.signal]);
     try {
+      if (request.beforeSend) {
+        try {
+          await request.beforeSend();
+        } catch {
+          throw new ProviderHttpError(options.provider, "INVALID_REQUEST");
+        }
+      }
+      attemptSignal.throwIfAborted();
       const response = await fetchRequest(url, {
         method: request.method ?? "GET",
         ...(request.headers !== undefined ? { headers: request.headers } : {}),
@@ -170,7 +194,30 @@ export function createProviderHttpClient(
         credentials: "omit",
         cache: "no-store",
       });
+      const providerRequestId = response.headers.get("x-request-id");
+      request.onResponse?.({
+        status: response.status,
+        requestId:
+          providerRequestId &&
+          /^[A-Za-z0-9_.:-]{1,128}$/.test(providerRequestId)
+            ? providerRequestId
+            : null,
+        retryAfterMs: retryAfterMilliseconds(
+          response.headers.get("retry-after"),
+        ),
+      });
+      const header = (name: string) => {
+        const value = response.headers.get(name);
+        return value && value.length <= 128 ? value : null;
+      };
+      request.onRateLimitHeaders?.({
+        remainingRequests: header("x-ratelimit-remaining-requests"),
+        remainingTokens: header("x-ratelimit-remaining-tokens"),
+        resetRequests: header("x-ratelimit-reset-requests"),
+        resetTokens: header("x-ratelimit-reset-tokens"),
+      });
       if (!response.ok) {
+        await request.onErrorResponse?.(response, attemptSignal);
         void response.body?.cancel().catch(() => undefined);
         throw new ProviderHttpError(
           options.provider,

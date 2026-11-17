@@ -1,3 +1,4 @@
+import { canonicalTaxonomySchema } from "../taxonomy/index.ts";
 import { z } from "zod";
 import {
   audioLanguageCode,
@@ -136,6 +137,8 @@ export const editorialChangesSchema = z.strictObject({
     .optional(),
 });
 export const editorialEditsSchema = z.strictObject({
+  // Optional for version-1 drafts saved before approved taxonomy selections.
+  canonicalTaxonomy: canonicalTaxonomySchema.optional(),
   manualWatchProviders: z
     .array(manualWatchAvailabilitySchema)
     .max(100)

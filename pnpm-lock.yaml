@@ -317,6 +317,55 @@ importers:
         specifier: 'catalog:'
         version: 4.0.18(@opentelemetry/api@1.9.1)(@types/node@26.4.1)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)
 
+  packages/ai:
+    dependencies:
+      '@townhawll/audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@townhawll/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@townhawll/cache':
+        specifier: workspace:*
+        version: link:../cache
+      '@townhawll/config':
+        specifier: workspace:*
+        version: link:../config
+      '@townhawll/content':
+        specifier: workspace:*
+        version: link:../content
+      '@townhawll/db':
+        specifier: workspace:*
+        version: link:../db
+      '@townhawll/integrations':
+        specifier: workspace:*
+        version: link:../integrations
+      '@townhawll/observability':
+        specifier: workspace:*
+        version: link:../observability
+      zod:
+        specifier: 'catalog:'
+        version: 4.5.4
+    devDependencies:
+      '@townhawll/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@townhawll/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.4.1
+      eslint:
+        specifier: 'catalog:'
+        version: 10.9.1(jiti@2.7.0)(supports-color@8.1.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.0.18(@opentelemetry/api@1.9.1)(@types/node@26.4.1)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)
+
   packages/audit:
     dependencies:
       '@townhawll/auth':
@@ -593,6 +642,9 @@ importers:
 
   packages/integrations:
     dependencies:
+      '@townhawll/cache':
+        specifier: workspace:*
+        version: link:../cache
       '@townhawll/config':
         specifier: workspace:*
         version: link:../config

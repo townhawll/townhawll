@@ -10,7 +10,11 @@
   },
   "exports": {
     "./server-env": "./src/server-env.ts",
-    "./public-env": "./src/public-env.ts"
+    "./public-env": "./src/public-env.ts",
+    "./groq-env": {
+      "browser": null,
+      "default": "./src/groq-env.ts"
+    }
   },
   "dependencies": {
     "zod": "catalog:"

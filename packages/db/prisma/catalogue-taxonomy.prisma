@@ -1,3 +1,17 @@
+enum TaxonomyStatus {
+  UNREVIEWED
+  ACTIVE
+  RETIRED
+}
+
+enum DiscoveryKeywordGroup {
+  THEME
+  SETTING_WORLD
+  TONE_MOOD
+  SCREEN_FORMAT
+  GAME_GAMEPLAY
+}
+
 enum KeywordType {
   KEYWORD
   THEME
@@ -60,6 +74,21 @@ model Genre {
   slug   String       @unique
   titles TitleGenre[]
 
+  stableId              String?        @unique @map("stable_id")
+  definition            String?        @db.Text
+  mediaTypes            TitleType[]    @default([]) @map("media_types")
+  aliases               String[]       @default([])
+  status                TaxonomyStatus @default(UNREVIEWED)
+  revision              Int            @default(0)
+  requiresAnimeEvidence Boolean        @default(false) @map("requires_anime_evidence")
+  retiredAt             DateTime?      @map("retired_at")
+  mergedIntoId          String?        @map("merged_into_id")
+  mergedInto            Genre?         @relation("GenreMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedFrom            Genre[]        @relation("GenreMerge")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+
+  @@index([status])
   @@map("genres")
 }
 
@@ -75,13 +104,28 @@ model TitleGenre {
 }
 
 model Keyword {
-  id     String         @id @default(cuid())
-  name   String
-  slug   String
-  type   KeywordType
-  titles TitleKeyword[]
+  id                    String                 @id @default(cuid())
+  name                  String
+  slug                  String
+  type                  KeywordType
+  titles                TitleKeyword[]
+  stableId              String?                @unique @map("stable_id")
+  definition            String?                @db.Text
+  mediaTypes            TitleType[]            @default([]) @map("media_types")
+  aliases               String[]               @default([])
+  status                TaxonomyStatus         @default(UNREVIEWED)
+  revision              Int                    @default(0)
+  requiresAnimeEvidence Boolean                @default(false) @map("requires_anime_evidence")
+  retiredAt             DateTime?              @map("retired_at")
+  mergedIntoId          String?                @map("merged_into_id")
+  mergedInto            Keyword?               @relation("KeywordMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedFrom            Keyword[]              @relation("KeywordMerge")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @updatedAt @map("updated_at")
+  group                 DiscoveryKeywordGroup?
 
   @@unique([type, slug])
+  @@index([status])
   @@map("keywords")
 }
 

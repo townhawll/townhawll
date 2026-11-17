@@ -1,3 +1,4 @@
+import { readTaxonomy } from "./taxonomy/repository.ts";
 import { recordAuditEvent } from "@townhawll/audit/server";
 import type { AuditEventInput } from "@townhawll/audit";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -44,8 +45,21 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   if (!result.success) throw new CatalogueImportError("VALIDATION_FAILED");
   return result.data;
 }
-function submission(input: unknown): ValidatedImportSubmission {
-  const result = validateImportSubmission(input);
+async function currentVocabulary(input: unknown) {
+  if (
+    input &&
+    typeof input === "object" &&
+    "canonicalTaxonomy" in input &&
+    input.canonicalTaxonomy
+  )
+    return readTaxonomy((await import("@townhawll/db")).db);
+  return undefined;
+}
+async function submission(input: unknown): Promise<ValidatedImportSubmission> {
+  const result = validateImportSubmission(
+    input,
+    await currentVocabulary(input),
+  );
   if (!result.valid) throw new CatalogueImportError("VALIDATION_FAILED");
   return result.data;
 }
@@ -109,15 +123,15 @@ export function createCatalogueIngestionService(dependencies: Dependencies) {
   }
   return {
     validate: (input: unknown, context: unknown) =>
-      run("catalogue.import.validated", context, (staff) => {
+      run("catalogue.import.validated", context, async (staff) => {
         requireImportCreation(staff);
-        return Promise.resolve(validateImportSubmission(input));
+        return validateImportSubmission(input, await currentVocabulary(input));
       }),
     checkDuplicates: (input: unknown, context: unknown) =>
       run("catalogue.import.duplicatesChecked", context, async (staff) => {
         requireImportCreation(staff);
         await limit(staff);
-        return (await repository()).checkDuplicates(submission(input));
+        return (await repository()).checkDuplicates(await submission(input));
       }),
     begin: (input: unknown, rawKey: unknown, context: unknown) =>
       run("catalogue.import.requested", context, async (staff, requestId) => {
@@ -125,7 +139,7 @@ export function createCatalogueIngestionService(dependencies: Dependencies) {
         await limit(staff);
         return (await repository()).begin(
           staff,
-          submission(input),
+          await submission(input),
           parse(idempotencyKeySchema, rawKey),
           requestId,
         );

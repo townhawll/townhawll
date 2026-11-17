@@ -10,6 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./taxonomy": "./src/taxonomy/index.ts",
+    "./taxonomy-repository": {
+      "browser": null,
+      "default": "./src/taxonomy/repository.ts"
+    },
     "./title-slugs": "./src/title-slugs.ts",
     "./title-slug-repository": {
       "browser": null,
@@ -39,7 +44,12 @@
     "./repository": {
       "browser": null,
       "default": "./src/repository.ts"
-    }
+    },
+    "./taxonomy-server": {
+      "browser": null,
+      "default": "./src/taxonomy/service.ts"
+    },
+    "./taxonomy-contracts": "./src/taxonomy/contracts.ts"
   },
   "dependencies": {
     "@townhawll/audit": "workspace:*",

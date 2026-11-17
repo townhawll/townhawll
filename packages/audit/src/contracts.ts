@@ -4,11 +4,88 @@ import { z } from "zod";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const label = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{1,99}$/);
-function change<T extends z.ZodType>(value: T) {
+export function change<T extends z.ZodType>(value: T) {
   return z.strictObject({ before: value.nullable(), after: value.nullable() });
 }
 // Extend this allowlist with each actual domain action; never accept arbitrary raw payloads.
 export const auditChangesSchema = z.strictObject({
+  enrichment: z
+    .strictObject({
+      task: z.enum([
+        "OVERVIEW_GENRES",
+        "KEYWORDS",
+        "FRANCHISE_DISCOVERY",
+        "BIOGRAPHY_RESEARCH",
+      ]),
+      draftId: z.uuid(),
+      operationId: z.uuid(),
+      model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]{0,127}$/),
+      credentialId: z
+        .string()
+        .regex(/^(?!gsk_)[a-z][a-z0-9_-]{0,47}$/)
+        .nullable(),
+    })
+    .optional(),
+  genreIds: change(
+    z
+      .array(
+        z
+          .string()
+          .regex(/^genres:[a-z0-9-]+$/)
+          .max(150),
+      )
+      .max(2000),
+  ).optional(),
+  keywordIds: change(
+    z
+      .array(
+        z
+          .string()
+          .regex(/^keywords:[a-z0-9-]+$/)
+          .max(150),
+      )
+      .max(2000),
+  ).optional(),
+  taxonomyImpact: z
+    .strictObject({
+      titles: z.number().int().nonnegative(),
+      drafts: z.number().int().nonnegative(),
+    })
+    .optional(),
+  taxonomyName: change(z.string().max(100)).optional(),
+  taxonomyDefinition: change(z.string().max(4000)).optional(),
+  taxonomyAliases: change(z.array(z.string().max(100)).max(20)).optional(),
+  taxonomyMediaTypes: change(
+    z.array(z.enum(["MOVIE", "SERIES", "GAME"])).max(3),
+  ).optional(),
+  taxonomyGroup: change(
+    z.enum([
+      "THEME",
+      "SETTING_WORLD",
+      "TONE_MOOD",
+      "SCREEN_FORMAT",
+      "GAME_GAMEPLAY",
+    ]),
+  ).optional(),
+  taxonomyStatus: change(
+    z.enum(["ACTIVE", "RETIRED", "UNREVIEWED"]),
+  ).optional(),
+  taxonomyIdentity: change(
+    z
+      .string()
+      .regex(/^(genres|keywords):[a-z0-9-]+$/)
+      .max(150),
+  ).optional(),
+  taxonomyMerge: z
+    .strictObject({
+      operationId: z.uuid(),
+      sourceId: id,
+      destinationId: id,
+      titleAssociations: z.number().int().nonnegative(),
+      drafts: z.number().int().nonnegative(),
+      omittedAliases: z.array(z.string().max(100)).max(21),
+    })
+    .optional(),
   duplicateFingerprint: change(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   editorialStatus: change(z.enum(["WORKING", "READY", "DISCARDED"])).optional(),
   revision: change(z.number().int().nonnegative()).optional(),

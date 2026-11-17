@@ -34,6 +34,8 @@ export {
   SystemPlatform,
   RequirementTier,
   KeywordType,
+  TaxonomyStatus,
+  DiscoveryKeywordGroup,
   CreditType,
   CompanyRole,
   FranchiseType,
@@ -48,5 +50,10 @@ export {
   CatalogueImportType,
   CatalogueImportStatus,
   AdminAuditResult,
+  AiEnrichmentTask,
+  AiEnrichmentStatus,
+  AiDispatchStatus,
+  AiAttemptStatus,
+  AiProposalStatus,
 } from "../generated/prisma/client.ts";
 export type { Prisma } from "../generated/prisma/client.ts";

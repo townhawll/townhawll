@@ -1,3 +1,9 @@
+import {
+  canonicalTaxonomySchema,
+  emptyTaxonomySelection,
+  taxonomySelectionIssues,
+  type TaxonomySnapshot,
+} from "./taxonomy/index.ts";
 import { createHash } from "node:crypto";
 import { titleDetailsCandidateSchema } from "@townhawll/integrations/catalogue-candidates";
 import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candidates";
@@ -37,6 +43,7 @@ const submissionSchema = z
   .strictObject({
     // A reviewed transport envelope, separate from provider output and not a persistence input.
     candidate: sourceSchema,
+    canonicalTaxonomy: canonicalTaxonomySchema.default(emptyTaxonomySelection),
     manualWatchProviders: z
       .array(manualWatchAvailabilitySchema)
       .max(100)
@@ -86,6 +93,7 @@ export interface CandidateValidationReport {
 /** A provider candidate can be inspected without inventing an approved name or slug. */
 export function validateReviewCandidate(
   input: unknown,
+  taxonomy?: TaxonomySnapshot,
 ): CandidateValidationReport {
   try {
     if (
@@ -94,7 +102,8 @@ export function validateReviewCandidate(
     )
       throw new Error();
     const parsed = reviewCandidateSchema.safeParse(input);
-    if (parsed.success) return inspectCandidateReferences(parsed.data);
+    if (parsed.success)
+      return inspectCandidateReferences(parsed.data, taxonomy);
   } catch {
     /* Do not return raw input or provider/Zod errors. */
   }
@@ -110,6 +119,7 @@ function values<T>(field: CandidateField<T[]>): T[] {
 }
 export function validateImportSubmission(
   input: unknown,
+  taxonomy?: TaxonomySnapshot,
 ): ImportValidationResult {
   const warnings: ImportValidationIssue[] = [],
     missing: string[] = [];
@@ -138,7 +148,7 @@ export function validateImportSubmission(
       warnings,
       missing,
     };
-  const report = inspectCandidateReferences(parsed.data);
+  const report = inspectCandidateReferences(parsed.data, taxonomy);
   return report.errors.length
     ? { valid: false, ...report }
     : {
@@ -154,6 +164,7 @@ function inspectCandidateReferences(
   data: z.infer<typeof reviewCandidateSchema> & {
     canonical?: ValidatedImportSubmission["canonical"];
   },
+  taxonomy?: TaxonomySnapshot,
 ): CandidateValidationReport {
   const errors: ImportValidationIssue[] = [],
     warnings: ImportValidationIssue[] = [],
@@ -161,6 +172,18 @@ function inspectCandidateReferences(
   const issue = (code: string, path: string) => errors.push({ code, path });
   const source = data.candidate,
     title = source.title;
+  const anime = title.isAnime;
+  errors.push(
+    ...taxonomySelectionIssues(
+      data.canonicalTaxonomy,
+      title.type,
+      anime.state === "known" &&
+        anime.value === true &&
+        anime.certainty === "PROVIDED" &&
+        anime.evidence.includes("EDITORIAL_EDIT"),
+      taxonomy?.terms,
+    ),
+  );
   const titleKey = providerIdentityKey(title.identity);
   if (!importIdentitySchema.safeParse(title.identity).success)
     issue("UNSUPPORTED_PRIMARY_PROVIDER", "candidate.title.identity");

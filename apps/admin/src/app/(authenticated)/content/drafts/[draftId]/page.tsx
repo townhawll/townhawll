@@ -1,3 +1,4 @@
+import { taxonomyManagement } from "@/lib/taxonomy-management";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { PERMISSION } from "@townhawll/auth/permissions";
@@ -31,6 +32,7 @@ export default async function EditorialDraftPage({
   );
   return (
     <EditorialWizard
+      initialTaxonomy={await taxonomyManagement.vocabulary()}
       initial={draft}
       watchProviderOptions={watchProviderOptions}
     />

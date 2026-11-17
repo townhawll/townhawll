@@ -1,4 +1,4 @@
-# Catalogue integrations
+# Provider integrations
 
 Server-side provider adapters belong here. The package provides TMDB, IGDB and
 Steam adapters, transport, identities and normalized review-candidate contracts.

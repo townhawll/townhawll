@@ -1,4 +1,5 @@
 "use client";
+import { taxonomyTerm } from "@townhawll/content/taxonomy";
 import { editorialSlug } from "@townhawll/content/editorial";
 import { titlePath } from "@townhawll/content/title-slugs";
 import type {
@@ -26,6 +27,14 @@ import {
 
 function findingLabel(code: string) {
   const labels: Record<string, string> = {
+    TAXONOMY_UNAVAILABLE:
+      "Remove or replace retired or unavailable taxonomy selections in Classification.",
+    TAXONOMY_NOT_APPLICABLE:
+      "Choose taxonomy terms applicable to this content type.",
+    TAXONOMY_CLASSIFICATION_EVIDENCE_REQUIRED:
+      "Yaoi/Yuri requires an explicit anime choice in Basics and a source explicitly classifying the work.",
+    TAXONOMY_UNUSED_EVIDENCE:
+      "Remove classification evidence for unselected keywords.",
     ANIME_SELECTION_REQUIRED:
       "Choose Yes or No for anime classification in Basics.",
     CANONICAL_TITLE_REQUIRED: "Add a title.",
@@ -65,6 +74,7 @@ function fieldLabel(path: string) {
 
 export function ReviewSection({
   document,
+  taxonomy,
   candidate,
   edits,
   onChange,
@@ -246,11 +256,16 @@ export function ReviewSection({
           </p>
           <p>
             Genres:{" "}
-            {values(candidate.genres)
-              .map((g) => g.name)
-              .join(", ") || "Unknown"}
+            {(edits.canonicalTaxonomy?.genreIds ?? [])
+              .map((id) => taxonomyTerm(id, taxonomy?.terms)?.name ?? id)
+              .join(", ") || "None selected"}
           </p>
-          <p>Keywords: {values(candidate.keywords).length}</p>
+          <p>
+            Keywords:{" "}
+            {(edits.canonicalTaxonomy?.keywordIds ?? [])
+              .map((id) => taxonomyTerm(id, taxonomy?.terms)?.name ?? id)
+              .join(", ") || "None selected"}
+          </p>
           <p>
             People: {candidate.people.length} · Credits:{" "}
             {values(candidate.credits).length}
