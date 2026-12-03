@@ -37,7 +37,302 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("season metadata", () => {
+  const seasons = [
+    { id: 91, season_number: 0, episode_count: 1, air_date: "2019-01-01" },
+    {
+      id: 92,
+      season_number: 1,
+      episode_count: 3,
+      air_date: "2020-01-01",
+      overview: "  A new mystery unfolds.  ",
+    },
+    { id: 93, season_number: 2, episode_count: 1, air_date: "2021-01-01" },
+  ];
+  function episode(
+    season_number: number,
+    episode_number: number,
+    runtime: number | null,
+    air_date = "2021-01-01",
+  ) {
+    return {
+      show_id: series.id,
+      season_number,
+      episode_number,
+      runtime,
+      air_date,
+    };
+  }
+  it("retains season synopsis and language evidence and weights the series mean by episodes", async () => {
+    const t = setup((url) => {
+      if (url.pathname.endsWith("/season/1"))
+        return {
+          id: 92,
+          season_number: 1,
+          episodes: [
+            episode(1, 1, 40),
+            episode(1, 2, 50),
+            { ...episode(1, 3, 120), episode_type: "special" },
+          ],
+        };
+      if (url.pathname.endsWith("/season/2"))
+        return {
+          id: 93,
+          season_number: 2,
+          episodes: [episode(2, 1, 60)],
+        };
+      expect(url.pathname).not.toContain("/season/");
+      return {
+        ...series,
+        number_of_seasons: 2,
+        seasons,
+        episode_run_time: [],
+        languages: ["de", "DE", "en"],
+        spoken_languages: [{ iso_639_1: "de" }],
+      };
+    });
+    const result = await t.adapter.getSeries(String(series.id), {
+      seasonRuntimes: true,
+    });
+    const rows = value(result.seasons);
+    expect(rows[0]?.averageEpisodeRuntime).toBeUndefined();
+    expect(rows[1]?.overview).toMatchObject({
+      value: "A new mystery unfolds.",
+      provenance: { identity: { id: "92" } },
+    });
+    expect(rows[1]?.averageEpisodeRuntime).toMatchObject({
+      value: 45,
+      certainty: "INFERRED",
+      provenance: { identity: { id: "92" } },
+    });
+    expect(result.title.metadata.averageEpisodeRuntime).toMatchObject({
+      value: 50,
+      certainty: "INFERRED",
+    });
+    expect(value(result.sourceSpokenLanguageCodes)).toEqual(["de"]);
+    expect(result.sourceSeriesLanguageCodes).toMatchObject({
+      value: ["de", "en"],
+    });
+    expect(result.title.metadata.dubbedLanguageCodes).toMatchObject({
+      state: "missing",
+    });
+    expect(t.fetch).toHaveBeenCalledTimes(3);
+  });
+  it("preserves the provider headline when season coverage is capped or incomplete", async () => {
+    const t = setup((url) => {
+      const number = Number(url.pathname.match(/\/season\/(\d+)$/u)?.[1]);
+      if (number)
+        return {
+          id: 100 + number,
+          season_number: number,
+          episodes: [
+            episode(
+              number,
+              1,
+              number === 6 ? null : 70,
+              number === 5 ? "2027-01-01" : "2021-01-01",
+            ),
+          ],
+        };
+      return {
+        ...series,
+        number_of_seasons: 6,
+        episode_run_time: [45],
+        seasons: Array.from({ length: 6 }, (_, i) => ({
+          id: 101 + i,
+          season_number: 1 + i,
+          episode_count: 1,
+          air_date: "2020-01-01",
+        })),
+      };
+    });
+    const result = await t.adapter.getSeries(String(series.id), {
+      seasonRuntimes: true,
+    });
+    expect(t.fetch).toHaveBeenCalledTimes(5);
+    expect(result.title.metadata.averageEpisodeRuntime).toMatchObject({
+      value: 45,
+      certainty: "PROVIDED",
+    });
+    expect(
+      value(result.seasons).map(
+        (season) => season.averageEpisodeRuntime?.state,
+      ),
+    ).toEqual([undefined, undefined, "known", "known", undefined, undefined]);
+  });
+  it("keeps Dark's explicit teaser label while retaining TMDB's original type and no spoken-audio claim", async () => {
+    const t = setup(() => ({
+      ...series,
+      id: 70523,
+      name: "Dark",
+      videos: {
+        results: [
+          {
+            id: "dark-teaser",
+            site: "YouTube",
+            key: "ESEUoa-mz2c",
+            name: "Teaser [Subtitled]",
+            type: "Trailer",
+            iso_639_1: "en",
+          },
+        ],
+      },
+    }));
+    const result = await t.adapter.getSeries("70523");
+    expect(value(result.title.videos)[0]).toMatchObject({
+      type: { value: "TEASER", certainty: "INFERRED" },
+      sourceType: "Trailer",
+      providerLanguageCode: "en",
+      languageCode: { state: "missing" },
+    });
+  });
+});
+
+describe("collection discovery", () => {
+  it("lists members of the exact Deadpool collection", async () => {
+    const t = setup((url) => {
+      expect(url.pathname).toMatch(/collection\/448150$/);
+      return {
+        id: 448150,
+        parts: [
+          { id: 293660, title: "Deadpool" },
+          { id: 383498, title: "Deadpool 2" },
+        ],
+      };
+    });
+    expect(await t.adapter.collectionMembers("448150")).toEqual([
+      { id: "293660", name: "Deadpool" },
+      { id: "383498", name: "Deadpool 2" },
+    ]);
+  });
+  it("rejects a collection response for another identity", async () => {
+    await expect(
+      setup(() => ({ id: 12, parts: [] })).adapter.collectionMembers("11"),
+    ).rejects.toThrow();
+  });
+});
+
 describe("TMDB lightweight exact identity lookups", () => {
+  it("requests bounded person-level career credits only when explicitly requested", async () => {
+    const t = setup((url) => {
+      expect(url.searchParams.get("append_to_response")).toBe(
+        "images,combined_credits",
+      );
+      return {
+        ...person,
+        combined_credits: {
+          id: 1,
+          cast: [
+            {
+              id: 123,
+              media_type: "movie",
+              title: "Earlier Film",
+              release_date: "2010-01-02",
+              character: "Lead",
+            },
+            {
+              id: 123,
+              media_type: "tv",
+              name: "Earlier Series",
+              first_air_date: "2011-01-02",
+              character: "Lead",
+            },
+            { id: "bad" },
+          ],
+          crew: [
+            {
+              id: 123,
+              media_type: "movie",
+              title: "Earlier Film",
+              release_date: "2010-01-02",
+              job: "Director",
+            },
+          ],
+        },
+      };
+    });
+    const result = await t.adapter.getPerson("1", { careerCredits: true });
+    const credits = value(result.careerCredits!);
+    expect(credits).toHaveLength(3);
+    expect(credits.map((c) => providerIdentityKey(c.titleIdentity))).toEqual([
+      "TMDB:movie:123",
+      "TMDB:series:123",
+      "TMDB:movie:123",
+    ]);
+    expect(
+      credits.every(
+        (c) => c.personIdentity.id === "1" && c.provenance.identity.id === "1",
+      ),
+    ).toBe(true);
+    expect(t.fetch).toHaveBeenCalledOnce();
+  });
+  it("retains provider aliases and ranks verified career credits before bounding the snapshot", async () => {
+    const cast = Array.from({ length: 101 }, (_, index) => ({
+      id: index + 1,
+      media_type: "movie",
+      title: `Film ${index + 1}`,
+      vote_count: index,
+    }));
+    const t = setup(() => ({
+      ...person,
+      also_known_as: ["Other Spelling", "Other Spelling"],
+      combined_credits: { cast, crew: [] },
+    }));
+    const p = await t.adapter.getPerson("1", { careerCredits: true });
+    expect(p.aliases).toEqual(["Other Spelling"]);
+    const credits = value(p.careerCredits!);
+    expect(credits).toHaveLength(100);
+    expect(credits[0]?.title).toBe("Film 101");
+  });
+  it("ignores mismatched career identities and leaves older person responses compatible", async () => {
+    const t = setup(() => ({
+      ...person,
+      combined_credits: { id: 999, cast: [], crew: [] },
+    }));
+    expect(
+      (await t.adapter.getPerson("1", { careerCredits: true })).careerCredits,
+    ).toMatchObject({ state: "missing", reason: "UNAVAILABLE" });
+    const old = setup((url) => {
+      expect(url.searchParams.get("append_to_response")).toBe("images");
+      return person;
+    });
+    expect((await old.adapter.getPerson("1")).careerCredits).toMatchObject({
+      state: "missing",
+      reason: "NOT_REQUESTED",
+    });
+  });
+  it("normalizes the actual appended credits shape without a nested person ID", async () => {
+    const t = setup(() => ({
+      ...person,
+      combined_credits: {
+        cast: [
+          {
+            id: 123,
+            media_type: "movie",
+            title: "Earlier Film",
+            release_date: "2010-01-02",
+            character: "Lead",
+          },
+        ],
+        crew: [],
+      },
+    }));
+    const result = await t.adapter.getPerson("1", { careerCredits: true });
+    expect(value(result.careerCredits!)).toMatchObject([
+      {
+        personIdentity: { provider: "TMDB", entity: "person", id: "1" },
+        title: "Earlier Film",
+      },
+    ]);
+    const wrongParent = setup(() => ({
+      ...person,
+      id: 999,
+      combined_credits: { cast: [], crew: [] },
+    }));
+    await expect(
+      wrongParent.adapter.getPerson("1", { careerCredits: true }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
   it.each(["movie", "series"] as const)(
     "retrieves %s identity data without appended sections or people requests",
     async (type) => {
@@ -301,6 +596,47 @@ describe("TMDB title normalization", () => {
       state: "missing",
       reason: "UNSUPPORTED",
     });
+  });
+
+  it("preserves TMDB's person-level participation separately from individual character credits", async () => {
+    const { adapter } = setup(() => ({
+      ...series,
+      aggregate_credits: {
+        cast: [
+          {
+            id: 5,
+            name: "Voice Actor",
+            order: 3,
+            total_episode_count: 24,
+            roles: [
+              { character: "Pilot", credit_id: "first", episode_count: 10 },
+              {
+                character: "Pilot / Captain",
+                credit_id: "second",
+                episode_count: 17,
+              },
+            ],
+          },
+        ],
+        crew: [],
+      },
+    }));
+    const result = await adapter.getSeries("30991");
+    const credits = value(result.credits).filter(
+      (row) =>
+        row.providerCreditId === "first" || row.providerCreditId === "second",
+    );
+    expect(credits).toHaveLength(2);
+    expect(
+      credits.map(({ characterName, episodeCount, seriesEpisodeCount }) => [
+        characterName,
+        episodeCount,
+        seriesEpisodeCount,
+      ]),
+    ).toEqual([
+      ["Pilot", 10, 24],
+      ["Pilot / Captain", 17, 24],
+    ]);
   });
 
   it("preserves original status and certification values without guessing authority or age bucket", async () => {

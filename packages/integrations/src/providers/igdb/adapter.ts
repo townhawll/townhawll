@@ -70,6 +70,56 @@ export function createIgdbAdapter(
       deadline.abort();
     }
   }
+  async function getGroupName(id: string, entity: "franchise" | "collection") {
+    validateInput(externalIdSchema, id);
+    return operation(undefined, async (signal) => {
+      const rows = await client.request(
+        entity === "collection" ? "collections" : "franchises",
+        `fields id,name; where id = ${id}; limit 1;`,
+        gamesSchema,
+        signal,
+      );
+      return rows.length === 1 && String(rows[0]!.id) === id
+        ? rows[0]!.name
+        : null;
+    });
+  }
+  async function searchGroups(query: string) {
+    const input = validateInput(searchInputSchema, { query });
+    return operation(undefined, async (signal) => {
+      const groups = await Promise.all(
+        (["franchise", "collection"] as const).map(async (entity) => {
+          const rows = await client.request(
+            entity === "collection" ? "collections" : "franchises",
+            `fields id,name; where name ~ *"${input.query}"*; sort id asc; limit 10;`,
+            gamesSchema,
+            signal,
+          );
+          return rows.map((row) => ({
+            identity: { provider: "IGDB" as const, entity, id: String(row.id) },
+            name: row.name,
+          }));
+        }),
+      );
+      return groups.flat();
+    });
+  }
+  async function groupMembers(id: string, entity: "collection" | "franchise") {
+    validateInput(externalIdSchema, id);
+    const filter =
+      entity === "collection"
+        ? `collections = (${id})`
+        : `(franchises = (${id}) | franchise = ${id})`;
+    return operation(undefined, async (signal) => {
+      const games = await client.request(
+        "games",
+        `fields id,name; where ${filter}; sort id asc; limit 50;`,
+        gamesSchema,
+        signal,
+      );
+      return games.map((game) => ({ id: String(game.id), name: game.name }));
+    });
+  }
   async function searchGames(input: IgdbSearchInput) {
     const values = validateInput(searchInputSchema, input);
     return operation(values.signal, async (signal) => {
@@ -173,6 +223,13 @@ export function createIgdbAdapter(
       });
     });
   }
-  return { searchGames, getGameSummary, getGame };
+  return {
+    getGroupName,
+    searchGroups,
+    groupMembers,
+    searchGames,
+    getGameSummary,
+    getGame,
+  };
 }
 export type IgdbAdapter = ReturnType<typeof createIgdbAdapter>;

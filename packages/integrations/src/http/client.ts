@@ -5,7 +5,14 @@ import { readJsonResponse } from "./response.ts";
 import { RequestScheduler, wait } from "./scheduler.ts";
 
 const optionsSchema = z.object({
-  provider: z.enum(["TMDB", "IGDB", "STEAM", "TWITCH", "GROQ"]),
+  provider: z.enum([
+    "TMDB",
+    "IGDB",
+    "STEAM",
+    "TWITCH",
+    "GROQ",
+    "CLOUDFLARE_QUEUES",
+  ]),
   baseUrl: z.url().refine((value) => {
     const url = new URL(value);
     return (

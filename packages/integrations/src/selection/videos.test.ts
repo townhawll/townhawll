@@ -45,6 +45,76 @@ describe("video classification and identity", () => {
       state: "ELIGIBLE",
     });
   });
+  it("keeps Mirzapur's Season 3 trailer as a supporting video only", () => {
+    const context = {
+      ...movieContext,
+      type: "SERIES" as const,
+      names: ["Mirzapur"],
+    };
+    const promo = {
+      ...video("33o3s4Vs4Sw", {}, context),
+      ...providedTrailer(context),
+      name: "Mirzapur Season 3 - Official Trailer | Prime Video India",
+    };
+    const selection = rankVideoCandidates([promo], context);
+    expect(selection.recommended).toBeNull();
+    expect(selection.alternatives[0]).toMatchObject({
+      category: "TRAILER",
+      recommendable: false,
+    });
+    expect(selection.alternatives[0]?.reviewReasons).toContain(
+      "Season promotion. Review separately from series-wide videos.",
+    );
+  });
+  it("uses the matching source title for Raji's trailer when verified metadata is available", () => {
+    const candidate = { ...video("AccHF42LCj4"), name: "Accolades Trailer" };
+    const context = { ...gameContext, names: ["Raji: An Ancient Epic"] };
+    const selection = rankVideoCandidates([candidate], context, {
+      policy,
+      evidence: [
+        verification(
+          candidate,
+          "Raji: An Ancient Epic - The Game Awards Animated Trailer",
+        ),
+      ],
+    });
+    expect(selection.recommended).toMatchObject({
+      candidate: { name: "Accolades Trailer" },
+      category: "TRAILER",
+      label: "Animated Trailer",
+      classificationEvidence: "VERIFIED_METADATA",
+    });
+  });
+  it("excludes the unrelated documentary while retaining exact and generic promos", () => {
+    const context = {
+      ...movieContext,
+      type: "SERIES" as const,
+      names: ["Planet Earth II"],
+    };
+    const titles = [
+      "Blue Planet II Official Trailer 2 | BBC Earth",
+      "Army Of Spider Crabs Shed Their Shells | Blue Planet II",
+      "Planet Earth II: Official Extended Trailer | BBC Earth",
+      "Official Teaser",
+    ];
+    const result = rankVideoCandidates(
+      titles.map((name, index) =>
+        video(
+          `video00000${index}`,
+          { ...providedTrailer(context), name },
+          context,
+        ),
+      ),
+      context,
+    );
+    expect(result.rejected.map((row) => row.candidate.name)).toEqual(
+      titles.slice(0, 2),
+    );
+    expect(result.recommended?.candidate.name).toBe(titles[2]);
+    expect(result.alternatives.map((row) => row.candidate.name)).toContain(
+      titles[3],
+    );
+  });
   it("rejects unrelated canonical titles even if the provider calls them official trailers", () => {
     const candidate = video(
       "video000001",

@@ -13,6 +13,7 @@ import {
   normalizeNamedReferences,
   normalizeName,
   selectAgeRating,
+  supportedProviderGameModes,
   type NormalizationPolicy,
 } from "../../normalization/index.ts";
 import { normalizeRatings } from "./ratings.ts";
@@ -183,7 +184,11 @@ export function normalizeGame(
   const keywords = namedReferences(raw.keywords, "keyword", "keywords");
   const themes = namedReferences(raw.themes, "theme", "themes");
   const franchises = [
-    ...namedReferences(raw.franchises, "franchise", "franchises"),
+    ...namedReferences(
+      [...(raw.franchises ?? []), ...(raw.franchise ? [raw.franchise] : [])],
+      "franchise",
+      "franchises",
+    ),
     ...namedReferences(raw.collections, "collection", "collections"),
   ];
   const companies: Extract<
@@ -277,7 +282,10 @@ export function normalizeGame(
         raw.language_supports == null
           ? missing()
           : known(gameAudioLanguages(raw.language_supports), source),
-      modes: modes(raw, source),
+      modes: supportedProviderGameModes(
+        modes(raw, source),
+        field(clean(raw.summary), source),
+      ),
     },
   };
   return {
@@ -291,7 +299,7 @@ export function normalizeGame(
         ? missing()
         : known(normalizeCompanyReferences(companies), source),
     franchises:
-      raw.franchises == null && raw.collections == null
+      raw.franchise == null && raw.franchises == null && raw.collections == null
         ? missing()
         : known(franchises, source),
     seasons: missing("UNSUPPORTED"),

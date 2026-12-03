@@ -60,7 +60,7 @@ export function createSteamClient(
       appids: id,
       cc: options.countryCode,
       l: "english",
-      filters: "basic,platforms",
+      filters: "basic,platforms,release_date",
     });
     const data = validateProviderResponse(
       "STEAM",

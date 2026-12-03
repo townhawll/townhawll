@@ -54,7 +54,7 @@ export function createIgdbClient(
   );
 
   async function request<T>(
-    endpoint: "games" | "game_time_to_beats",
+    endpoint: "games" | "game_time_to_beats" | "franchises" | "collections",
     body: string,
     schema: z.ZodType<T>,
     signal: AbortSignal,

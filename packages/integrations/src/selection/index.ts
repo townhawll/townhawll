@@ -14,7 +14,12 @@ import { rankVideoCandidates } from "./videos.ts";
 export * from "./contracts.ts";
 export * from "./evidence.ts";
 export { rankMediaCandidates, isSupportedMediaSource } from "./media.ts";
-export { rankVideoCandidates, classifyVideoLabel } from "./videos.ts";
+export {
+  rankVideoCandidates,
+  classifyVideoLabel,
+  isSeasonPromotion,
+  providerVideoTitleConflict,
+} from "./videos.ts";
 export type { SelectionContext } from "./common.ts";
 
 export function selectionContext(title: TitleCandidate): SelectionContext {

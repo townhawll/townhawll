@@ -186,6 +186,7 @@ function normalizeSeasons(
       name: clean(normalizeName(season.name ?? "")),
       airDate: field(exactCalendarDate(season.air_date), source),
       episodeCount: field(season.episode_count, source),
+      overview: field(clean(season.overview)?.slice(0, 20000), source),
       media: normalizeImages(
         known({ posters: [] }, source),
         { kind: "SEASON", identity },
@@ -451,6 +452,14 @@ export function normalizeTitle(
         : null,
       source,
     ),
+    ...(!movie && data.languages
+      ? {
+          sourceSeriesLanguageCodes: known(
+            normalizeCodes(data.languages, language),
+            source,
+          ),
+        }
+      : {}),
     sourceEpisodeRuntimes: movie
       ? missing("UNSUPPORTED")
       : field(data.episode_run_time, source),

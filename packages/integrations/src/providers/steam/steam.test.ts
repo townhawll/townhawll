@@ -70,9 +70,17 @@ describe("Steam Store adapter", () => {
         appids: "620",
         cc: "GB",
         l: "english",
-        filters: "basic,platforms",
+        filters: "basic,platforms,release_date",
       });
-      return { "620": { success: true, data: app } };
+      return {
+        "620": {
+          success: true,
+          data: {
+            ...app,
+            release_date: { date: "Apr 18, 2011", coming_soon: false },
+          },
+        },
+      };
     });
     const result = await adapter.getAppDetails(identity, { countryCode: "GB" });
     expect(result).toMatchObject({
@@ -81,6 +89,10 @@ describe("Steam Store adapter", () => {
       sourceAppType: "game",
       requestedCountryCode: "GB",
       requestedLanguageCode: "en",
+      sourceRelease: {
+        value: { label: "Apr 18, 2011", comingSoon: false },
+        provenance: { identity },
+      },
       provenance: { fetchedAt: instant, sourceUpdatedAt: null },
     });
     expect(result?.provenance.sourceUrl).toBe(

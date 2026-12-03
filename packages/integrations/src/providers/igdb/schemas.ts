@@ -68,6 +68,7 @@ export const gameSchema = z.object({
   themes: references,
   keywords: references,
   game_modes: references,
+  franchise: referenceSchema.nullish(),
   franchises: references,
   collections: references,
   involved_companies: z

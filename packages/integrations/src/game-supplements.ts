@@ -36,6 +36,12 @@ export const gameSupplementCandidateSchema = z
     name: candidateFieldSchema(text),
     appType: z.enum(["GAME", "DLC", "DEMO", "OTHER"]),
     sourceAppType: text,
+    sourceRelease: candidateFieldSchema(
+      z.strictObject({
+        label: text,
+        comingSoon: z.boolean().nullable(),
+      }),
+    ).optional(),
     requestedCountryCode: z.string().regex(/^[A-Z]{2}$/),
     requestedLanguageCode: z.string().regex(/^[a-z]{2,3}$/),
     platformSupport: z

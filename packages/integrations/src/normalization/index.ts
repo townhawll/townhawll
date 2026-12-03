@@ -5,3 +5,4 @@ export * from "./aliases.ts";
 export * from "./ratings.ts";
 export * from "./dates.ts";
 export * from "./references.ts";
+export * from "./game-modes.ts";

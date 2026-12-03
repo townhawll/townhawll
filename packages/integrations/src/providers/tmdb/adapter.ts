@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createLogger } from "@townhawll/observability/logger";
 import { validateNormalizationPolicy } from "../../normalization/ratings.ts";
 import {
@@ -23,6 +24,7 @@ import {
   normalizeTitle,
 } from "./normalize.ts";
 import { normalizePerson } from "./people.ts";
+import { addSeasonRuntimes } from "./season-runtimes.ts";
 import {
   assertResponseId,
   createTmdbClient,
@@ -42,6 +44,7 @@ import {
   movieSchema,
   movieSearchSchema,
   personSchema,
+  seasonEpisodesSchema,
   seriesSchema,
   seriesSearchSchema,
 } from "./schemas.ts";
@@ -79,6 +82,67 @@ export function createTmdbAdapter(
         },
         "TMDB supplementary data unavailable.",
       );
+  }
+
+  async function getCollectionName(id: string) {
+    validateInput(externalIdSchema, id);
+    const row = await client.request(
+      `collection/${id}`,
+      new URLSearchParams({ language: "en-US" }),
+      z.object({
+        id: z.number().int().positive(),
+        name: z.string().trim().min(1),
+      }),
+    );
+    assertResponseId(id, row.id);
+    return row.name;
+  }
+  async function searchCollections(query: string) {
+    const name = validateInput(z.string().trim().min(2).max(100), query);
+    const result = await client.request(
+      "search/collection",
+      new URLSearchParams({ query: name, language: "en-US" }),
+      z.object({
+        results: z
+          .array(
+            z.object({
+              id: z.number().int().positive(),
+              name: z.string().trim().min(1),
+            }),
+          )
+          .max(100),
+      }),
+    );
+    return result.results.slice(0, 10).map((row) => ({
+      identity: {
+        provider: "TMDB",
+        entity: "collection",
+        id: String(row.id),
+      } as const,
+      name: row.name,
+    }));
+  }
+  async function collectionMembers(id: string) {
+    validateInput(externalIdSchema, id);
+    const collection = await client.request(
+      `collection/${id}`,
+      new URLSearchParams({ language: "en-US" }),
+      z.object({
+        id: z.number().int(),
+        parts: z
+          .array(
+            z.object({
+              id: z.number().int().positive(),
+              title: z.string().trim().min(1),
+            }),
+          )
+          .max(5000),
+      }),
+    );
+    assertResponseId(id, collection.id);
+    return collection.parts
+      .slice(0, 100)
+      .map((part) => ({ id: String(part.id), name: part.title }));
   }
 
   async function searchMovies(input: MovieSearchInput) {
@@ -171,7 +235,10 @@ export function createTmdbAdapter(
   async function fetchPerson(id: string, values: TmdbPersonOptions) {
     const raw = await client.request(
       `person/${id}`,
-      detailParams(values, "images"),
+      detailParams(
+        values,
+        values.careerCredits ? "images,combined_credits" : "images",
+      ),
       personSchema,
       values.signal,
     );
@@ -218,7 +285,28 @@ export function createTmdbAdapter(
           : await client.request(`tv/${id}`, params, seriesSchema, signal);
       assertResponseId(id, raw.id);
       const candidate = normalizeTitle(raw, now().toISOString(), normalization);
-      const enriched = await Promise.all(
+      const seasonSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const runtimes = values.seasonRuntimes
+        ? addSeasonRuntimes(candidate, async (season) => {
+            try {
+              const detail = await client.request(
+                `tv/${id}/season/${season.seasonNumber}`,
+                new URLSearchParams(
+                  values.language ? { language: values.language } : {},
+                ),
+                seasonEpisodesSchema,
+                seasonSignal,
+              );
+              assertResponseId(season.identity.id, detail.id);
+              return detail;
+            } catch (error) {
+              if (signal.aborted || !(error instanceof ProviderHttpError))
+                throw error;
+              return null;
+            }
+          })
+        : undefined;
+      const people = Promise.all(
         candidate.people.slice(0, values.peopleLimit).map(
           async (
             reference,
@@ -273,6 +361,7 @@ export function createTmdbAdapter(
           },
         ),
       );
+      const [enriched] = await Promise.all([people, runtimes]);
       // Promise.all preserves reference order; network completion order must not reorder diagnostics.
       candidate.issues.push(...enriched.flatMap((result) => result.issues));
       const enrichedPeople = new Map(
@@ -313,6 +402,9 @@ export function createTmdbAdapter(
     return { ...result, title: result.title };
   }
   return {
+    getCollectionName,
+    searchCollections,
+    collectionMembers,
     searchMovies,
     searchSeries,
     getMovieSummary,

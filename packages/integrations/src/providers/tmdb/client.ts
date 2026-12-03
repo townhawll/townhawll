@@ -90,9 +90,12 @@ export const detailInputSchema = z.strictObject({
     .max(10)
     .optional(),
   peopleLimit: z.number().int().min(0).max(10).default(0),
+  seasonRuntimes: z.boolean().default(false),
   signal,
 });
-export const personInputSchema = detailInputSchema.omit({ peopleLimit: true });
+export const personInputSchema = detailInputSchema
+  .omit({ peopleLimit: true, seasonRuntimes: true })
+  .extend({ careerCredits: z.boolean().optional() });
 export type MovieSearchInput = z.input<typeof movieSearchInputSchema>;
 export type SeriesSearchInput = z.input<typeof seriesSearchInputSchema>;
 export type TmdbDetailOptions = z.input<typeof detailInputSchema>;

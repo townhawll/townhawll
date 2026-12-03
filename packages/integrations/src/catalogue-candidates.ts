@@ -24,7 +24,26 @@ export const personCandidateSchema = z.strictObject({
   identity: personIdentity,
   name: text,
   originalName: candidateFieldSchema(text),
+  aliases: z.array(text).max(100).optional(),
   biography: candidateFieldSchema(text),
+  careerCredits: candidateFieldSchema(
+    z
+      .array(
+        z.strictObject({
+          personIdentity,
+          titleIdentity: providerIdentitySchema.refine((identity) =>
+            ["movie", "series"].includes(identity.entity),
+          ),
+          title: text,
+          type: z.enum(["CAST", "CREW"]),
+          job: text.nullable(),
+          characterName: text.nullable(),
+          releaseDate: calendarDateSchema.nullable(),
+          provenance: provenanceSchema,
+        }),
+      )
+      .max(100),
+  ).optional(),
   birthday: candidateFieldSchema(calendarDateSchema),
   deathday: candidateFieldSchema(calendarDateSchema),
   placeOfBirth: candidateFieldSchema(text),
@@ -42,6 +61,7 @@ export const creditCandidateSchema = z.strictObject({
   displayOrder: count.nullable(),
   providerCreditId: text.nullable(),
   episodeCount: count.nullable(),
+  seriesEpisodeCount: count.optional(),
   provenance: provenanceSchema,
 });
 
@@ -93,6 +113,12 @@ export const seasonCandidateSchema = z.strictObject({
   name: text.nullable(),
   airDate: candidateFieldSchema(calendarDateSchema),
   episodeCount: candidateFieldSchema(count),
+  overview: candidateFieldSchema(
+    z.string().trim().min(1).max(20000),
+  ).optional(),
+  averageEpisodeRuntime: candidateFieldSchema(
+    z.number().int().positive(),
+  ).optional(),
   media: candidateFieldSchema(z.array(mediaCandidateSchema)),
   provenance: provenanceSchema,
 });
@@ -164,6 +190,7 @@ export const titleDetailsCandidateSchema = z.strictObject({
   watchProviders: candidateFieldSchema(z.array(watchAvailabilitySchema)),
   sourceStatus: candidateFieldSchema(text),
   sourceSpokenLanguageCodes: candidateFieldSchema(z.array(language)),
+  sourceSeriesLanguageCodes: candidateFieldSchema(z.array(language)).optional(),
   sourceEpisodeRuntimes: candidateFieldSchema(z.array(count)),
   providerPopularity: candidateFieldSchema(z.number().finite().nonnegative()),
   issues: z.array(

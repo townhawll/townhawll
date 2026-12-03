@@ -126,6 +126,8 @@ export const detailFields = [
   "involved_companies.publisher",
   "involved_companies.company.id",
   "involved_companies.company.name",
+  "franchise.id",
+  "franchise.name",
   "franchises.id",
   "franchises.name",
   "collections.id",

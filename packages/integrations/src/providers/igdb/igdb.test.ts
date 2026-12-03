@@ -48,6 +48,23 @@ function setup(
 }
 
 describe("IGDB queries and transport", () => {
+  it("keeps singular and plural franchise evidence distinct from collections with the same ID", async () => {
+    const { adapter } = setup(() => [
+      {
+        id: 42,
+        name: "God of War",
+        franchise: { id: 5, name: "God of War" },
+        franchises: [{ id: 5, name: "God of War" }],
+        collections: [{ id: 5, name: "God of War" }],
+      },
+    ]);
+    const result = await adapter.getGame("42", {
+      includeCompletionTime: false,
+    });
+    expect(
+      value(result!.franchises).map((row) => providerIdentityKey(row.identity)),
+    ).toEqual(["IGDB:franchise:5", "IGDB:collection:5"]);
+  });
   it("does not classify games from genres, themes or anime keywords", async () => {
     for (const input of [
       game,
@@ -539,6 +556,7 @@ describe("IGDB pure normalization", () => {
   it("maps all supported game modes and preserves unrecognized names", () => {
     const result = normalized({
       ...game,
+      summary: "This is an MMORPG. It supports local split-screen.",
       game_modes: [
         "Single player",
         "Multiplayer",
@@ -554,6 +572,38 @@ describe("IGDB pure normalization", () => {
       },
     });
     expect(value(result.game.sourceGameModes)).toHaveLength(6);
+  });
+  it("keeps raw Java Edition modes without claiming unsupported native modes", () => {
+    const result = normalized({
+      ...game,
+      name: "Minecraft: Java Edition",
+      summary:
+        "Players can build on multiplayer servers or their single-player maps.",
+      game_modes: [
+        "Single player",
+        "Multiplayer",
+        "Co-operative",
+        "Massively Multiplayer Online (MMO)",
+        "Split screen",
+      ].map((name, index) => ({ id: index + 1, name })),
+    });
+    expect(value(result.title.metadata.modes)).toEqual([
+      "SINGLE_PLAYER",
+      "MULTIPLAYER",
+      "CO_OP",
+    ]);
+    expect(value(result.game.sourceGameModes)).toHaveLength(5);
+  });
+  it("does not treat a negated edition capability as confirmation", () => {
+    const result = normalized({
+      ...game,
+      summary: "This edition does not support split screen.",
+      game_modes: [{ id: 6, name: "Split screen" }],
+    });
+    expect(result.title.metadata.modes).toMatchObject({
+      state: "missing",
+      reason: "UNSUPPORTED",
+    });
   });
   it.each([
     ["Early Access", "EARLY_ACCESS"],
@@ -780,8 +830,17 @@ describe("IGDB pure normalization", () => {
     expect(value(result.title.videos)[0]).toMatchObject({
       providerVideoId: "15",
       externalKey: "dQw4w9WgXcQ",
-      type: { reason: "UNSUPPORTED" },
+      type: {
+        value: "TRAILER",
+        certainty: "INFERRED",
+        evidence: ["IGDB video title suggests Launch Trailer."],
+      },
       official: { reason: "UNSUPPORTED" },
+    });
+    expect(value(result.title.videos)[1]).toMatchObject({
+      type: { value: "GAMEPLAY", certainty: "INFERRED" },
+      official: { reason: "UNSUPPORTED" },
+      languageCode: { reason: "UNSUPPORTED" },
     });
     expect(
       mediaCandidateSchema.safeParse({

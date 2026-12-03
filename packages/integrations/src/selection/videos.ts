@@ -130,6 +130,8 @@ export function classifyVideoLabel(title: string): {
     ["main trailer", "Main Trailer"],
     ["announcement trailer", "Announcement Trailer"],
     ["cinematic trailer", "Cinematic Trailer"],
+    ["animated trailer", "Animated Trailer"],
+    ["accolades trailer", "Accolades Trailer"],
   ]) {
     if (term && phrase(value, term))
       return { category: "TRAILER", label: label ?? "Trailer" };
@@ -157,12 +159,18 @@ export function classifyVideoLabel(title: string): {
   }
   return null;
 }
+export function isSeasonPromotion(label: string) {
+  return /\b(?:(?:season|series)\s+\d{1,3}|s\d{1,3}|(?:final|new|next|first)\s+season)\b/iu.test(
+    label,
+  );
+}
 function association(
   title: string,
   names: string[],
   verified: boolean,
 ): VideoEvaluation["association"] {
   const actual = ` ${comparisonKey(title)} `;
+  let otherInstallment = false;
   for (const name of names) {
     const expected = comparisonKey(name.replace(/\s*\(\d{4}\)\s*$/, ""));
     let start = actual.indexOf(` ${expected} `);
@@ -181,16 +189,64 @@ function association(
     }
     if (!expected || start < 0) continue;
     // Base-title matching must not silently admit a numbered sequel/part.
+    const prefix = actual.slice(0, start).trim();
     if (
-      verified &&
-      /^(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x|part \d+|chapter \d+)(?: |$)/.test(
+      /^(?:(?:official|trailer|teaser|watch)\s*)*$/u.test(prefix) &&
+      /^(?:\d{1,2}|ii|iii|iv|v|vi|vii|viii|ix|x|(?:part|chapter) (?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten))(?: |$)/u.test(
         suffix,
       )
-    )
+    ) {
+      otherInstallment = true;
       continue;
+    }
     return "MATCH";
   }
-  if (!verified) return "UNKNOWN";
+  if (otherInstallment) return "MISMATCH";
+  if (!verified) {
+    const namesByWords = names
+      .map(comparisonKey)
+      .map((name) => name.split(" "));
+    const segments = title.split(/\s*[|:]\s*|\s+[–—-]\s+/u);
+    const heading = comparisonKey(segments[0] ?? "");
+    if (
+      /^(?:[\p{L}\p{N}]+ ){1,7}[\p{L}\p{N}]+$/u.test(heading) &&
+      /^(?:official )?(?:trailer|teaser)(?: |$)/u.test(
+        comparisonKey(segments[1] ?? ""),
+      ) &&
+      !classifyVideoLabel(heading)
+    )
+      return "MISMATCH";
+    for (const segment of segments) {
+      const text = comparisonKey(segment);
+      const prefix = text.match(
+        /^(.+?) (?:official )?(?:(?:extended|final|launch|main|announcement|cinematic|story) )?(?:trailer|teaser)(?: |$)/u,
+      )?.[1];
+      const claim = prefix ?? text;
+      if (
+        /^(?:the |new |first |official |english |dubbed |extended |release date |season \d+ )*(?:trailer|teaser)?$/u.test(
+          claim,
+        )
+      )
+        continue;
+      const words = claim.split(" ");
+      // Similar titles in explicitly named promo slots or pipe-delimited title
+      // labels are evidence of a conflict. Arbitrary taglines remain uncertain.
+      if (
+        words.length >= 2 &&
+        (prefix || segments.length > 1) &&
+        namesByWords.some((expected) => {
+          const shared = expected.filter((word) => words.includes(word));
+          return (
+            shared.some((word) => word.length >= 4) &&
+            (shared.length >= 2 ||
+              (prefix && expected.length === 2 && words.length === 2))
+          );
+        })
+      )
+        return "MISMATCH";
+    }
+    return "UNKNOWN";
+  }
   const remainder = comparisonKey(title)
     .replace(/bande annonce|tráiler|трейлер|予告編?|예고편|预告|預告/gu, " ")
     .replace(
@@ -199,6 +255,10 @@ function association(
     )
     .trim();
   return remainder.replace(/\s+/g, "").length > 3 ? "MISMATCH" : "UNKNOWN";
+}
+
+export function providerVideoTitleConflict(title: string, names: string[]) {
+  return association(title, names, false) === "MISMATCH";
 }
 function boundEvidence(
   evidence: VideoEvidence | undefined,
@@ -286,6 +346,9 @@ function evaluateVideo(
     ? (evidence.title ?? "")
     : (candidate.name ?? "");
   const label = classifyVideoLabel(title);
+  const seasonal =
+    context.type === "SERIES" &&
+    (isSeasonPromotion(title) || isSeasonPromotion(candidate.name ?? ""));
   const category =
     label?.category ??
     (!metadataVerified && candidate.type.state === "known"
@@ -420,6 +483,17 @@ function evaluateVideo(
   ];
   const languagePosition = languagePreference(hint, languages);
   const reviewReasons = [
+    ...(seasonal
+      ? ["Season promotion. Review separately from series-wide videos."]
+      : []),
+    ...(label &&
+    candidate.sourceType &&
+    /^(?:trailer|teaser)$/iu.test(candidate.sourceType) &&
+    label.category !== candidate.sourceType.toUpperCase()
+      ? [
+          `Provider type is ${candidate.sourceType}. The video title suggests ${label.label}.`,
+        ]
+      : []),
     ...(!label
       ? [
           "No reliable promotional format is identified; the provider type alone does not verify it.",
@@ -469,6 +543,7 @@ function evaluateVideo(
     !!label;
   const recommendable =
     !reasons.length &&
+    !seasonal &&
     (metadataVerified ? verifiedSuggestion : providerSuggestion) &&
     (!technical?.durationSeconds || technical.durationSeconds <= 1800);
   const factors = reasons.length
