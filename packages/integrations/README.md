@@ -270,23 +270,27 @@ provider identities. Nothing is persisted or published.
 People are references by default. Request `peopleLimit: 1` through `10` for
 bounded detail enrichment, or call `getPerson` explicitly. All requests share
 the HTTP client's concurrency/rate limits; one title operation has a 60-second
-deadline. There is no per-season, collection-member or episode request fan-out.
-A failed supplement leaves the title usable and adds a safe `issues` entry.
-Missing and invalid appended sections are diagnosed separately from known empty
-arrays.
+deadline. Editorial imports opt into runtime lookup for up to four recent aired
+seasons within a separate eight-second budget. There are no individual episode
+requests. Optional runtime lookup failures leave existing data usable. Failed
+person supplements add a safe `issues` entry. Missing and invalid appended
+sections are diagnosed separately from known empty arrays.
 
 `titleDetailsCandidateSchema` defines the public envelope: core `title`, genres,
 keywords, credits, people, companies, franchises, seasons and watch providers.
 Provider schemas and pure normalization remain inside `src/providers/tmdb`. The
-envelope also retains source status, spoken-language codes, episode-runtime
+envelope also retains source status, spoken-language codes, TMDB's separate
+series language listing, season synopses for editorial review, episode-runtime
 values and provider popularity for later review. Video metadata and image paths,
 dimensions, provider language, primary flags and vote signals remain candidates.
 Raw candidates are not mutated or accepted, downloaded or activated.
 Recommendations are evaluated separately after normalization.
 
 Calendar dates stay date-only. New/unknown statuses remain `UNKNOWN`, with the
-original status preserved. Series runtime is the rounded mean of positive
-`episode_run_time` values; multiple values are explicitly marked inferred.
+original status preserved. Runtime averages use released regular episodes with
+recorded runtimes and matching season identities and episode counts. Season 0
+and explicitly tagged specials are excluded. Without complete regular-season
+coverage, a series keeps TMDB's existing `episode_run_time` value or mean.
 Spoken languages do not prove dubbed releases; dubbing and verified video audio
 stay unknown. Certification values, countries and release-event context are
 preserved; TMDB does not normally identify an authority system, so it remains
@@ -423,7 +427,8 @@ guarantee; runtime validation and bounded partial failures are essential.
 English is requested for requirement labels; `countryCode` defaults to `US` and
 is preserved in the supplement. No automatic country fallback is performed.
 
-One app is requested at a time with `basic,platforms` filters. Live verification
+One app is requested at a time with `basic,platforms,release_date` filters. The
+storefront date stays tied to that app as review evidence. Live verification
 confirmed that `basic` includes identity/type and requirement blocks; individual
 requirement-field filters do not return those fields. Unrelated descriptions and
 media in the response are discarded. The response key and `steam_appid` must

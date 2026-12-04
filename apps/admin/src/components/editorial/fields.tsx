@@ -17,8 +17,27 @@ import type {
   EditorialEdits,
 } from "@townhawll/content/editorial-contracts";
 import { editorialField, missing } from "@townhawll/content/editorial";
+import type { EditorialAiControls } from "./use-editorial-ai";
 
 export interface SectionProps {
+  draftId?: string;
+  franchiseAi?: Pick<EditorialAiControls, "state" | "pending" | "error"> & {
+    generate: () => Promise<boolean | void>;
+    retryStatus?: () => void;
+    disabled?: boolean;
+  };
+  onPrepareBiographies?: () => Promise<void>;
+  biographiesPreparing?: boolean;
+  onAddFeatured?: (
+    edits: EditorialEdits,
+    identity: EditorialCandidate["people"][number]["identity"],
+  ) => void;
+  onReviewBiography?: (
+    identity: EditorialCandidate["people"][number]["identity"],
+    decision: "ACCEPTED" | "REJECTED",
+  ) => Promise<void>;
+  enrichment?: EditorialAiControls;
+  keywordEnrichment?: EditorialAiControls;
   taxonomy?: TaxonomySnapshot;
   document: EditorialDocument;
   candidate: EditorialCandidate;

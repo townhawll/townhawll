@@ -78,8 +78,8 @@ prove these rules survive. Database integration tests exercise them directly.
   a current media pointer precedes explicit old-version cleanup; variants
   cascade with their version. Reusable taxonomy entities referenced by titles
   are restricted.
-- Provider mapping uniqueness is `provider + providerId`. In Step 9, namespace
-  identifiers when a provider has overlapping title ID spaces (for example,
+- Provider mapping uniqueness is `provider + providerId`. Namespace identifiers
+  when a provider has overlapping title ID spaces (for example,
   `provider: "tmdb", providerId: "movie:123"` versus `"series:123"`). Keep raw
   provider identifiers available in snapshots/source references. Provider IDs,
   slugs and snapshots never replace the internal title ID.

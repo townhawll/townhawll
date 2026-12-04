@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StaffRole, Prisma } from "@townhawll/db";
 import { handoff, personFixture } from "./fixtures.ts";
+import { contributorHandoff } from "./contributors.fixtures.ts";
 import {
   editorialField,
   materializeEditorial,
@@ -49,6 +50,368 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+  it("saves only explicitly selected franchise memberships and preserves them on resume", async () => {
+    const staff = await actor();
+    const input = fixture();
+    const provenance = input.candidate.title.mappings[0]!;
+    const franchise = {
+      identity: {
+        provider: "TMDB",
+        entity: "collection",
+        id: "448150",
+      } as const,
+      name: "Deadpool Collection",
+      provenance,
+    };
+    input.candidate.franchises = editorialField([franchise], provenance);
+    const titleCount = await db.title.count();
+    const franchiseCount = await db.franchise.count();
+    const { draft } = await repository.create(staff, input, randomUUID());
+    expect(values(materializeEditorial(draft.document).franchises)).toEqual([]);
+    await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: draft.revision,
+        currentStep: 5,
+        edits: {
+          ...draft.document.edits,
+          changes: {
+            ...draft.document.edits.changes,
+            franchises: editorialField([franchise], provenance),
+          },
+        },
+      },
+      randomUUID(),
+    );
+    const resumed = await repository.get(staff, draft.id);
+    expect(
+      values(
+        acceptedEditorialSubmission(resumed.document).candidate.franchises,
+      ),
+    ).toEqual([franchise]);
+    await expect(
+      repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: draft.document.edits,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await db.title.count()).toBe(titleCount);
+    expect(await db.franchise.count()).toBe(franchiseCount);
+  });
+  it("persists ordered featured crew and explicit removals without modifying credits or canonical records", async () => {
+    const staff = await actor(),
+      source = contributorHandoff(
+        "MOVIE",
+        [
+          { id: "1", job: "Director" },
+          { id: "2", job: "Screenplay" },
+          { id: "3", job: "Executive Producer" },
+          { id: "4", job: null, type: "CAST", order: 0 },
+          { id: "5", job: null, type: "CAST", order: 1 },
+        ],
+        String(randomInt(1000000, 2000000000)),
+      ),
+      titleCount = await db.title.count(),
+      personCount = await db.person.count();
+    let { draft } = await repository.create(staff, source, randomUUID());
+    expect(
+      draft.document.edits.featuredCrew?.map((identity) => identity.id),
+    ).toEqual(["1", "2"]);
+    const selection = [
+      source.candidate.people[2]!.identity,
+      source.candidate.people[0]!.identity,
+    ];
+    const castSelection = [
+      source.candidate.people[4]!.identity,
+      source.candidate.people[3]!.identity,
+    ];
+    draft = await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: draft.revision,
+        currentStep: 5,
+        edits: {
+          ...draft.document.edits,
+          featuredCrew: selection,
+          featuredCast: castSelection,
+        },
+      },
+      randomUUID(),
+    );
+    expect(
+      (await repository.create(staff, source, randomUUID())).draft.document
+        .edits.featuredCrew,
+    ).toEqual(selection);
+    const resumed = await repository.get(staff, draft.id);
+    expect(resumed.document.edits.featuredCrew).toEqual(selection);
+    expect(resumed.document.edits.featuredCast).toEqual(castSelection);
+    expect(
+      (await repository.create(staff, source, randomUUID())).draft.document
+        .edits.featuredCast,
+    ).toEqual(castSelection);
+    expect(materializeEditorial(resumed.document).credits).toEqual(
+      source.candidate.credits,
+    );
+    await expect(
+      repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: 0,
+          currentStep: 5,
+          edits: { ...draft.document.edits, featuredCrew: [] },
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      repository.save(
+        await actor(),
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: draft.document.edits,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      repository.save(
+        await actor(["TECHNICAL_ADMIN"]),
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: draft.document.edits,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: {
+            ...draft.document.edits,
+            featuredCrew: [
+              { provider: "TMDB", entity: "person", id: "999999" },
+            ],
+          },
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    draft = await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: draft.revision,
+        currentStep: 5,
+        edits: { ...draft.document.edits, featuredCrew: [], featuredCast: [] },
+      },
+      randomUUID(),
+    );
+    expect(
+      (await repository.get(staff, draft.id)).document.edits.featuredCrew,
+    ).toEqual([]);
+    expect(
+      (await repository.get(staff, draft.id)).document.edits.featuredCast,
+    ).toEqual([]);
+    expect(await db.title.count()).toBe(titleCount);
+    expect(await db.person.count()).toBe(personCount);
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          actorId: staff.userId,
+          action: "catalogue.draft.saved",
+          targetId: draft.id,
+        },
+      }),
+    ).toBe(2);
+  });
+  it.each(["MOVIE", "SERIES"] as const)(
+    "retains ordered %s featured cast and crew at the validated acceptance boundary",
+    async (type) => {
+      const staff = await actor(),
+        source = contributorHandoff(
+          type,
+          type === "SERIES"
+            ? [
+                { id: "1", job: "Creator", type: "CREATOR" },
+                { id: "2", job: "Showrunner" },
+                { id: "4", job: null, type: "CAST", order: 0 },
+                { id: "5", job: null, type: "CAST", order: 1 },
+              ]
+            : [
+                { id: "1", job: "Director" },
+                { id: "2", job: "Screenplay" },
+                { id: "4", job: null, type: "CAST", order: 0 },
+                { id: "5", job: null, type: "CAST", order: 1 },
+              ],
+          String(randomInt(1000000, 2000000000)),
+        );
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const selection = [...draft.document.edits.featuredCrew!].reverse();
+      const castSelection = [...draft.document.edits.featuredCast!].reverse();
+      const saved = await repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 7,
+          edits: {
+            ...draft.document.edits,
+            featuredCrew: selection,
+            featuredCast: castSelection,
+            changes: {
+              ...draft.document.edits.changes,
+              people: source.candidate.people.map((person) => ({
+                ...person,
+                biography: editorialField(
+                  `${person.name} has a reviewed professional biography.`,
+                  person.provenance,
+                ),
+              })),
+              title: {
+                isAnime: editorialField(
+                  false,
+                  source.candidate.title.mappings[0]!,
+                ),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      const service = createEditorialService({
+        requireStaff: () => Promise.resolve(staff),
+        repository,
+        rateLimit: () =>
+          Promise.resolve({
+            allowed: true,
+            remaining: 30,
+            retryAfterSeconds: 0,
+          }),
+      });
+      const unfinished = await service.review(
+        { action: "review", id: draft.id, revision: saved.revision },
+        randomUUID(),
+      );
+      expect(unfinished.review.ready).toBe(false);
+      expect(
+        unfinished.review.errors.some(
+          (issue) => issue.code === "FEATURED_BIOGRAPHY_ACCEPTANCE_REQUIRED",
+        ),
+      ).toBe(true);
+      let acceptedPeople = unfinished.draft;
+      for (const identity of [...selection, ...castSelection]) {
+        acceptedPeople = await repository.biography(
+          staff,
+          {
+            id: draft.id,
+            revision: acceptedPeople.revision,
+            identity,
+            decision: "ACCEPTED",
+          },
+          randomUUID(),
+        );
+      }
+      const reviewed = await service.review(
+        { action: "review", id: draft.id, revision: acceptedPeople.revision },
+        randomUUID(),
+      );
+      expect(reviewed.review.ready).toBe(true);
+      expect(
+        (
+          await service.accepted(
+            draft.id,
+            reviewed.draft.revision,
+            randomUUID(),
+          )
+        ).featuredCrew,
+      ).toEqual(selection);
+      expect(
+        (
+          await service.accepted(
+            draft.id,
+            reviewed.draft.revision,
+            randomUUID(),
+          )
+        ).featuredCast,
+      ).toEqual(castSelection);
+      expect(
+        materializeEditorial((await repository.get(staff, draft.id)).document)
+          .credits,
+      ).toEqual(source.candidate.credits);
+    },
+  );
+  it("protects featured-cast saves against concurrent overwrites and resumes older drafts without populating absent fields", async () => {
+    const staff = await actor(),
+      source = contributorHandoff(
+        "MOVIE",
+        undefined,
+        String(randomInt(1000000, 2000000000)),
+      );
+    const { draft } = await repository.create(staff, source, randomUUID());
+    const results = await Promise.allSettled([
+      repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: { ...draft.document.edits, featuredCast: [] },
+        },
+        randomUUID(),
+      ),
+      repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 5,
+          edits: {
+            ...draft.document.edits,
+            featuredCast: [source.candidate.people[3]!.identity],
+          },
+        },
+        randomUUID(),
+      ),
+    ]);
+    const winners = results.filter((result) => result.status === "fulfilled");
+    expect(winners).toHaveLength(1);
+    const winner = winners[0]!;
+    if (winner.status !== "fulfilled") throw new Error("Expected save winner");
+    const resumed = await repository.get(staff, draft.id);
+    expect(resumed.document.edits.featuredCast).toEqual(
+      winner.value.document.edits.featuredCast,
+    );
+    const edits = { ...resumed.document.edits };
+    delete edits.featuredCast;
+    const saved = await repository.save(
+      staff,
+      { id: draft.id, revision: resumed.revision, currentStep: 5, edits },
+      randomUUID(),
+    );
+    expect(
+      (await repository.get(staff, draft.id)).document.edits.featuredCast,
+    ).toBeUndefined();
+    expect(saved.document.edits.featuredCrew).toEqual(
+      draft.document.edits.featuredCrew,
+    );
   });
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "persists and resumes explicit %s anime decisions made in Basics",
@@ -259,7 +622,8 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     source.candidate.watchProviders = editorialField([original], provenance);
     const { draft } = await repository.create(staff, source, randomUUID());
     const titles = await db.title.count(),
-      providers = await db.watchProvider.count();
+      providers = await db.watchProvider.count(),
+      availability = await db.titleWatchProvider.count();
     expect(
       (await repository.watchProviders(staff)).map((row) => row.id),
     ).toContain(prime.id);
@@ -392,7 +756,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     ).toBeNull();
     expect(await db.title.count()).toBe(titles);
     expect(await db.watchProvider.count()).toBe(providers);
-    expect(await db.titleWatchProvider.count()).toBe(0);
+    expect(await db.titleWatchProvider.count()).toBe(availability);
   });
   it("previews legacy draft slugs without writing on read and requires renewed validation", async () => {
     const staff = await actor(),

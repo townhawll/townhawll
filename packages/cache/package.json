@@ -10,7 +10,13 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./worker": {
+      "workerd": "./src/worker.ts",
+      "browser": null,
+      "default": "./src/worker.ts"
+    },
     "./cooldowns": {
+      "workerd": "./src/cooldowns.ts",
       "browser": null,
       "default": "./src/cooldowns.ts"
     }

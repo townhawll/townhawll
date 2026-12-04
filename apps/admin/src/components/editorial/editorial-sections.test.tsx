@@ -65,7 +65,7 @@ describe("editorial review UI", () => {
       data.props.candidate = materializeEditorial(data.props.document);
       const html = renderToStaticMarkup(<BasicSection {...data.props} />);
       expect(html).toContain("Is it anime?");
-      expect(html.indexOf("Description")).toBeLessThan(
+      expect(html.indexOf("Overview")).toBeLessThan(
         html.indexOf("Is it anime?"),
       );
       expect(html.match(/type="radio"/g)).toHaveLength(2);

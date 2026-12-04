@@ -1,0 +1,447 @@
+{
+  "source": "Reviewed provider biography and credit snapshots from biography-context-safety.json. Regression evidence, not independently verified biographical facts.",
+  "evaluationDate": "2026-11-07",
+  "fixtures": [
+    {
+      "id": "525",
+      "name": "Christopher Nolan",
+      "biography": "Christopher Nolan (born 30 July 1970) is a British and American filmmaker. Known for his Hollywood blockbusters with complex storytelling, Nolan is considered a leading filmmaker of the 21st century. His films have earned over $7.7 billion worldwide, making him the third-highest-grossing film director of all time. Nolan's accolades include two Academy Awards, a Golden Globe Award, and two British Academy Film Awards. He was also appointed a Commander of the British Empire (CBE) in 2019 and was knighted in 2024 for his contributions to film.\n\nNolan developed an interest in filmmaking from a young age. After studying English literature at University College London, he made several short films before his feature film debut with Following (1998). Nolan gained international recognition with his second film, Memento (2000), and transitioned into studio filmmaking with Insomnia (2002). He became a high-profile director with The Dark Knight trilogy (2005–2012) and found further success with The Prestige (2006), Inception (2010), Interstellar (2014) and Dunkirk (2017). After the release of the critically polarising Tenet (2020), Nolan parted ways with longtime distributor Warner Bros. Pictures over their streaming release strategy and signed with Universal Pictures for the highly successful Oppenheimer (2023) and The Odyssey (2026). The former won him Academy Awards for Best Director and Best Picture.\n\nThree of Nolan's films have been inducted into the United States National Film Registry. Additionally, two of his films are among the highest-grossing films of all time. Infused with a metaphysical outlook, his works thematise epistemology, existentialism, ethics, the construction of time and the malleable nature of memory and personal identity. They feature mathematically inspired images and concepts, unconventional narrative structures, practical special effects, experimental soundscapes, large-format film photography and materialistic perspectives. His enthusiasm for the use and preservation of analogue and IMAX film cameras in cinema production, as opposed to digital, has also garnered significant attention. He has co-written several of his films with his brother, Jonathan, and runs the production company Syncopy Inc. with his wife, Emma Thomas. Nolan has also been president of the Directors Guild of America since 2025.\n\nDescription above from the Wikipedia article Christopher Nolan, licensed under CC-BY-SA, full list of contributors on Wikipedia.",
+      "credits": [
+        {
+          "id": "157336",
+          "title": "Interstellar",
+          "type": "MOVIE",
+          "job": "Producer",
+          "year": "2014"
+        },
+        {
+          "id": "157336",
+          "title": "Interstellar",
+          "type": "MOVIE",
+          "job": "Writer",
+          "year": "2014"
+        },
+        {
+          "id": "157336",
+          "title": "Interstellar",
+          "type": "MOVIE",
+          "job": "Director",
+          "year": "2014"
+        },
+        {
+          "id": "27205",
+          "title": "Inception",
+          "type": "MOVIE",
+          "job": "Producer",
+          "year": "2010"
+        },
+        {
+          "id": "27205",
+          "title": "Inception",
+          "type": "MOVIE",
+          "job": "Writer",
+          "year": "2010"
+        },
+        {
+          "id": "27205",
+          "title": "Inception",
+          "type": "MOVIE",
+          "job": "Director",
+          "year": "2010"
+        }
+      ]
+    },
+    {
+      "id": "12640",
+      "name": "David Duchovny",
+      "biography": "David William Duchovny (born August 7, 1960) is an American actor, writer, and director.\n\nHe is best known for playing Fox Mulder on The X-Files and Hank Moody on Californication, both of which have earned him Golden Globe awards.\n\nDuchovny was born in New York City, New York in 1960. He is the son of Margaret \"Meg\" (née Miller), a school administrator and teacher, and Amram \"Ami\" Ducovny (1927–2003), a writer and publicist who worked for the American Jewish Committee. His father was Jewish, from a family that immigrated from the Russian Empire and Poland. His mother is a Lutheran emigrant from Aberdeen, Scotland. His father dropped the h in his last name to avoid the sort of mispronunciations he encountered while serving in the Army.\n\nDuchovny attended Grace Church School and The Collegiate School For Boys; both are in Manhattan. He graduated from Princeton University in 1982 with a B.A. in English Literature. He was a member of Charter Club, one of the university's eating clubs. In 1982, his poetry received an honorable mention for a college prize from the Academy of American Poets. The title of his senior thesis was The Schizophrenic Critique of Pure Reason in Beckett's Early Novels. Duchovny played a season of junior varsity basketball as a shooting guard and centerfield for the varsity baseball team.\n\nHe received a Master of Arts in English Literature from Yale University and subsequently began work on a Ph.D. that remains unfinished. The title of his uncompleted doctoral thesis was Magic and Technology in Contemporary Poetry and Prose. At Yale, he was a student of popular literary critic Harold Bloom.\n\nDuchovny married actress Téa Leoni on May 6, 1997. In April 1999, Leoni gave birth to a daughter, Madelaine West Duchovny. Their second child, a son, Kyd Miller Duchovny, was born in June 2002. Duchovny is a former vegetarian and, as of 2007, is a pescetarian.\n\nOn August 28, 2008, Duchovny announced that he had checked himself into a rehabilitation facility for treating sex addiction. On October 15, 2008, Duchovny's and Leoni's representatives issued a statement revealing they had separated several months earlier. A week later, Duchovny's lawyer said that he planned to sue the Daily Mail over an article it ran that claimed he had an affair with Hungarian tennis instructor Edit Pakay while still married to Leoni, a claim that Duchovny has denied. On November 15, 2008, the Daily Mail retracted their claims. After getting back together, Duchovny and Leoni once again split on June 29, 2011.",
+      "credits": [
+        {
+          "id": "456",
+          "title": "The Simpsons",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1989"
+        },
+        {
+          "id": "9398",
+          "title": "Zoolander",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2001"
+        },
+        {
+          "id": "4087",
+          "title": "The X-Files",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1993"
+        },
+        {
+          "id": "1920",
+          "title": "Twin Peaks",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1990"
+        },
+        {
+          "id": "9397",
+          "title": "Evolution",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2001"
+        },
+        {
+          "id": "11806",
+          "title": "Beethoven",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "1992"
+        }
+      ]
+    },
+    {
+      "id": "12643",
+      "name": "William B. Davis",
+      "biography": "William Bruce Davis (born January 13, 1938) is a Canadian actor, known for his role as The Smoking Man on The X-Files. He has also appeared in Stargate SG-1 as Damaris, a Prior of the Ori and as Mayor Tate on Smallville. Most recently he has appeared in FOX's Human Target as an aging mobster.\n\nDavis was born in Toronto, Ontario, to an attorney father and psychologist mother. In 1959, he graduated from the University of Toronto with a B.A. in philosophy. Afterwards, he went on to become a drama professor at Bishop's University. He is also the founder of the William Davis Centre for Actors Study acting school in Vancouver, British Columbia. He is also a former national champion water skier. Despite being known for his smoking character, Davis actually quit smoking in the 1970s; when The X-Files started up, he was given a choice between herbal cigarettes and actual cigarettes. At first he chose the actual cigarettes, but switched to herbal shortly after for fear of becoming addicted again while playing the Cigarette Smoking Man.\n\nHe voiced the antagonist Colonel Whitley of the game The Thing. Davis had a co-starring role in a 2001 episode of The Outer Limits revival series, playing the ruthless director of a secret scientific project, in an episode entitled \"Worlds Within.\"\n\nDavis also hosts and narrates the series Critical Eye on the Science Channel. In 2011, he will also co-star in The Tall Man.\n\n​From Wikipedia, the free encyclopedia",
+      "credits": [
+        {
+          "id": "1622",
+          "title": "Supernatural",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2005"
+        },
+        {
+          "id": "4604",
+          "title": "Smallville",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2001"
+        },
+        {
+          "id": "351460",
+          "title": "Death Note",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2017"
+        },
+        {
+          "id": "446021",
+          "title": "Bad Times at the El Royale",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2018"
+        },
+        {
+          "id": "79242",
+          "title": "Chilling Adventures of Sabrina",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2018"
+        },
+        {
+          "id": "4087",
+          "title": "The X-Files",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1993"
+        }
+      ]
+    },
+    {
+      "id": "35029",
+      "name": "David Harbour",
+      "biography": "David Kenneth Harbour (born April 10, 1975) is an American actor. He gained global recognition for his portrayal of Jim Hopper in the Netflix science fiction series Stranger Things (2016–2025), for which he received two nominations for the Primetime Emmy Award for Outstanding Supporting Actor in a Drama Series. His starring film roles include the title character in Hellboy (2019), Santa Claus in Violent Night (2022), and a former racer in the sports film Gran Turismo (2023). Harbour has played Red Guardian in the Marvel Cinematic Universe, including the films Black Widow (2021), Thunderbolts* (2025), Avengers: Doomsday (2026) and Avengers: Secret Wars (2027). Harbour also voiced Eric Frankenstein in the animated television series Creature Commandos (2024–present).\n\nDescription above from the Wikipedia article David Harbour, licensed under CC-BY-SA, full list of contributors on Wikipedia.",
+      "credits": [
+        {
+          "id": "297761",
+          "title": "Suicide Squad",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2016"
+        },
+        {
+          "id": "497698",
+          "title": "Black Widow",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2021"
+        },
+        {
+          "id": "456",
+          "title": "The Simpsons",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1989"
+        },
+        {
+          "id": "156022",
+          "title": "The Equalizer",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2014"
+        },
+        {
+          "id": "74",
+          "title": "War of the Worlds",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2005"
+        }
+      ]
+    },
+    {
+      "id": "51579",
+      "name": "Steven Williams",
+      "biography": "Steven Lloyd Williams (born January 7, 1949) is an American actor. He has been nominated for a Screen Actors Guild Award and one NAACP Image Award.\n\nHe is best known for his roles as Captain Adam Fuller on 21 Jump Street, Lt. Jefferson Burnett on CBS's original drama The Equalizer (1989), Det. August Brooks on TNT's short-lived series L.A. Heat, Mr. X on FOX's scifi series The X-Files, Russell \"Linc\" Lincoln in Linc's, and Rufus Turner in Supernatural.\n\nHe appeared as Trooper Mount in The Blues Brothers (1980), Nester in the 1985 sequel film Missing in Action 2: The Beginning, and bounty hunter Creighton Duke in the 1993 horror film Jason Goes to Hell: The Final Friday.\n\nHe has also had many guest appearances on television shows including The Dukes of Hazzard, The A-Team, Booker, MacGyver, Veronica Mars, Stargate SG-1, Martin, The Bernie Mac Show, and Criminal Minds.\n\nHe is the uncle of cartoonist Aaron Williams.\n\nDescription above from the Wikipedia article Steven Williams, licensed under CC-BY-SA, full list of contributors on Wikipedia.",
+      "credits": [
+        {
+          "id": "346364",
+          "title": "It",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2017"
+        },
+        {
+          "id": "495764",
+          "title": "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn)",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2020"
+        },
+        {
+          "id": "1622",
+          "title": "Supernatural",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2005"
+        },
+        {
+          "id": "81005",
+          "title": "Jack the Giant Slayer",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2013"
+        },
+        {
+          "id": "525",
+          "title": "The Blues Brothers",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "1980"
+        },
+        {
+          "id": "46648",
+          "title": "True Detective",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2014"
+        }
+      ]
+    },
+    {
+      "id": "224197",
+      "name": "Brett Gelman",
+      "biography": "Brett Clifford Gelman is an American actor and comedian. He was born on October 6, 1976, in Highland Park, Illinois. He is best known for his roles as Murray Bauman in the Netflix series Stranger Things and Martin on the BBC series Fleabag.\n\nGelman began his career as a comedian in the early 2000s. He performed in numerous comedy clubs and improv theaters in New York City. In 2009, he was a writer and performer on the sketch comedy series Eagleheart. He also had a recurring role on the comedy series Another Period.\n\nIn 2016, Gelman was cast as Murray Bauman in the third season of Stranger Things. His character is a conspiracy theorist who helps the main characters investigate the supernatural events in Hawkins, Indiana. Gelman has since appeared in all four seasons of the show.\n\nIn 2016, Gelman also starred in the BBC series Fleabag. He played Martin, the boyfriend of the show's main character, Fleabag. Gelman's performance was critically acclaimed, and he was nominated for a Primetime Emmy Award for Outstanding Supporting Actor in a Comedy Series.\n\nGelman has also appeared in numerous films, including The Other Guys (2010), 30 Minutes or Less (2011), and A Very Harold & Kumar 3D Christmas (2011). He has also had recurring roles on the television shows Go On, Married, and Camping.",
+      "credits": [
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2016"
+        },
+        {
+          "id": "2316",
+          "title": "The Office",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "2005"
+        },
+        {
+          "id": "1434",
+          "title": "Family Guy",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1999"
+        },
+        {
+          "id": "27581",
+          "title": "The Other Guys",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2010"
+        },
+        {
+          "id": "567189",
+          "title": "Tom Clancy's Without Remorse",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2021"
+        },
+        {
+          "id": "1920",
+          "title": "Twin Peaks",
+          "type": "SERIES",
+          "job": "Cast",
+          "year": "1990"
+        }
+      ]
+    },
+    {
+      "id": "1179419",
+      "name": "Matt Duffer",
+      "biography": "Matt Duffer and his twin brother Ross Duffer (born 1984), known professionally as the Duffer Brothers, are American twin brothers and filmmakers. The brothers are identical twins and work on all their projects together. They are best known as the creators, showrunners, and executive producers of the Netflix supernatural science fiction horror series Stranger Things (2016–2025), and have also written and directed the horror film Hidden (2015) and written and produced episodes of the Fox science fiction series Wayward Pines (2015–2016). The Duffer Brothers founded the production company Upside Down Pictures, which is in an overall deal with Netflix.\n\nDescription above from the Wikipedia article The Duffer Brothers, licensed under CC-BY-SA, full list of contributors on Wikipedia.",
+      "credits": [
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Writer",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Director",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Teleplay",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Executive Producer",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Creator",
+          "year": "2016"
+        },
+        {
+          "id": "1242898",
+          "title": "Predator: Badlands",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2025"
+        }
+      ]
+    },
+    {
+      "id": "1179422",
+      "name": "Ross Duffer",
+      "biography": "Ross Duffer and his twin brother Matt Duffer (born 1984), known professionally as the Duffer Brothers, are American twin brothers and filmmakers. The brothers are identical twins and work on all their projects together. They are best known as the creators, showrunners, and executive producers of the Netflix supernatural science fiction horror series Stranger Things (2016–2025), and have also written and directed the horror film Hidden (2015) and written and produced episodes of the Fox science fiction series Wayward Pines (2015–2016). The Duffer Brothers founded the production company Upside Down Pictures, which is in an overall deal with Netflix.\n\nDescription above from the Wikipedia article The Duffer Brothers, licensed under CC-BY-SA, full list of contributors on Wikipedia.",
+      "credits": [
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Writer",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Director",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Teleplay",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Executive Producer",
+          "year": "2016"
+        },
+        {
+          "id": "66732",
+          "title": "Stranger Things",
+          "type": "SERIES",
+          "job": "Creator",
+          "year": "2016"
+        },
+        {
+          "id": "1242898",
+          "title": "Predator: Badlands",
+          "type": "MOVIE",
+          "job": "Cast",
+          "year": "2025"
+        }
+      ]
+    },
+    {
+      "id": "1361809",
+      "name": "Chaitanya Tamhane",
+      "biography": "Chaitanya Tamhane is an Indian filmmaker, known for the 2014 Marathi courtroom drama Court. It was announced as India's official submission for the 88th Academy Awards in the Best Foreign Language Film category. Tamhane was nominated for best screenwriter at the 9th Asian Film Awards and won best director at the 16th Mumbai Film Festival. Court was Tamhane's directorial debut for a feature length film. His previous work includes the short film Six Strands, of which he was also the writer and director, as well as producer.  Tamhane's second directorial feature, The Disciple (2020) premiered at the 77th Venice International Film Festival. At Venice, the film won FIPRESCI award presented by the International Federation of Film Critics and the Best Screenplay award.",
+      "credits": [
+        {
+          "id": "290815",
+          "title": "Court",
+          "type": "MOVIE",
+          "job": "Director",
+          "year": "2015"
+        },
+        {
+          "id": "290815",
+          "title": "Court",
+          "type": "MOVIE",
+          "job": "Writer",
+          "year": "2015"
+        },
+        {
+          "id": "728116",
+          "title": "The Disciple",
+          "type": "MOVIE",
+          "job": "Director",
+          "year": "2020"
+        },
+        {
+          "id": "728116",
+          "title": "The Disciple",
+          "type": "MOVIE",
+          "job": "Editor",
+          "year": "2020"
+        },
+        {
+          "id": "728116",
+          "title": "The Disciple",
+          "type": "MOVIE",
+          "job": "Writer",
+          "year": "2020"
+        },
+        {
+          "id": "342996",
+          "title": "Six Strands",
+          "type": "MOVIE",
+          "job": "Producer",
+          "year": "2011"
+        }
+      ]
+    }
+  ]
+}

@@ -149,7 +149,11 @@ export const providerDiscovery: DiscoveryProviders = {
     const adapter = (tmdb ??= createTmdbAdapter());
     return (summary.type === "MOVIE" ? adapter.getMovie : adapter.getSeries)(
       summary.identity.id,
-      { peopleLimit: 3, ...(signal ? { signal } : {}) },
+      {
+        peopleLimit: 3,
+        seasonRuntimes: summary.type === "SERIES",
+        ...(signal ? { signal } : {}),
+      },
     );
   },
   async supplement(candidate, signal) {

@@ -160,7 +160,7 @@ export function loadDbEnvironment(
 }
 
 export function loadRedisEnvironment(
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: Record<string, string | undefined> = process.env,
 ) {
   const result = redisEnvironmentSchema.safeParse(environment);
 

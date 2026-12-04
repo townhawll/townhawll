@@ -1,21 +1,22 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Input } from "@townhawll/ui";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
 import { providerPreviewImageUrl } from "@townhawll/integrations/media-urls";
 import {
   editorialField,
+  editPersonBiography,
   editorialMediaOptions,
   selectEditorialMedia,
   values,
-  missing,
+  editorialPersonPortrait,
 } from "@townhawll/content/editorial";
 import { PreviewImage } from "../content-import/preview-image";
+import { FeaturedContributorsEditor } from "./featured-contributors-editor";
+import { PersonDetailsFields } from "./person-details-fields";
 import {
   TextField,
   NumberField,
   SelectField,
-  Field,
   fieldValue,
   EditorButton as Button,
   type SectionProps,
@@ -27,6 +28,10 @@ export function PeopleEditor({
   edits,
   onChange,
   onLoadPerson,
+  onPrepareBiographies,
+  biographiesPreparing = false,
+  onAddFeatured,
+  onReviewBiography,
 }: SectionProps) {
   const [filter, setFilter] = useState(""),
     [limit, setLimit] = useState(12),
@@ -63,23 +68,18 @@ export function PeopleEditor({
           o.eligible,
       )
     : [];
-  function update(patch: Partial<NonNullable<typeof person>>) {
-    if (!person) return;
-    onChange({
-      ...edits,
-      changes: {
-        ...edits.changes,
-        people: [
-          ...(edits.changes.people ?? []).filter(
-            (p) => providerIdentityKey(p.identity) !== selected,
-          ),
-          { ...person, ...patch },
-        ],
-      },
-    });
-  }
   return (
     <div className="space-y-4">
+      <FeaturedContributorsEditor
+        document={document}
+        candidate={candidate}
+        edits={edits}
+        onChange={onChange}
+        {...(onPrepareBiographies ? { onPrepareBiographies } : {})}
+        biographiesPreparing={biographiesPreparing}
+        {...(onAddFeatured ? { onAddFeatured } : {})}
+        {...(onReviewBiography ? { onReviewBiography } : {})}
+      />
       <div className="max-w-sm">
         <TextField
           label="Find cast or crew"
@@ -99,13 +99,7 @@ export function PeopleEditor({
               roles = credits.filter(
                 (c) => providerIdentityKey(c.personIdentity) === key,
               );
-            const image =
-              options.find(
-                (o) =>
-                  o.image.owner.kind === "PERSON" &&
-                  providerIdentityKey(o.image.owner.identity) === key &&
-                  edits.selectedMedia.some((s) => s.key === o.key),
-              )?.image ?? values(row.media)[0];
+            const image = editorialPersonPortrait(row, edits.selectedMedia);
             return (
               <button
                 key={key}
@@ -188,53 +182,57 @@ export function PeopleEditor({
                 </Button>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-3">
-              <TextField
-                label="Name"
-                value={person.name}
-                onChange={(name) => update({ name })}
-              />
-              <TextField
-                label="Birthplace"
-                value={fieldValue(person.placeOfBirth) ?? ""}
-                onChange={(value) =>
-                  update({
-                    placeOfBirth: value.trim()
-                      ? editorialField(value, person.provenance)
-                      : missing,
-                  })
-                }
-              />
-              {(["birthday", "deathday"] as const).map((key) => (
-                <Field key={key} label={key === "birthday" ? "Born" : "Died"}>
-                  {(id) => (
-                    <Input
-                      id={id}
-                      type="date"
-                      value={fieldValue(person[key]) ?? ""}
-                      onChange={(e) =>
-                        update({
-                          [key]: e.target.value
-                            ? editorialField(e.target.value, person.provenance)
-                            : missing,
-                        })
-                      }
-                    />
-                  )}
-                </Field>
-              ))}
-            </div>
+            {candidate.title.type !== "GAME" && (
+              <div className="flex flex-wrap gap-2">
+                {(["cast", "crew"] as const).map((kind) => {
+                  const field =
+                    kind === "cast" ? "featuredCast" : "featuredCrew";
+                  if (
+                    !credits.some(
+                      (credit) =>
+                        (credit.type === "CAST") === (kind === "cast") &&
+                        providerIdentityKey(credit.personIdentity) === selected,
+                    )
+                  )
+                    return null;
+                  const included = edits[field]?.some(
+                    (identity) => providerIdentityKey(identity) === selected,
+                  );
+                  return (
+                    <Button
+                      key={kind}
+                      variant="secondary"
+                      disabled={included}
+                      onClick={() => {
+                        const next = {
+                          ...edits,
+                          [field]: [...(edits[field] ?? []), person.identity],
+                        };
+                        if (onAddFeatured) onAddFeatured(next, person.identity);
+                        else onChange(next);
+                      }}
+                    >
+                      {included
+                        ? `In featured ${kind}`
+                        : `Add to featured ${kind}`}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            <PersonDetailsFields
+              person={person}
+              edits={edits}
+              onChange={onChange}
+              includeDeathDate
+            />
             <TextField
               label="Biography"
               multiline
               maxLength={100000}
               value={fieldValue(person.biography) ?? ""}
               onChange={(value) =>
-                update({
-                  biography: value.trim()
-                    ? editorialField(value, person.provenance)
-                    : missing,
-                })
+                onChange(editPersonBiography(edits, person, value))
               }
             />
             {!!images.length && (

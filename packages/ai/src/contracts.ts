@@ -17,6 +17,11 @@ export const enrichmentStatusSchema = z.enum([
 ]);
 export type EnrichmentTask = z.infer<typeof enrichmentTaskSchema>;
 export type EnrichmentStatus = z.infer<typeof enrichmentStatusSchema>;
+export const enrichmentMessageSchema = z.strictObject({
+  version: z.literal(1),
+  operationId: z.uuid(),
+});
+export type EnrichmentMessage = z.infer<typeof enrichmentMessageSchema>;
 export const versionLabel = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/);
@@ -38,6 +43,8 @@ export const operationErrorCodeSchema = z.enum([
   "STALE_INPUT",
   "DRAFT_DISCARDED",
   "UNCERTAIN_EXECUTION",
+  "DISPATCH_EXHAUSTED",
+  "DELIVERY_EXHAUSTED",
 ]);
 export const operationFailureSchema = z.strictObject({
   code: operationErrorCodeSchema,

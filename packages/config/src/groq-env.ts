@@ -56,7 +56,7 @@ export type GroqSettings = z.infer<typeof groqSettingsSchema>;
 
 // Deliberately never include Zod issues, supplied values or JSON parser errors.
 export function loadGroqEnvironment(
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: Record<string, string | undefined> = process.env,
 ): GroqConfiguration {
   try {
     if (

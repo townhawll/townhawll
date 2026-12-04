@@ -27,7 +27,7 @@ describe("approved editorial taxonomy UI", () => {
     expect(html).toContain("No keywords selected");
     expect(html).toContain("AI suggested keywords");
     expect(html).toContain(
-      "AI suggestions available after enrichment is configured.",
+      "AI suggestions are not configured for this taxonomy.",
     );
     expect(html).toContain("Provider keyword matches");
     expect(html).toContain("No matching approved keywords");

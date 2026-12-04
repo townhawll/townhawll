@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
 import { Input } from "@townhawll/ui";
+import { FranchiseDiscovery } from "./franchise-discovery";
 import { PeopleEditor } from "./people-editor";
 import { editorialField, values, missing } from "@townhawll/content/editorial";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
-import { franchiseTypeSchema } from "@townhawll/integrations/catalogue-candidates";
 import {
   fieldValue,
   EditorButton as Button,
@@ -23,6 +23,12 @@ export function RelationshipsSection({
   edits,
   onChange,
   onLoadPerson,
+  draftId,
+  franchiseAi,
+  onPrepareBiographies,
+  biographiesPreparing = false,
+  onAddFeatured,
+  onReviewBiography,
 }: SectionProps) {
   const source = document.source.title.mappings[0]!;
   const [view, setView] = useState(
@@ -61,6 +67,10 @@ export function RelationshipsSection({
           candidate={candidate}
           edits={edits}
           onChange={onChange}
+          {...(onPrepareBiographies ? { onPrepareBiographies } : {})}
+          biographiesPreparing={biographiesPreparing}
+          {...(onAddFeatured ? { onAddFeatured } : {})}
+          {...(onReviewBiography ? { onReviewBiography } : {})}
           {...(onLoadPerson ? { onLoadPerson } : {})}
         />
       )}
@@ -147,79 +157,11 @@ export function RelationshipsSection({
       )}
       {view === "Relationships" && (
         <Group title="Franchises & collections">
-          {values(candidate.franchises).map((franchise, index) => (
-            <div
-              className="flex flex-wrap items-end gap-3"
-              key={providerIdentityKey(franchise.identity)}
-            >
-              <div className="min-w-0 flex-1 basis-48">
-                <TextField
-                  label="Name"
-                  value={franchise.name}
-                  onChange={(name) =>
-                    onChange({
-                      ...edits,
-                      changes: {
-                        ...edits.changes,
-                        franchises: editorialField(
-                          values(candidate.franchises).map((f, i) =>
-                            i === index ? { ...f, name } : f,
-                          ),
-                          source,
-                        ),
-                      },
-                    })
-                  }
-                />
-              </div>
-              <div className="w-40">
-                <SelectField
-                  label="Franchise type"
-                  value={franchise.type ?? "FRANCHISE"}
-                  options={franchiseTypeSchema.options}
-                  onChange={(type) =>
-                    onChange({
-                      ...edits,
-                      changes: {
-                        ...edits.changes,
-                        franchises: editorialField(
-                          values(candidate.franchises).map((row, i) =>
-                            i === index ? { ...row, type } : row,
-                          ),
-                          source,
-                        ),
-                      },
-                    })
-                  }
-                />
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  onChange({
-                    ...edits,
-                    changes: {
-                      ...edits.changes,
-                      franchises: editorialField(
-                        values(candidate.franchises).filter(
-                          (_, i) => i !== index,
-                        ),
-                        source,
-                      ),
-                    },
-                  })
-                }
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-          {!values(candidate.franchises).length && (
-            <p className="text-sm text-foreground-muted">
-              No franchise references supplied.
-            </p>
-          )}
+          <FranchiseDiscovery
+            {...{ document, candidate, edits, onChange }}
+            {...(draftId ? { draftId } : {})}
+            {...(franchiseAi ? { franchiseAi } : {})}
+          />
         </Group>
       )}
       {"game" in candidate && view === "Relationships" && (
@@ -334,6 +276,23 @@ export function RelationshipsSection({
                   {providerIdentityKey(season.identity)} · poster selection is
                   in Media & Videos.
                 </p>
+                {season.averageEpisodeRuntime?.state === "known" && (
+                  <p className="mt-2 text-xs text-foreground-muted">
+                    Average episode runtime:{" "}
+                    {season.averageEpisodeRuntime.value} min.{" "}
+                    {season.averageEpisodeRuntime.evidence[0]}
+                  </p>
+                )}
+                {season.overview?.state === "known" && (
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer text-foreground-muted">
+                      TMDB season overview (may contain spoilers)
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap">
+                      {season.overview.value}
+                    </p>
+                  </details>
+                )}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <NumberField
                     label="Season number"

@@ -21,7 +21,7 @@ import {
 import {
   fingerprint,
   canonicalJson,
-  outputSchemaFingerprint,
+  contractSchemaFingerprint,
 } from "./fingerprints.ts";
 import {
   lockOperation,
@@ -31,6 +31,7 @@ import {
   type EnrichmentContract,
   type Operation,
   operationRoutingPolicy,
+  operationRevisionCurrent,
 } from "./repository.ts";
 
 const uuid = (id: string) => {
@@ -67,8 +68,10 @@ async function leased(tx: Tx, raw: ExecutionLease, serviceId: string) {
 }
 const stillCurrent = (
   op: Operation,
-  draft: { status: string; revision: number },
-) => draft.status !== "DISCARDED" && draft.revision === op.draftRevision;
+  draft: { status: string; revision: number; data: unknown },
+) =>
+  draft.status !== "DISCARDED" &&
+  operationRevisionCurrent(op, draft.revision, draft.data);
 
 /** Bind only in a trusted server/worker composition root. This is not an admin/API authentication method. */
 export function createEnrichmentExecution(
@@ -90,6 +93,7 @@ export function createEnrichmentExecution(
         const { operation: op, draft } = await lockOperation(tx, operationId),
           now = await databaseNow(tx);
         if (!["PENDING", "RUNNING"].includes(op.status)) return null;
+        if (op.nextDispatchAt > now) return null;
         if (
           op.status === "RUNNING" &&
           op.leaseExpiresAt &&
@@ -139,27 +143,60 @@ export function createEnrichmentExecution(
           orderBy: { sequence: "desc" },
         });
         if (failedReceipt) {
-          await tx.aiEnrichmentOperation.update({
-            where: { id: op.id },
-            data: {
-              status: "FAILED",
-              completedAt: now,
-              leaseExpiresAt: null,
-              lastErrorCode: failedReceipt.errorCode,
-              failureRetryable: failedReceipt.retryable,
-              retryAfterMs: failedReceipt.retryAfterMs,
-            },
-          });
-          return null; // Scheduling a further request after a crashed execution is a future explicit retry policy.
+          // A received, durably recorded refusal/5xx is safe to retry. Unknown
+          // provider outcomes and semantic failures remain terminal below.
+          if (
+            failedReceipt.retryable &&
+            !failedReceipt.outcomeUncertain &&
+            ["RATE_LIMIT", "UNAVAILABLE"].includes(
+              failedReceipt.errorCode ?? "",
+            ) &&
+            op.attemptCount < 5
+          ) {
+            const retryAt = new Date(
+              (failedReceipt.finishedAt ?? now).getTime() +
+                Math.min(failedReceipt.retryAfterMs ?? 1000, 86400000),
+            );
+            if (retryAt > now) {
+              await tx.aiEnrichmentOperation.update({
+                where: { id: op.id },
+                data: {
+                  leaseToken: null,
+                  leaseExpiresAt: null,
+                  executionService: null,
+                  dispatchStatus: "PENDING",
+                  dispatchLeaseUntil: null,
+                  nextDispatchAt: retryAt,
+                  lastErrorCode: failedReceipt.errorCode,
+                  failureRetryable: true,
+                },
+              });
+              return null;
+            }
+          } else {
+            await tx.aiEnrichmentOperation.update({
+              where: { id: op.id },
+              data: {
+                status: "FAILED",
+                completedAt: now,
+                leaseExpiresAt: null,
+                lastErrorCode: failedReceipt.errorCode,
+                failureRetryable: failedReceipt.retryable,
+                retryAfterMs: failedReceipt.retryAfterMs,
+              },
+            });
+            return null;
+          }
         }
-        if (op.attemptCount >= 5) {
+        if (op.attemptCount >= 5 || op.leaseEpoch >= 8) {
           await tx.aiEnrichmentOperation.update({
             where: { id: op.id },
             data: {
               status: "FAILED",
               completedAt: now,
               leaseExpiresAt: null,
-              lastErrorCode: "ATTEMPT_LIMIT",
+              lastErrorCode:
+                op.attemptCount >= 5 ? "ATTEMPT_LIMIT" : "DELIVERY_EXHAUSTED",
             },
           });
           return null;
@@ -307,7 +344,9 @@ export function createEnrichmentExecution(
     ) {
       if (!executionLeaseSchema.safeParse(lease).success)
         throw new EnrichmentError("INVALID_INPUT");
-      const validated = contract.schema.safeParse(output);
+      const validated = (contract.proposalSchema ?? contract.schema).safeParse(
+        output,
+      );
       if (!validated.success) throw new EnrichmentError("INVALID_INPUT");
       const serialized = canonicalJson(validated.data);
       if (Buffer.byteLength(serialized) > 60000)
@@ -327,8 +366,7 @@ export function createEnrichmentExecution(
           throw new EnrichmentError("LEASE_LOST");
         if (
           op.outputContract !== contract.id ||
-          op.outputSchemaFingerprint !==
-            outputSchemaFingerprint(contract.schema) ||
+          op.outputSchemaFingerprint !== contractSchemaFingerprint(contract) ||
           op.promptVersion !== contract.promptVersion ||
           op.policyVersion !== contract.policyVersion
         )
@@ -374,8 +412,7 @@ export function createEnrichmentExecution(
           ? (await readTaxonomy(tx)).version
           : null;
         const stale =
-          draft.revision !== op.draftRevision ||
-          currentTaxonomy !== op.taxonomyVersion;
+          !stillCurrent(op, draft) || currentTaxonomy !== op.taxonomyVersion;
         const proposal = await tx.aiEnrichmentProposal.create({
           data: {
             operationId: op.id,
@@ -415,21 +452,92 @@ export function createEnrichmentExecution(
         });
       });
     },
+    /** Deferred execution keeps its durable intent, but releases ownership and creates fresh dispatch work. */
+    async defer(lease: ExecutionLease, raw: unknown, delayMs: number) {
+      const failure = operationFailureSchema.safeParse(raw);
+      if (
+        !failure.success ||
+        !Number.isSafeInteger(delayMs) ||
+        delayMs < 1000 ||
+        delayMs > 86400000
+      )
+        throw new EnrichmentError("INVALID_INPUT");
+      return db.$transaction(async (tx) => {
+        const { operation, draft, now } = await leased(tx, lease, serviceId);
+        const current = stillCurrent(operation, draft);
+        const exhausted =
+          operation.leaseEpoch >= 8 || operation.attemptCount >= 5;
+        const updated = await tx.aiEnrichmentOperation.update({
+          where: { id: operation.id },
+          data: {
+            ...(!current
+              ? {
+                  status: draft.status === "DISCARDED" ? "CANCELLED" : "FAILED",
+                  lastErrorCode:
+                    draft.status === "DISCARDED"
+                      ? "DRAFT_DISCARDED"
+                      : "STALE_INPUT",
+                  completedAt: now,
+                }
+              : exhausted
+                ? {
+                    status: "FAILED",
+                    lastErrorCode: "DELIVERY_EXHAUSTED",
+                    completedAt: now,
+                  }
+                : {
+                    dispatchStatus: "PENDING",
+                    dispatchToken: null,
+                    dispatchLeaseUntil: null,
+                    nextDispatchAt: new Date(now.getTime() + delayMs),
+                    lastErrorCode: failure.data.code,
+                  }),
+            leaseToken: null,
+            leaseExpiresAt: null,
+            executionService: null,
+            failureRetryable: current && !exhausted,
+            retryAfterMs: failure.data.retryAfterMs,
+          },
+        });
+        return updated.status;
+      });
+    },
     /** Claim durable outbox entries; publish only IDs AFTER this transaction, then acknowledge. */
-    async claimDispatch(limit = 10, durationMs = 30000) {
+    async claimDispatch(limit = 10, durationMs = 30000, operationId?: string) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 25)
         throw new EnrichmentError("INVALID_INPUT");
       leaseDuration(durationMs);
+      if (operationId) uuid(operationId);
       return db.$transaction(async (tx) => {
         const now = await databaseNow(tx);
         const rows = await tx.$queryRaw<
           { id: string }[]
         >`SELECT id FROM ai_enrichment_operations
-          WHERE status='PENDING' AND next_dispatch_at<=${now}
-          AND (dispatch_status='PENDING' OR (dispatch_status='CLAIMED' AND dispatch_lease_until<=${now}))
-          ORDER BY created_at,id LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+          WHERE status IN ('PENDING','RUNNING') AND next_dispatch_at<=${now}
+          AND (${operationId ?? null}::uuid IS NULL OR id=${operationId ?? null}::uuid)
+          AND (lease_expires_at IS NULL OR lease_expires_at<=${now})
+          AND (dispatch_status='PENDING' OR (dispatch_status='CLAIMED' AND dispatch_lease_until<=${now})
+            OR (dispatch_status='PUBLISHED' AND (published_at<=${new Date(now.getTime() - 300000)}
+              OR (status='RUNNING' AND lease_expires_at<=${now}))))
+          ORDER BY next_dispatch_at,id LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
         const claims: { operationId: string; token: string }[] = [];
         for (const row of rows) {
+          const operation = await tx.aiEnrichmentOperation.findUniqueOrThrow({
+            where: { id: row.id },
+          });
+          if (operation.dispatchCount >= 20) {
+            await tx.aiEnrichmentOperation.update({
+              where: { id: row.id },
+              data: {
+                status: "FAILED",
+                lastErrorCode: "DISPATCH_EXHAUSTED",
+                completedAt: now,
+                failureRetryable: false,
+                leaseExpiresAt: null,
+              },
+            });
+            continue;
+          }
           const token = randomUUID();
           await tx.aiEnrichmentOperation.update({
             where: { id: row.id },
@@ -464,7 +572,7 @@ export function createEnrichmentExecution(
         const changed = await tx.aiEnrichmentOperation.updateMany({
           where: {
             id: claim.operationId,
-            status: "PENDING",
+            status: { in: ["PENDING", "RUNNING"] },
             dispatchStatus: "CLAIMED",
             dispatchToken: claim.token,
             dispatchLeaseUntil: { gt: now },
@@ -473,7 +581,9 @@ export function createEnrichmentExecution(
             dispatchStatus: published ? "PUBLISHED" : "PENDING",
             dispatchLeaseUntil: null,
             publishedAt: published ? now : null,
-            nextDispatchAt: new Date(now.getTime() + retryDelayMs),
+            ...(!published
+              ? { nextDispatchAt: new Date(now.getTime() + retryDelayMs) }
+              : {}),
           },
         });
         if (changed.count !== 1) throw new EnrichmentError("CONFLICT");

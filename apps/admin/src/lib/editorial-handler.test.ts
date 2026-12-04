@@ -9,6 +9,8 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 type Service = ReturnType<typeof createEditorialService>;
 const service = {
+  biographies: vi.fn<Service["biographies"]>(),
+  biography: vi.fn<Service["biography"]>(),
   person: vi.fn<Service["person"]>(),
   get: vi.fn<Service["get"]>(),
   save: vi.fn<Service["save"]>(),
@@ -34,6 +36,45 @@ function request(body: unknown, origin = "http://localhost:3001") {
 }
 beforeEach(() => vi.resetAllMocks());
 describe("editorial HTTP operations", () => {
+  it.each(["biographies", "biography"] as const)(
+    "delegates %s to the protected service and returns durable biography state",
+    async (action) => {
+      const payload = {
+        action,
+        id,
+        revision: 1,
+        ...(action === "biography"
+          ? {
+              identity: { provider: "TMDB", entity: "person", id: "1234" },
+              decision: "ACCEPTED",
+            }
+          : {}),
+      };
+      service[action].mockResolvedValueOnce({
+        id,
+        creatorId: "staff",
+        revision: 2,
+        currentStep: 5,
+        status: "WORKING",
+        createdAt: "2026-10-24T10:00:00Z",
+        updatedAt: "2026-10-24T10:10:00Z",
+        document: { ...document, biographies: [], biographyReviews: [] },
+      });
+      const response = await handler(request(payload));
+      expect(response.status).toBe(200);
+      expect(service[action]).toHaveBeenCalledWith(payload, expect.any(String));
+      expect(await response.json()).toMatchObject({
+        data: { revision: 2, biographies: [], biographyReviews: [] },
+      });
+      service[action].mockRejectedValueOnce(
+        new EditorialDraftError("FORBIDDEN"),
+      );
+      expect((await handler(request(payload))).status).toBe(403);
+      expect(
+        (await handler(request({ ...payload, revision: -1 }))).status,
+      ).toBe(400);
+    },
+  );
   it("uses an authorized, revision-checked person operation and returns saved resolution context", async () => {
     service.person.mockResolvedValueOnce({
       id,

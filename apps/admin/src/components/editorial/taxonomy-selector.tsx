@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { Checkbox } from "@townhawll/ui";
 import {
@@ -26,6 +26,7 @@ export function TaxonomySelector({
   references,
   adminConfirmedAnime,
   onChange,
+  aiSuggestions,
 }: Readonly<{
   kind: "genres" | "keywords";
   terms?: readonly TaxonomyTerm[];
@@ -34,6 +35,7 @@ export function TaxonomySelector({
   references: readonly ProviderTaxonomyReference[];
   adminConfirmedAnime: boolean;
   onChange: (selection: CanonicalTaxonomySelection) => void;
+  aiSuggestions?: ReactNode;
 }>) {
   const id = useId();
   const [query, setQuery] = useState("");
@@ -192,9 +194,11 @@ export function TaxonomySelector({
             <h3 id={`${id}-ai`} className="mb-1.5 text-xs font-semibold">
               AI suggested {kind}
             </h3>
-            <p className="text-xs leading-5 text-foreground-muted">
-              AI suggestions available after enrichment is configured.
-            </p>
+            {aiSuggestions ?? (
+              <p className="text-xs leading-5 text-foreground-muted">
+                AI suggestions are not configured for this taxonomy.
+              </p>
+            )}
           </section>
           <section aria-labelledby={`${id}-provider`}>
             <h3 id={`${id}-provider`} className="text-xs font-semibold">

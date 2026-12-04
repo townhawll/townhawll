@@ -9,6 +9,29 @@ export function change<T extends z.ZodType>(value: T) {
 }
 // Extend this allowlist with each actual domain action; never accept arbitrary raw payloads.
 export const auditChangesSchema = z.strictObject({
+  biography: z
+    .strictObject({
+      personId: z.string().max(100),
+      proposalId: z.uuid().nullable(),
+      decision: z.enum(["ACCEPTED", "REJECTED"]),
+    })
+    .optional(),
+  overview: z
+    .strictObject({
+      source: z.enum(["PROVIDER", "AI", "CUSTOM", "UNRESOLVED"]),
+      operationId: z.uuid().nullable(),
+      changed: z.boolean(),
+    })
+    .optional(),
+  proposalDecision: z
+    .strictObject({
+      operationId: z.uuid(),
+      field: z.enum(["overview", "genre", "keyword"]),
+      genreId: z.string().max(150).nullable(),
+      keywordId: z.string().max(150).nullable().optional(),
+      decision: z.enum(["ACCEPTED", "REJECTED"]),
+    })
+    .optional(),
   enrichment: z
     .strictObject({
       task: z.enum([
@@ -88,6 +111,7 @@ export const auditChangesSchema = z.strictObject({
     .optional(),
   duplicateFingerprint: change(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   editorialStatus: change(z.enum(["WORKING", "READY", "DISCARDED"])).optional(),
+  dismissedFranchiseLeads: change(z.number().int().min(0).max(1000)).optional(),
   revision: change(z.number().int().nonnegative()).optional(),
   currentStep: change(z.number().int().min(1).max(7)).optional(),
   status: change(

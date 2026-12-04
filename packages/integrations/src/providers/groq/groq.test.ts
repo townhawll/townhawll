@@ -462,6 +462,39 @@ describe("Groq routed structured generation", () => {
     ).toBe(2);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    ["json_validate_failed", "SCHEMA_INVALID"],
+    ["invalid_request_error", "INVALID_REQUEST"],
+  ])(
+    "classifies a Groq 400 with %s without retrying or exposing the body",
+    async (providerCode, code) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        Response.json(
+          {
+            error: {
+              code: providerCode,
+              message: "private prompt",
+              failed_generation: "private content",
+            },
+          },
+          { status: 400 },
+        ),
+      );
+      const receipts: GroqAttemptReceipt[] = [];
+      await expect(
+        adapter(fetch).generateStructured({
+          ...request(),
+          onAttempt: (receipt) => {
+            receipts.push(receipt);
+            return Promise.resolve();
+          },
+        }),
+      ).rejects.toMatchObject({ code, retryable: false });
+      expect(receipts[0]).toMatchObject({ httpStatus: 400, errorCode: code });
+      expect(JSON.stringify(receipts)).not.toContain("private");
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
   it("keeps configured settings when applying partial overrides and sends strict structured output", async () => {
     const c = config();
     c.settings.model = "openai/gpt-oss-20b";

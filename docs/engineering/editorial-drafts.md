@@ -2,9 +2,15 @@
 
 The import page (`/content/new`) generates normalized provider data only after
 an explicit request. It creates or resumes a PostgreSQL-backed working copy at
-`/content/drafts/[draftId]`; it never creates a canonical catalogue title.
+`/content/drafts/[draftId]`. Canonical creation requires the separate **Save to
+catalogue** action from final review.
 
 ## Document and lifecycle
+
+Overview source comparison, explicit selection and AI review are described in
+[editorial enrichment](editorial-enrichment.md). Unresolved source choices may
+be saved while editing; a known final overview requires an explicit source
+decision at review.
 
 Anime classification is an explicit admin decision for movies, series and games.
 The Basics section places an **Is it anime?** Yes/No control below the
@@ -20,6 +26,11 @@ identity, title type, current section, revision and timestamps. Its versioned
 JSON document separates immutable normalized provider evidence from sparse
 editorial corrections, media selections and duplicate-resolution evidence. It
 does not store credentials, image bytes or unrestricted raw API responses.
+
+Wizard navigation is tracked separately from content changes when reviewing AI
+suggestions. Progress-only saves still advance the optimistic revision, but
+carry eligible completed proposals forward without approving them. Content
+changes retain the existing stale-proposal protections.
 
 The seven sections cover basic information, media, classifications, languages
 and availability, people and relationships, additional metadata and final
@@ -72,9 +83,9 @@ allowed. Editors can also add entries referencing an existing canonical
 `manualWatchProviders` array, keeping canonical provider IDs separate from
 external provider identities. Save and final acceptance recheck provider
 existence, URL policy and duplicates. No provider or title is created by saving
-a draft. The eventual canonical write must persist both reviewed provider
-candidates and manual canonical references to `TitleWatchProvider`, including
-their optional `watchUrl` values.
+a draft. The canonical write persists both reviewed provider candidates and
+manual canonical references to `TitleWatchProvider`, including their optional
+`watchUrl` values.
 
 The video editor shows a short trailer/teaser/gameplay shortlist, plus
 previously retained videos. Editors can add HTTPS YouTube/Vimeo links and change
@@ -82,6 +93,21 @@ labels or categories. Links are parsed into platform IDs; arbitrary URLs are
 never fetched. Original provider labels remain in source, and manual entries are
 not marked as official or independently verified. Final validation still checks
 video format.
+
+Clear conflicts in provider video titles are excluded from the shortlist and
+handoff, including a conflicting selection restored from an older draft. Generic
+labels retain their uncertain status. The raw provider video inventory remains
+available as evidence.
+
+IGDB split-screen and MMO tags require corroboration in the same release's
+description before they prefill the editor. Raw provider mode names remain
+available for review, and editors can confirm modes manually.
+
+Steam requirements are scoped to the named storefront app, operating system and
+tier. If the app name or type does not match the imported release, or the
+operating system conflicts with the requirement block, the specs remain
+reference material. Compatible automatic rows carry the Steam app ID and
+storefront name into the catalogue.
 
 Person portraits live alongside cast/crew details. Exact provider-person
 mappings resolve existing canonical people; no name matching or canonical person
@@ -91,6 +117,51 @@ and resolution context are stored with the draft under revision checking,
 preserving editorial corrections. Existing canonical people are rechecked on
 resume and must be rechecked during the eventual catalogue transaction. Saving a
 draft does not update those canonical people.
+
+### Featured contributors
+
+New movie/series drafts initialize separate, editable cast and crew shortlists
+from normalized provider credits. Movie cast uses ascending billing order with
+provider order for missing/tied billing. Series cast balances billing with
+TMDB's person-level episode total when consistent, falling back to the longest
+individual role. Once a person has substantial participation, modest episode
+gaps count less. At least two usable counts are required for this comparison.
+Totals above a known series count are ignored and overlapping roles are never
+summed. Automatic shortlists contain up to 12 movie cast members or 15 series
+cast members; other credited people remain manually selectable and manual lists
+have no such cutoff. Full cast billing and character credits are never rewritten
+by shortlist ordering.
+
+For crew, movies prioritize directors and primary writers; co-directors and
+co-writers survive the soft size guideline. Story credits are fallbacks when
+primary writing credits are unavailable. Series prioritize actual creator and
+showrunner credits, with explicit series-writing roles. When neither leader is
+supplied, explicit series direction or conservative episode coverage can supply
+a fallback. Coverage requires a known series total, at least two episodes and at
+least half the series for writers or three quarters for directors. Counts are
+never summed across jobs. Producer credits do not establish a showrunner role.
+Missing evidence leaves the shortlist empty rather than filling slots. Provider
+credit order breaks ties; popularity and names do not establish identity or
+priority.
+
+`edits.featuredCast` and `edits.featuredCrew` each store an ordered, unique list
+of provider-qualified person references. A person credited in both roles can be
+featured in both lists. The full cast/crew and distinct jobs remain intact.
+Editors can remove/reorder selections, add an individual recommendation or
+feature another credited person from person details. An explicit empty list
+remains empty. Older drafts without either field are not silently populated;
+recommendations remain individually addable. Resuming or regenerating an
+existing draft and refreshing person details never replaces the selection. Games
+receive no inferred individual contributors from companies.
+
+Saves validate person identities against the source and currently retained cast
+or crew credits for the corresponding list. Existing permission, ownership,
+revision and transactional audit rules apply. The accepted-content service
+carries `featuredCast` and `featuredCrew` separately from full credits so the
+catalogue writer can apply the reviewed order and retain the full credits.
+During contributor selection, no canonical person/title is written, no new
+database model is introduced and no provider request, model call or background
+job is needed to calculate recommendations.
 
 A series with only one regular season uses the title poster. For multiple
 seasons, season-poster choices appear below the main poster grid. Legacy
@@ -156,9 +227,7 @@ allocation uses the base slug. Collisions use
 numbered fallbacks for occupied disambiguated forms. Replaying an existing title
 ID returns its stored slug. Writers outside this boundary still rely on the
 unique index and must not be treated as safe allocation clients. The database
-rejects later slug changes while allowing ordinary name/date corrections. No
-canonical creation endpoint is introduced by this helper; the eventual save flow
-must use it.
+rejects later slug changes while allowing ordinary name/date corrections.
 
 Draft validation permits incomplete canonical fields but rejects malformed,
 oversized, type-inappropriate or forged media references. Corrections have a 1
@@ -178,15 +247,57 @@ corrections and the primary-video choice. Only selected image/video references
 cross that boundary; recommendations remain suggestions. No images are
 downloaded, transformed, uploaded or activated by draft operations.
 
-The eventual catalogue-save transaction must recheck uniqueness and the draft
-revision, resolve external entity/taxonomy references, persist canonical records
-and audit atomically. READY is not a permanent authorization or uniqueness
-guarantee. A consumed/finalized draft lifecycle belongs with that transaction.
+## Featured biographies
+
+Featured cast and crew share deterministic biography preparation. Newly
+generated drafts prepare only selected people, deduplicated by
+provider-qualified identity; the featured editor can prepare missing biographies
+after manual selection. Reads are bounded to 50 people per action, three
+concurrent requests and a 20-second budget. Existing provider prose is reused
+where suitable; sparse profiles use verified person-level credits or a clearly
+limited current-credit introduction. There are no model calls, researched
+biographies or new background jobs.
+
+Generated prose retains useful professional context, training and source-stated
+career progression. It removes attached award clauses without discarding the
+independent career statement. Fictional character descriptions are replaced with
+title-focused references when supported by verified person-level credits;
+otherwise those descriptions are omitted. Debuts are never inferred from the
+earliest available credit. Generated prose excludes award and promotional
+claims. Verified person-level credits supply title references and release years
+where known; character fields are never interpolated. Source prose alone does
+not verify an Oscar or another award. Markdown is normalized for display while
+original source evidence remains available in the snapshot. An optional
+biography rules revision identifies older generated proposals. The explicit
+update action can replace untouched generated inputs, including older
+raw-provider defaults; manually edited, cleared and accepted text stays intact.
+Short fallbacks with unavailable career details remain explicitly retryable.
+TMDB appended credits use the validated parent person identity; a missing nested
+ID is supported, while an explicitly mismatched ID is rejected.
+
+Server-owned `biographies` and `biographyReviews` are optional, versioned JSON
+alongside the existing person snapshots. Older drafts remain readable.
+Biographies appear in always-visible, prefilled inputs. The editable input is
+the working draft value; saving it never implies acceptance. Explicit acceptance
+checks featured membership, staff scope and the current revision, then records
+the exact saved input text. This also supports custom text without a provider
+proposal. Changing the text requires accepting it again. Missing or unaccepted
+featured biographies block final review and the accepted catalogue handoff,
+while unfinished drafts can still be saved. Manual corrections, including
+explicit empty biographies, survive refresh and resume. Audit records contain
+decisions and safe IDs, never biography bodies.
+
+Exact provider mappings reuse existing catalogue biographies without rewriting
+them. The current Person model has no separate historical approval metadata, so
+all existing nonempty catalogue biographies are protected; the editor does not
+claim that their approval history is known. Corrections and accepted suggestions
+remain in the draft until catalogue save. That transaction initializes approved
+biographies for new people and preserves existing canonical Person records.
 
 ## Verification
 
 Run normal format, lint, typecheck, Vitest and app-build checks. Database-backed
 tests require the disposable local `_test` database described in
 [Catalogue ingestion](catalogue-ingestion.md). They exercise active-draft races,
-revision conflicts, persistence/resume, immutable evidence, audit rollback and
-discard without creating canonical titles.
+revision conflicts, persistence/resume, immutable evidence, audit rollback,
+discard and canonical catalogue writes.

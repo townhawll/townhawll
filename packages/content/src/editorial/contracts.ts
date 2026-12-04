@@ -1,3 +1,7 @@
+import {
+  catalogueFranchisesSchema,
+  externalFranchisesSchema,
+} from "../franchise-contracts.ts";
 import { canonicalTaxonomySchema } from "../taxonomy/index.ts";
 import { z } from "zod";
 import {
@@ -27,7 +31,12 @@ import type {
   ImportValidationIssue,
 } from "../contracts.ts";
 import { manualWatchAvailabilitySchema } from "../watch-availability.ts";
+import {
+  biographyProposalSchema,
+  biographyReviewSchema,
+} from "./biography-contracts.ts";
 export type { WatchProviderOption } from "../watch-availability.ts";
+export { BIOGRAPHY_RULES_VERSION } from "./biography-contracts.ts";
 
 export const EDITORIAL_STEPS = [
   "Basic Information",
@@ -136,7 +145,73 @@ export const editorialChangesSchema = z.strictObject({
     .max(6)
     .optional(),
 });
+const personIdentitySelection = z
+  .array(
+    providerIdentitySchema.refine((identity) => identity.entity === "person"),
+  )
+  .max(1000)
+  .refine(
+    (identities) =>
+      new Set(
+        identities.map(
+          (identity) =>
+            `${identity.provider}:${identity.entity}:${identity.id}`,
+        ),
+      ).size === identities.length,
+    "Duplicate person identities are not allowed.",
+  )
+  .optional();
 export const editorialEditsSchema = z.strictObject({
+  // Array order is editorial rank; explicit empty arrays must remain empty.
+  externalFranchises: externalFranchisesSchema.optional(),
+  catalogueFranchises: catalogueFranchisesSchema.optional(),
+  dismissedFranchiseLeads: z
+    .array(z.string().min(1).max(300))
+    .max(1000)
+    .refine((keys) => new Set(keys).size === keys.length)
+    .optional(),
+  featuredCrew: personIdentitySelection,
+  featuredCast: personIdentitySelection,
+  clearedBiographies: personIdentitySelection,
+  overviewSelection: z
+    .strictObject({
+      source: z.enum(["PROVIDER", "AI", "CUSTOM"]),
+      operationId: z.uuid().nullable(),
+    })
+    .refine((value) =>
+      value.source === "AI"
+        ? value.operationId !== null
+        : value.operationId === null,
+    )
+    .nullable()
+    .optional(),
+  aiReviews: z
+    .array(
+      z.strictObject({
+        operationId: z.uuid(),
+        revision: z.number().int().nonnegative(),
+        overview: z.enum(["ACCEPTED", "REJECTED"]).nullable(),
+        genres: z
+          .array(
+            z.strictObject({
+              id: z.string().max(150),
+              decision: z.enum(["ACCEPTED", "REJECTED"]),
+            }),
+          )
+          .max(30),
+        keywords: z
+          .array(
+            z.strictObject({
+              id: z.string().max(150),
+              decision: z.enum(["ACCEPTED", "REJECTED"]),
+            }),
+          )
+          .max(30)
+          .default([]),
+      }),
+    )
+    .max(100)
+    .optional(),
   // Optional for version-1 drafts saved before approved taxonomy selections.
   canonicalTaxonomy: canonicalTaxonomySchema.optional(),
   manualWatchProviders: z
@@ -200,6 +275,8 @@ export const editorialEditsSchema = z.strictObject({
   completedSteps: z.array(z.number().int().min(1).max(7)).max(7).default([]),
 });
 export const editorialDocumentSchema = z.strictObject({
+  biographies: z.array(biographyProposalSchema).max(1000).optional(),
+  biographyReviews: z.array(biographyReviewSchema).max(1000).optional(),
   personDetails: z
     .array(
       z.strictObject({
@@ -265,6 +342,26 @@ export const draftSaveSchema = z.strictObject({
 });
 export const editorialRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
+    action: z.literal("biographies"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative(),
+    identity: providerIdentitySchema
+      .refine(
+        (identity) =>
+          identity.provider === "TMDB" && identity.entity === "person",
+      )
+      .optional(),
+  }),
+  z.strictObject({
+    action: z.literal("biography"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative(),
+    identity: providerIdentitySchema.refine(
+      (identity) => identity.entity === "person",
+    ),
+    decision: z.enum(["ACCEPTED", "REJECTED"]),
+  }),
+  z.strictObject({
     action: z.literal("person"),
     id: draftIdSchema,
     revision: z.number().int().nonnegative(),
@@ -301,8 +398,7 @@ export const EDITORIAL_ERRORS = {
   UNAVAILABLE:
     "The draft could not be saved. Your edits are still on this page. Try again.",
   INVALID_SOURCE: "The provider candidate cannot be used as a draft.",
-  NOT_READY:
-    "Validate this saved draft again before preparing accepted catalogue content.",
+  NOT_READY: "Check this saved draft again before saving it to the catalogue.",
 } as const;
 export class EditorialDraftError extends Error {
   override name = "EditorialDraftError";

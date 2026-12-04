@@ -29,7 +29,9 @@ import {
   type WatchProviderOption,
 } from "@townhawll/content/editorial-contracts";
 import {
+  editorialContentChanged,
   editorialIssueStep,
+  biographyNeedsPreparation,
   materializeEditorial,
   synchronizeEditorialSlug,
 } from "@townhawll/content/editorial";
@@ -40,6 +42,12 @@ import { AvailabilitySection } from "./availability-section";
 import { RelationshipsSection } from "./relationships-section";
 import { AdditionalSection } from "./additional-section";
 import { ReviewSection } from "./review-section";
+import { ResearchPrompts } from "./research-prompts";
+import {
+  useEditorialAi,
+  type AiDraftReceipt,
+  type EditorialAiControls,
+} from "./use-editorial-ai";
 
 const stepLabels = [
   "Basics",
@@ -57,6 +65,8 @@ type Receipt = Pick<
 > & {
   edits: EditorialEdits;
   personDetails?: EditorialDocument["personDetails"];
+  biographies?: EditorialDocument["biographies"];
+  biographyReviews?: EditorialDocument["biographyReviews"];
 };
 async function mutate<T>(body: object): Promise<T> {
   const response = await fetch("/api/content/drafts", {
@@ -116,7 +126,13 @@ export function EditorialWizard({
     [step, setStep] = useState(initial.currentStep),
     [pending, setPending] = useState(false),
     [pendingAction, setPendingAction] = useState<
-      "save" | "review" | "discard" | "person" | null
+      | "save"
+      | "review"
+      | "discard"
+      | "person"
+      | "biographies"
+      | "biography"
+      | null
     >(null),
     [error, setError] = useState<string | null>(null),
     [conflict, setConflict] = useState(false),
@@ -128,6 +144,7 @@ export function EditorialWizard({
     [leaveUrl, setLeaveUrl] = useState<string | null>(null),
     allowLeave = useRef(false),
     heading = useRef<HTMLHeadingElement>(null);
+  const contentDirty = editorialContentChanged(draft.document.edits, edits);
   const dirty =
     JSON.stringify(edits) !== JSON.stringify(draft.document.edits) ||
     step !== draft.currentStep;
@@ -136,6 +153,33 @@ export function EditorialWizard({
     [draft.document, edits],
   );
   const candidate = useMemo(() => materializeEditorial(document), [document]);
+  function appliedDecision(receipt: AiDraftReceipt) {
+    setDraft((old) => ({
+      ...old,
+      ...receipt,
+      document: { ...old.document, edits: receipt.edits },
+    }));
+    setEdits((current) => ({
+      ...receipt.edits,
+      visitedSteps: current.visitedSteps,
+      completedSteps: current.completedSteps,
+    }));
+    setReview(null);
+    setNotice("Editorial decision saved.");
+  }
+  const ai = useEditorialAi(draft.id, draft.revision, appliedDecision);
+  const franchiseAi = useEditorialAi(
+    draft.id,
+    draft.revision,
+    appliedDecision,
+    "FRANCHISE_DISCOVERY",
+  );
+  const keywordAi = useEditorialAi(
+    draft.id,
+    draft.revision,
+    appliedDecision,
+    "KEYWORDS",
+  );
   useEffect(() => {
     if (!dirty) return;
     function unload(event: BeforeUnloadEvent) {
@@ -233,8 +277,55 @@ export function EditorialWizard({
     )
       setConflict(true);
   }
-  async function save(): Promise<Receipt | null> {
-    const parsed = editorialEditsSchema.safeParse(edits);
+  async function runBiography(
+    action: "biographies" | "biography",
+    values: object = {},
+    nextEdits?: EditorialEdits,
+  ) {
+    if (pending || conflict) return;
+    setPending(true);
+    setPendingAction(action);
+    setError(null);
+    try {
+      const saved = nextEdits || dirty ? await save(nextEdits) : draft;
+      if (!saved) return;
+      const receipt = await mutate<Receipt>({
+        action,
+        id: draft.id,
+        revision: saved.revision,
+        ...values,
+      });
+      setDraft((old) => ({
+        ...old,
+        ...receipt,
+        document: {
+          ...old.document,
+          edits: receipt.edits,
+          ...(receipt.personDetails
+            ? { personDetails: receipt.personDetails }
+            : {}),
+          ...(receipt.biographies ? { biographies: receipt.biographies } : {}),
+          ...(receipt.biographyReviews
+            ? { biographyReviews: receipt.biographyReviews }
+            : {}),
+        },
+      }));
+      setEdits(receipt.edits);
+      setReview(null);
+      setNotice(
+        action === "biographies"
+          ? "Featured biographies prepared."
+          : "Biography decision saved.",
+      );
+    } catch (cause) {
+      failure(cause);
+    } finally {
+      setPending(false);
+      setPendingAction(null);
+    }
+  }
+  async function save(nextEdits = edits): Promise<Receipt | null> {
+    const parsed = editorialEditsSchema.safeParse(nextEdits);
     if (!parsed.success) {
       setInvalid(
         parsed.error.issues.map((issue) => ({
@@ -260,6 +351,10 @@ export function EditorialWizard({
       document: {
         ...old.document,
         edits: receipt.edits,
+        ...(receipt.biographies ? { biographies: receipt.biographies } : {}),
+        ...(receipt.biographyReviews
+          ? { biographyReviews: receipt.biographyReviews }
+          : {}),
         ...(receipt.personDetails
           ? { personDetails: receipt.personDetails }
           : {}),
@@ -292,6 +387,12 @@ export function EditorialWizard({
           document: {
             ...old.document,
             edits: result.draft.edits,
+            ...(result.draft.biographies
+              ? { biographies: result.draft.biographies }
+              : {}),
+            ...(result.draft.biographyReviews
+              ? { biographyReviews: result.draft.biographyReviews }
+              : {}),
             ...(result.draft.personDetails
               ? { personDetails: result.draft.personDetails }
               : {}),
@@ -313,12 +414,104 @@ export function EditorialWizard({
       setPendingAction(null);
     }
   }
+  async function generateProposal(target: typeof ai) {
+    if (pending || conflict) return false;
+    setPending(true);
+    setError(null);
+    try {
+      const saved = dirty ? await save() : draft;
+      if (!saved) return false;
+      await target.generate(saved.revision);
+      return true;
+    } catch (cause) {
+      failure(cause);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  async function decideProposal(
+    target: typeof ai,
+    ...[field, decision, genreId, replaceOverview]: Parameters<
+      EditorialAiControls["onDecide"]
+    >
+  ) {
+    if (pending || conflict || (contentDirty && field === "genre")) return;
+    setPending(true);
+    try {
+      const saved = contentDirty ? await save() : draft;
+      if (!saved) return;
+      await target.decide(
+        saved.revision,
+        field,
+        decision,
+        genreId,
+        replaceOverview,
+      );
+    } catch (cause) {
+      failure(cause);
+    } finally {
+      setPending(false);
+    }
+  }
   const section = {
+    draftId: draft.id,
+    franchiseAi: {
+      state: franchiseAi.state,
+      pending: franchiseAi.pending,
+      disabled: pending || conflict,
+      error: franchiseAi.error,
+      retryStatus: franchiseAi.retryStatus,
+      generate: () => generateProposal(franchiseAi),
+    },
+    enrichment: {
+      onRetry: ai.retryStatus,
+      state: ai.state,
+      pending: ai.pending || pending,
+      dirty: contentDirty,
+      error: ai.error,
+      onGenerate: async () => {
+        await generateProposal(ai);
+      },
+      onDecide: (...args: Parameters<EditorialAiControls["onDecide"]>) =>
+        decideProposal(ai, ...args),
+    },
+    keywordEnrichment: {
+      onRetry: keywordAi.retryStatus,
+      state: keywordAi.state,
+      pending: keywordAi.pending || pending,
+      dirty: contentDirty,
+      error: keywordAi.error,
+      onGenerate: async () => {
+        await generateProposal(keywordAi);
+      },
+      onDecide: (...args: Parameters<EditorialAiControls["onDecide"]>) =>
+        decideProposal(keywordAi, ...args),
+    },
     taxonomy,
     document,
     candidate,
     edits,
     onChange: change,
+    onAddFeatured: (
+      next: EditorialEdits,
+      identity: EditorialDocument["source"]["people"][number]["identity"],
+    ) => {
+      const nextEdits = synchronizeEditorialSlug(draft.document, next);
+      change(nextEdits);
+      if (biographyNeedsPreparation(document, identity))
+        void runBiography("biographies", { identity }, nextEdits);
+    },
+    onPrepareBiographies: () => runBiography("biographies"),
+    biographiesPreparing: pendingAction === "biographies",
+    onReviewBiography: (
+      identity: EditorialDocument["source"]["people"][number]["identity"],
+      decision: "ACCEPTED" | "REJECTED",
+    ) =>
+      runBiography("biography", {
+        identity,
+        decision,
+      }),
     onLoadPerson: async (
       identity: EditorialDocument["source"]["people"][number]["identity"],
     ) => {
@@ -341,6 +534,12 @@ export function EditorialWizard({
           document: {
             ...old.document,
             edits: receipt.edits,
+            ...(receipt.biographies
+              ? { biographies: receipt.biographies }
+              : {}),
+            ...(receipt.biographyReviews
+              ? { biographyReviews: receipt.biographyReviews }
+              : {}),
             ...(receipt.personDetails
               ? { personDetails: receipt.personDetails }
               : {}),
@@ -395,7 +594,7 @@ export function EditorialWizard({
         >
           <ArrowLeft className="size-3" aria-hidden="true" /> Import content
         </Link>
-        <div className="mt-3 flex items-start justify-between gap-3">
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h1
               ref={heading}
@@ -414,14 +613,24 @@ export function EditorialWizard({
               {candidate.title.identity.provider}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            disabled={pending}
-            onClick={() => discardDialog.current?.showModal()}
-          >
-            <Trash2 className="size-3.5" aria-hidden="true" />
-            Discard
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+            <ResearchPrompts
+              context={{
+                document,
+                candidate,
+                taxonomy,
+                watchProviders: watchProviderOptions,
+              }}
+            />
+            <Button
+              variant="ghost"
+              disabled={pending}
+              onClick={() => discardDialog.current?.showModal()}
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+              Discard
+            </Button>
+          </div>
         </div>
       </header>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-7">
@@ -585,11 +794,15 @@ export function EditorialWizard({
                 {pending
                   ? pendingAction === "review"
                     ? "Checking…"
-                    : pendingAction === "person"
-                      ? "Loading person…"
-                      : pendingAction === "discard"
-                        ? "Discarding…"
-                        : "Saving…"
+                    : pendingAction === "biographies"
+                      ? "Preparing biographies…"
+                      : pendingAction === "biography"
+                        ? "Saving biography…"
+                        : pendingAction === "person"
+                          ? "Loading person…"
+                          : pendingAction === "discard"
+                            ? "Discarding…"
+                            : "Saving…"
                   : dirty
                     ? "Unsaved changes"
                     : notice === "Draft saved."
@@ -618,7 +831,8 @@ export function EditorialWizard({
                   disabled={pending || conflict}
                   onClick={() => void perform("review")}
                 >
-                  {pending && <Spinner className="size-3.5" />}Check draft
+                  {pending && <Spinner className="size-3.5" />}
+                  Check draft
                 </Button>
               )}
             </div>

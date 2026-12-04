@@ -149,8 +149,9 @@ specification. Use the page maps for destination semantics.
 
 The repository currently contains apps/web, apps/admin, packages/db,
 packages/config, and the shared TypeScript and ESLint configuration packages.
-Worker and product-domain packages remain deferred until their implementation
-steps need them.
+Concrete domain packages are added as features need them. Background consumers
+live in `apps/workers` and reuse shared AI, provider, database and cache
+services.
 
 See [locked monorepo structure][monorepo].
 
@@ -489,7 +490,7 @@ stored public catalogue/search/discovery,
 libraries/ratings/reviews/collections/profiles, selected
 enrichment/verification, moderation, and stabilization. Once imports are
 reliable, permanent catalogue ingestion continues alongside later product work.
-Use the linked build order for the full 28-step sequence.
+Use the linked build order for implementation sequencing.
 
 The following must not be silently converted into implementation assumptions:
 

@@ -18,6 +18,7 @@ import {
   validateEditorialEdits,
   editorialMediaOptions,
   acceptedEditorialSubmission,
+  currentEditorialEdits,
   withEditorialPerson,
 } from "./document.ts";
 import {
@@ -175,6 +176,69 @@ describe("editorial product policies", () => {
     expect(editorialProviderVideos(document).map((v) => v.key)).toContain(
       videoCandidateKey(videos[5]!),
     );
+  });
+  it("rechecks saved provider choices against current title matching", () => {
+    const source = handoff("SERIES");
+    const provenance = source.candidate.title.mappings[0]!;
+    source.candidate.title.title = "Blue Planet II";
+    source.candidate.title.videos = editorialField(
+      [
+        {
+          platform: "YouTube",
+          externalKey: "kAphgHhlteM",
+          providerVideoId: null,
+          name: "Blue Planet II Official Trailer 2 | BBC Earth",
+          type: editorialField("TRAILER", provenance),
+          official: editorialField(true, provenance),
+          languageCode: missing,
+          provenance,
+        },
+      ],
+      provenance,
+    );
+    source.candidate.recommendations = recommendCatalogueMedia(
+      source.candidate,
+    );
+    source.candidate.title.title = "Planet Earth II";
+    const document = initialEditorialDocument(source);
+    document.edits.selectedVideos = ["YouTube:kAphgHhlteM"];
+    document.edits.primaryVideoKey = "YouTube:kAphgHhlteM";
+    expect(editorialProviderVideos(document)).toEqual([]);
+    expect(acceptedEditorialSubmission(document).selectedVideos).toEqual([]);
+  });
+  it("keeps a selected provider season promo, even when resuming a draft that marked it primary", () => {
+    const source = handoff("SERIES");
+    const provenance = source.candidate.title.mappings[0]!;
+    source.candidate.title.title = "Mirzapur";
+    source.candidate.title.videos = editorialField(
+      ["Mirzapur Official Trailer", "Mirzapur Season 3 - Official Trailer"].map(
+        (name, index) => ({
+          platform: "YouTube",
+          externalKey: index === 0 ? "abcdefghijk" : "33o3s4Vs4Sw",
+          providerVideoId: null,
+          name,
+          type: editorialField("TRAILER", provenance),
+          official: editorialField(true, provenance),
+          languageCode: missing,
+          provenance,
+        }),
+      ),
+      provenance,
+    );
+    source.candidate.recommendations = recommendCatalogueMedia(
+      source.candidate,
+    );
+    const document = initialEditorialDocument(source);
+    document.edits.selectedVideos = ["YouTube:33o3s4Vs4Sw"];
+    document.edits.primaryVideoKey = "YouTube:33o3s4Vs4Sw";
+    expect(editorialProviderVideos(document).map(({ key }) => key)).toEqual([
+      "YouTube:abcdefghijk",
+      "YouTube:33o3s4Vs4Sw",
+    ]);
+    expect(currentEditorialEdits(document).primaryVideoKey).toBeNull();
+    expect(acceptedEditorialSubmission(document).selectedVideos).toEqual([
+      "YouTube:33o3s4Vs4Sw",
+    ]);
   });
   it("keeps only India mainstream availability, deduplicates brand aliases without inventing availability", () => {
     const source = handoff(),

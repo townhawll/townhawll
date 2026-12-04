@@ -10,6 +10,32 @@
     "test": "vitest run"
   },
   "exports": {
+    "./keyword-proposal": "./src/keyword-proposal.ts",
+    "./keyword-enrichment": {
+      "browser": null,
+      "workerd": "./src/keyword-enrichment.ts",
+      "default": "./src/keyword-enrichment.ts"
+    },
+    "./title-proposal": "./src/title-proposal.ts",
+    "./editorial-server": {
+      "browser": null,
+      "default": "./src/editorial.ts"
+    },
+    "./title-enrichment": {
+      "workerd": "./src/title-enrichment.ts",
+      "browser": null,
+      "default": "./src/title-enrichment.ts"
+    },
+    "./background": {
+      "workerd": "./src/background.ts",
+      "browser": null,
+      "default": "./src/background.ts"
+    },
+    "./tasks": {
+      "workerd": "./src/tasks.ts",
+      "browser": null,
+      "default": "./src/tasks.ts"
+    },
     ".": "./src/contracts.ts",
     "./server": {
       "browser": null,
@@ -20,6 +46,7 @@
       "default": "./src/repository.ts"
     },
     "./execution": {
+      "workerd": "./src/execution.ts",
       "browser": null,
       "default": "./src/execution.ts"
     }

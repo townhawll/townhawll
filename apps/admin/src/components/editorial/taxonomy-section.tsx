@@ -17,6 +17,8 @@ import {
 
 import { emptyTaxonomySelection } from "@townhawll/content/taxonomy";
 import { TaxonomySelector } from "./taxonomy-selector";
+import { GenreProposals } from "./genre-proposals";
+import { KeywordProposals } from "./keyword-proposals";
 
 export function TaxonomySection({
   document,
@@ -24,6 +26,8 @@ export function TaxonomySection({
   candidate,
   edits,
   onChange,
+  enrichment,
+  keywordEnrichment,
 }: SectionProps) {
   const source = document.source.title.mappings[0]!,
     title = candidate.title;
@@ -67,6 +71,25 @@ export function TaxonomySection({
           </p>
         )}
       <TaxonomySelector
+        {...(kind === "genres"
+          ? {
+              aiSuggestions: (
+                <GenreProposals
+                  edits={edits}
+                  {...(taxonomy ? { taxonomy } : {})}
+                  {...(enrichment ? { enrichment } : {})}
+                />
+              ),
+            }
+          : {
+              aiSuggestions: (
+                <KeywordProposals
+                  edits={edits}
+                  {...(taxonomy ? { taxonomy } : {})}
+                  {...(keywordEnrichment ? { keywordEnrichment } : {})}
+                />
+              ),
+            })}
         key={kind}
         terms={taxonomy?.terms ?? []}
         kind={kind}
@@ -122,6 +145,20 @@ export function TaxonomySection({
               }
             />
           </div>
+          {"game" in document.source &&
+            !edits.changes.gameMetadata?.modes &&
+            values(document.source.game.sourceGameModes).some(({ name }) =>
+              /\bsplit[- ]?screen\b/iu.test(name ?? "")
+                ? !values(title.metadata.modes).includes("SPLIT_SCREEN")
+                : /\b(?:mmo|massively multiplayer online)\b/iu.test(
+                    name ?? "",
+                  ) && !values(title.metadata.modes).includes("MMO"),
+            ) && (
+              <p className="text-xs text-foreground-muted">
+                Confirm split-screen or MMO support for this edition before
+                selecting it.
+              </p>
+            )}
           <div className="flex flex-wrap gap-4">
             {(
               [

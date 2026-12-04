@@ -37,6 +37,16 @@ import {
 } from "./repository.ts";
 import { createEnrichmentExecution } from "./execution.ts";
 import { createEnrichmentService } from "./service.ts";
+import { createEditorialEnrichmentService } from "./editorial.ts";
+import { createEditorialEnrichmentRepository } from "./editorial-repository.ts";
+import { titleEvidence } from "./title-enrichment.ts";
+import { editorialField } from "@townhawll/content/editorial";
+import { createEditorialService } from "@townhawll/content/editorial-server";
+import type { EditorialDraft } from "@townhawll/content/editorial-contracts";
+import {
+  createEnrichmentProcessor,
+  dispatchEnrichments,
+} from "./background.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -185,6 +195,908 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  async function editorialGeneration(
+    type: "MOVIE" | "SERIES" | "GAME" = "MOVIE",
+    person?: ReturnType<typeof personFixture>,
+  ) {
+    const staff = await actor(),
+      candidate = handoff(type, String(randomInt(1000000, 2000000000)));
+    candidate.candidate.title.overview = editorialField(
+      "An investigator enters a secluded community to search for a missing person, confronting residents determined to protect secrets that complicate the search.",
+      candidate.candidate.title.mappings[0]!,
+    );
+    if (person) candidate.candidate.people = [person];
+    const { draft } = await editorial.create(staff, candidate, randomUUID());
+    const service = createEditorialEnrichmentService({
+      database: db,
+      requireStaff: () => Promise.resolve(staff),
+      configuration: () => config,
+      rateLimit,
+      publish: () => Promise.resolve(),
+    });
+    async function generate(
+      current: EditorialDraft,
+      genreId = type === "GAME" ? "genres:adventure" : "genres:drama",
+      beforeProcessing?: () => Promise<void>,
+    ) {
+      const result = await service.execute(
+        {
+          action: "generate",
+          draftId: draft.id,
+          revision: current.revision,
+          idempotencyKey: randomUUID(),
+          regenerate: true,
+        },
+        randomUUID(),
+      );
+      const id = result.state!.operationId;
+      operations.push(id);
+      await beforeProcessing?.();
+      const evidence = titleEvidence(current.document).evidence.find(
+        (row) => row.kind === "DESCRIPTION",
+      )!.id;
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  version: 1,
+                  overview: {
+                    status: "PROPOSED",
+                    text: "A search for a missing person draws an investigator into a secluded community whose closely guarded secrets stand in the way of answers.",
+                    evidenceIds: [evidence],
+                    diagnostics: [],
+                  },
+                  genres: {
+                    suggestions: [
+                      {
+                        id: genreId,
+                        rationale: "The central conflict supports this genre.",
+                        evidenceIds: [evidence],
+                      },
+                    ],
+                    diagnostics: [],
+                  },
+                }),
+              },
+              finish_reason: "stop",
+            },
+          ],
+          usage: {
+            prompt_tokens: 20,
+            completion_tokens: 10,
+            total_tokens: 30,
+            completion_tokens_details: { reasoning_tokens: 4 },
+          },
+        }),
+      );
+      const process = createEnrichmentProcessor({
+        database: db,
+        configuration: () => config,
+        cooldowns: testCooldowns(),
+        fetch,
+      });
+      expect(await process(id)).toBe("completed");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      return id;
+    }
+    return { staff, draft, service, generate };
+  }
+  it("keeps the original overview proposal available after edits made during generation", async () => {
+    const person = personFixture(String(randomInt(1000000, 2000000000)));
+    const f = await editorialGeneration("MOVIE", person);
+    const reviewService = createEditorialService({
+      repository: editorial,
+      requireStaff: () => Promise.resolve(f.staff),
+      fetchPerson: () =>
+        Promise.resolve({ ...person, detailStatus: "AVAILABLE" }),
+      rateLimit,
+    });
+    const loadPerson = (revision: number) =>
+      reviewService.person(
+        {
+          action: "person",
+          id: f.draft.id,
+          revision,
+          identity: person.identity,
+        },
+        randomUUID(),
+      );
+    const id = await f.generate(f.draft, undefined, async () => {
+      const saved = await editorial.save(
+        f.staff,
+        {
+          id: f.draft.id,
+          revision: f.draft.revision,
+          currentStep: 3,
+          edits: {
+            ...f.draft.document.edits,
+            changes: {
+              title: {
+                isAnime: editorialField(
+                  false,
+                  f.draft.document.source.title.mappings[0]!,
+                ),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      // Person updates increment the draft revision independently of ordinary saves.
+      await loadPerson(saved.revision);
+    });
+    const generated = await editorial.get(f.staff, f.draft.id);
+    const current = await loadPerson(generated.revision);
+    const input = { id: current.id, revision: current.revision };
+    const unresolved = await reviewService.review(
+      { ...input, action: "review" },
+      randomUUID(),
+    );
+    expect(unresolved.review.errors.map(({ code }) => code)).toContain(
+      "OVERVIEW_SELECTION_REQUIRED",
+    );
+    const accepted = await f.service.execute(
+      {
+        action: "decide",
+        draftId: current.id,
+        revision: current.revision,
+        operationId: id,
+        field: "overview",
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
+    expect(accepted.draft?.document.edits).toMatchObject({
+      overviewSelection: { source: "AI", operationId: id },
+      changes: { title: { isAnime: { state: "known", value: false } } },
+    });
+    const reviewed = await reviewService.review(
+      {
+        action: "review",
+        id: current.id,
+        revision: accepted.draft!.revision,
+      },
+      randomUUID(),
+    );
+    expect(reviewed.review.ready).toBe(true);
+    expect(
+      (
+        await f.service.execute(
+          {
+            action: "status",
+            draftId: current.id,
+          },
+          randomUUID(),
+        )
+      ).state,
+    ).toMatchObject({ operationId: id, stale: false, actionable: true });
+  });
+  it.each(["MOVIE", "SERIES", "GAME"] as const)(
+    "generates a %s proposal in the background without approving or editing the draft",
+    async (type) => {
+      const f = await editorialGeneration(type),
+        count = await db.title.count(),
+        id = await f.generate(f.draft);
+      const state = (
+        await f.service.execute(
+          { action: "status", draftId: f.draft.id },
+          randomUUID(),
+        )
+      ).state;
+      expect(state).toMatchObject({
+        operationId: id,
+        status: "COMPLETED",
+        actionable: true,
+      });
+      expect(state!.proposal!.overview.text).not.toBeNull();
+      expect((await editorial.get(f.staff, f.draft.id)).document).toEqual(
+        f.draft.document,
+      );
+      expect(await db.title.count()).toBe(count);
+    },
+  );
+  it("keeps completed overview and genre suggestions actionable across draft saves", async () => {
+    const f = await editorialGeneration(),
+      id = await f.generate(f.draft);
+    const saved = await editorial.save(
+      f.staff,
+      {
+        id: f.draft.id,
+        revision: f.draft.revision,
+        currentStep: 3,
+        edits: {
+          ...f.draft.document.edits,
+          visitedSteps: [1, 2, 3],
+          completedSteps: [1, 2],
+        },
+      },
+      randomUUID(),
+    );
+    expect(saved.revision).toBe(f.draft.revision + 1);
+    const state = (
+      await f.service.execute(
+        { action: "status", draftId: saved.id },
+        randomUUID(),
+      )
+    ).state;
+    expect(state).toMatchObject({ actionable: true, stale: false });
+    expect(
+      await db.aiEnrichmentProposal.findUnique({ where: { operationId: id } }),
+    ).toMatchObject({ status: "PENDING" });
+    const accepted = await f.service.execute(
+      {
+        action: "decide",
+        draftId: saved.id,
+        revision: saved.revision,
+        operationId: id,
+        field: "genre",
+        genreId: "genres:drama",
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
+    expect(
+      accepted.draft!.document.edits.canonicalTaxonomy?.genreIds,
+    ).toContain("genres:drama");
+    expect(accepted.draft!.document.edits.visitedSteps).toEqual([1, 2, 3]);
+    const edited = await editorial.save(
+      f.staff,
+      {
+        id: saved.id,
+        revision: accepted.draft!.revision,
+        currentStep: 3,
+        edits: {
+          ...accepted.draft!.document.edits,
+          canonical: {
+            ...saved.document.edits.canonical,
+            title: "A changed title",
+          },
+        },
+      },
+      randomUUID(),
+    );
+    expect(
+      (
+        await f.service.execute(
+          { action: "status", draftId: edited.id },
+          randomUUID(),
+        )
+      ).state,
+    ).toMatchObject({ operationId: id, actionable: true, stale: false });
+    expect(edited.document.edits.overviewSelection).toBeNull();
+  });
+  it("accepts individual persisted suggestions with revision chaining and atomic audit", async () => {
+    const f = await editorialGeneration(),
+      id = await f.generate(f.draft);
+    const first = await f.service.execute(
+      {
+        action: "decide",
+        draftId: f.draft.id,
+        revision: f.draft.revision,
+        operationId: id,
+        field: "genre",
+        genreId: "genres:drama",
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
+    expect(first.draft!.document.edits.canonicalTaxonomy!.genreIds).toEqual([
+      "genres:drama",
+    ]);
+    expect(first.draft!.document.edits.overviewSelection).toBeNull();
+    expect(first.state!.actionable).toBe(true);
+    const accepted = await f.service.execute(
+      {
+        action: "decide",
+        draftId: f.draft.id,
+        revision: first.draft!.revision,
+        operationId: id,
+        field: "overview",
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
+    expect(accepted.draft!.document.edits.overviewSelection).toEqual({
+      source: "AI",
+      operationId: id,
+    });
+    expect((await editorial.get(f.staff, f.draft.id)).document.edits).toEqual(
+      accepted.draft!.document.edits,
+    );
+    expect(
+      await db.aiEnrichmentProposal.findUnique({ where: { operationId: id } }),
+    ).toMatchObject({ status: "ACCEPTED" });
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          action: "ai.proposal.reviewed",
+          targetId: (
+            await db.aiEnrichmentProposal.findUniqueOrThrow({
+              where: { operationId: id },
+            })
+          ).id,
+        },
+      }),
+    ).toBe(2);
+  });
+  it("preserves custom overview and existing keyword decisions through generation and requires explicit replacement", async () => {
+    const f = await editorialGeneration();
+    const edits = structuredClone(f.draft.document.edits);
+    edits.overviewSelection = { source: "CUSTOM", operationId: null };
+    edits.changes.title = {
+      overview: editorialField(
+        "An editor's independently written final description, preserved across every generation and refresh.",
+        f.draft.document.source.title.mappings[0]!,
+      ),
+    };
+    edits.canonicalTaxonomy = {
+      genreIds: [],
+      keywordIds: ["keywords:survival"],
+      keywordEvidence: [],
+    };
+    const saved = await editorial.save(
+      f.staff,
+      { id: f.draft.id, revision: f.draft.revision, currentStep: 1, edits },
+      randomUUID(),
+    );
+    const id = await f.generate(saved);
+    expect((await editorial.get(f.staff, f.draft.id)).document.edits).toEqual(
+      saved.document.edits,
+    );
+    await expect(
+      f.service.execute(
+        {
+          action: "decide",
+          draftId: f.draft.id,
+          revision: saved.revision,
+          operationId: id,
+          field: "overview",
+          decision: "ACCEPTED",
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const accepted = await f.service.execute(
+      {
+        action: "decide",
+        draftId: f.draft.id,
+        revision: saved.revision,
+        operationId: id,
+        field: "overview",
+        decision: "ACCEPTED",
+        replaceOverview: true,
+      },
+      randomUUID(),
+    );
+    expect(
+      accepted.draft!.document.edits.canonicalTaxonomy!.keywordIds,
+    ).toEqual(["keywords:survival"]);
+    expect(accepted.draft!.document.source).toEqual(saved.document.source);
+    const manual = structuredClone(accepted.draft!.document.edits);
+    manual.changes.title!.overview = editorialField(
+      "The final overview was revised by an editor after accepting the AI text and must remain unchanged.",
+      f.draft.document.source.title.mappings[0]!,
+    );
+    const changed = await editorial.save(
+      f.staff,
+      {
+        id: f.draft.id,
+        revision: accepted.draft!.revision,
+        currentStep: 1,
+        edits: manual,
+      },
+      randomUUID(),
+    );
+    await f.generate(changed);
+    expect(
+      (await editorial.get(f.staff, f.draft.id)).document.edits.changes.title!
+        .overview,
+    ).toEqual(manual.changes.title!.overview);
+  });
+  it("rejects stale revisions and concurrent acceptance instead of losing newer editorial changes", async () => {
+    const f = await editorialGeneration(),
+      id = await f.generate(f.draft);
+    const input = {
+      action: "decide",
+      draftId: f.draft.id,
+      revision: f.draft.revision,
+      operationId: id,
+      field: "overview",
+      decision: "ACCEPTED",
+    };
+    const results = await Promise.allSettled([
+      f.service.execute(input, randomUUID()),
+      f.service.execute(input, randomUUID()),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      results.find((result) => result.status === "rejected"),
+    ).toMatchObject({ reason: { code: "CONFLICT" } });
+    expect((await editorial.get(f.staff, f.draft.id)).revision).toBe(1);
+  });
+  it("prevents forged AI selections in ordinary draft saves and rolls approval back on audit failure", async () => {
+    const f = await editorialGeneration(),
+      id = await f.generate(f.draft),
+      edits = structuredClone(f.draft.document.edits);
+    edits.overviewSelection = { source: "AI", operationId: id };
+    await expect(
+      editorial.save(
+        f.staff,
+        { id: f.draft.id, revision: 0, currentStep: 1, edits },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(
+      f.service.execute(
+        {
+          action: "decide",
+          draftId: f.draft.id,
+          revision: 0,
+          operationId: id,
+          field: "overview",
+          decision: "ACCEPTED",
+        },
+        "invalid request id",
+      ),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect((await editorial.get(f.staff, f.draft.id)).revision).toBe(0);
+    expect(
+      await db.aiEnrichmentProposal.findUnique({ where: { operationId: id } }),
+    ).toMatchObject({ status: "PENDING" });
+  });
+  it("requires editorial AI permission and ownership for polling and acceptance", async () => {
+    const f = await editorialGeneration();
+    for (const staff of [await actor(["TECHNICAL_ADMIN"]), await actor()]) {
+      const service = createEditorialEnrichmentService({
+        database: db,
+        requireStaff: () => Promise.resolve(staff),
+        rateLimit,
+      });
+      await expect(
+        service.execute(
+          { action: "status", draftId: f.draft.id },
+          randomUUID(),
+        ),
+      ).rejects.toMatchObject({
+        code: staff.roles.includes("TECHNICAL_ADMIN")
+          ? "FORBIDDEN"
+          : "NOT_FOUND",
+      });
+    }
+    expect(
+      await createEditorialEnrichmentRepository(db).latest(f.staff, f.draft.id),
+    ).toBeNull();
+  });
+  it("reuses completed compatible work on resume and rejects an older proposal after regeneration", async () => {
+    const f = await editorialGeneration(),
+      first = await f.generate(f.draft);
+    const reused = await f.service.execute(
+      {
+        action: "generate",
+        draftId: f.draft.id,
+        revision: f.draft.revision,
+        idempotencyKey: randomUUID(),
+      },
+      randomUUID(),
+    );
+    expect(reused.state!.operationId).toBe(first);
+    expect(
+      await db.aiEnrichmentOperation.count({ where: { draftId: f.draft.id } }),
+    ).toBe(1);
+    const second = await f.generate(f.draft);
+    expect(second).not.toBe(first);
+    await expect(
+      f.service.execute(
+        {
+          action: "decide",
+          draftId: f.draft.id,
+          revision: 0,
+          operationId: first,
+          field: "overview",
+          decision: "ACCEPTED",
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(
+      (await editorial.get(f.staff, f.draft.id)).document.edits
+        .overviewSelection,
+    ).toBeNull();
+  });
+  it("revalidates retired genres and the current taxonomy at acceptance", async () => {
+    const slug = `editorial-${randomUUID()}`,
+      genre = await db.genre.create({
+        data: {
+          slug,
+          stableId: `genres:${slug}`,
+          name: `Editorial genre ${randomUUID()}`,
+          status: "ACTIVE",
+          mediaTypes: ["MOVIE"],
+        },
+      });
+    const f = await editorialGeneration(),
+      id = await f.generate(f.draft, genre.stableId!);
+    await db.genre.update({
+      where: { id: genre.id },
+      data: {
+        status: "RETIRED",
+        retiredAt: new Date(),
+        revision: { increment: 1 },
+      },
+    });
+    const state = await createEditorialEnrichmentRepository(db).latest(
+      f.staff,
+      f.draft.id,
+    );
+    expect(state!.actionable).toBe(false);
+    await expect(
+      f.service.execute(
+        {
+          action: "decide",
+          draftId: f.draft.id,
+          revision: 0,
+          operationId: id,
+          field: "genre",
+          genreId: genre.stableId,
+          decision: "ACCEPTED",
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(
+      (await editorial.get(f.staff, f.draft.id)).document.edits
+        .canonicalTaxonomy!.genreIds,
+    ).toEqual([]);
+  });
+  it("rejects suggestions without clearing independent provider text, manual genres or keywords", async () => {
+    const f = await editorialGeneration(),
+      edits = structuredClone(f.draft.document.edits);
+    edits.overviewSelection = { source: "PROVIDER", operationId: null };
+    edits.changes.title = { overview: f.draft.document.source.title.overview };
+    edits.canonicalTaxonomy = {
+      genreIds: ["genres:comedy"],
+      keywordIds: ["keywords:survival"],
+      keywordEvidence: [],
+    };
+    const saved = await editorial.save(
+        f.staff,
+        { id: f.draft.id, revision: 0, currentStep: 1, edits },
+        randomUUID(),
+      ),
+      id = await f.generate(saved);
+    const first = await f.service.execute(
+      {
+        action: "decide",
+        draftId: f.draft.id,
+        revision: saved.revision,
+        operationId: id,
+        field: "overview",
+        decision: "REJECTED",
+      },
+      randomUUID(),
+    );
+    const second = await f.service.execute(
+      {
+        action: "decide",
+        draftId: f.draft.id,
+        revision: first.draft!.revision,
+        operationId: id,
+        field: "genre",
+        genreId: "genres:drama",
+        decision: "REJECTED",
+      },
+      randomUUID(),
+    );
+    expect(second.draft!.document.edits.changes.title!.overview).toEqual(
+      edits.changes.title.overview,
+    );
+    expect(second.draft!.document.edits.canonicalTaxonomy).toEqual(
+      edits.canonicalTaxonomy,
+    );
+    expect(
+      await db.aiEnrichmentProposal.findUnique({ where: { operationId: id } }),
+    ).toMatchObject({ status: "REJECTED" });
+  });
+
+  function processor(
+    fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({
+        choices: [
+          { message: { content: '{"marker":"valid"}' }, finish_reason: "stop" },
+        ],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 6,
+          total_tokens: 16,
+          completion_tokens_details: { reasoning_tokens: 4 },
+        },
+      }),
+    ),
+  ) {
+    return {
+      fetch,
+      run: createEnrichmentProcessor({
+        database: db,
+        configuration: () => config,
+        cooldowns: testCooldowns(),
+        fetch,
+        resolveTask: () => ({
+          ...contract,
+          task: "OVERVIEW_GENRES",
+          messages: () => [
+            { role: "user", content: "Return the valid marker." },
+          ],
+        }),
+      }),
+    };
+  }
+  it("processes concurrent and repeated deliveries once, retaining usage and one proposal without editing content", async () => {
+    const f = await operation(),
+      p = processor(),
+      titles = await db.title.count();
+    expect(
+      await Promise.all([p.run(f.operation.id), p.run(f.operation.id)]),
+    ).toEqual(expect.arrayContaining(["completed", "skipped"]));
+    expect(await p.run(f.operation.id)).toBe("skipped");
+    expect(p.fetch).toHaveBeenCalledTimes(1);
+    expect(
+      await db.aiEnrichmentProposal.count({
+        where: { operationId: f.operation.id },
+      }),
+    ).toBe(1);
+    expect(
+      await db.aiProviderAttempt.findFirst({
+        where: { operationId: f.operation.id },
+      }),
+    ).toMatchObject({
+      credentialId: "primary",
+      organizationId: "org_a",
+      projectId: "production",
+      status: "SUCCEEDED",
+      inputTokens: 10,
+      outputTokens: 6,
+      totalTokens: 16,
+      reasoningTokens: 4,
+    });
+    expect((await editorial.get(f.staff, f.draft.id)).document).toEqual(
+      f.draft.document,
+    );
+    expect(await db.title.count()).toBe(titles);
+  });
+  it("recovers committed dispatch intent after publishing fails and safely republishes an uncertain send", async () => {
+    const f = await operation(),
+      failed = vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValue(new Error("unavailable"));
+    expect(
+      await dispatchEnrichments(db, failed, { operationId: f.operation.id }),
+    ).toEqual({ claimed: 1, published: 0 });
+    expect(await execution.claimDispatch(1, 30000, f.operation.id)).toEqual([]);
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { nextDispatchAt: new Date(0) },
+    });
+    const sent = vi.fn(async () => {});
+    expect(
+      await dispatchEnrichments(db, sent, { operationId: f.operation.id }),
+    ).toEqual({ claimed: 1, published: 1 });
+    expect(sent).toHaveBeenCalledWith({
+      version: 1,
+      operationId: f.operation.id,
+    });
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { publishedAt: new Date(0) },
+    });
+    expect(
+      await dispatchEnrichments(db, sent, { operationId: f.operation.id }),
+    ).toEqual({ claimed: 1, published: 1 });
+    const p = processor();
+    await p.run(f.operation.id);
+    await p.run(f.operation.id);
+    expect(p.fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each(["cancelled", "discarded", "stale"])(
+    "skips %s work before making a provider request",
+    async (kind) => {
+      const f = await operation(),
+        p = processor();
+      if (kind === "cancelled")
+        await repo.cancel(
+          f.staff,
+          f.operation.id,
+          randomUUID(),
+          "Cancelled by editor",
+        );
+      else if (kind === "discarded")
+        await editorial.transition(
+          f.staff,
+          f.draft.id,
+          f.draft.revision,
+          "DISCARDED",
+          randomUUID(),
+          "Discarded by editor",
+        );
+      else
+        await db.editorialImportDraft.update({
+          where: { id: f.draft.id },
+          data: { revision: { increment: 1 } },
+        });
+      expect(await p.run(f.operation.id)).toBe("skipped");
+      expect(p.fetch).not.toHaveBeenCalled();
+    },
+  );
+  it("defers an exhausted organization without sleeping or calling it again before the due time", async () => {
+    const f = await operation(),
+      p = processor(
+        vi
+          .fn<typeof globalThis.fetch>()
+          .mockResolvedValue(
+            Response.json(
+              { error: { message: "rate limited" } },
+              { status: 429, headers: { "retry-after": "120" } },
+            ),
+          ),
+      );
+    expect(await p.run(f.operation.id)).toBe("deferred");
+    expect(await p.run(f.operation.id)).toBe("skipped");
+    expect(p.fetch).toHaveBeenCalledTimes(1);
+    expect(
+      await db.aiEnrichmentOperation.findUnique({
+        where: { id: f.operation.id },
+      }),
+    ).toMatchObject({
+      status: "RUNNING",
+      leaseToken: null,
+      dispatchStatus: "PENDING",
+      failureRetryable: true,
+    });
+    expect(
+      await db.aiProviderAttempt.findFirst({
+        where: { operationId: f.operation.id },
+      }),
+    ).toMatchObject({ status: "FAILED", httpStatus: 429, totalTokens: null });
+  });
+  it("schedules credential unavailability without creating a provider attempt", async () => {
+    const f = await operation(),
+      fetch = vi.fn<typeof globalThis.fetch>();
+    const run = createEnrichmentProcessor({
+      database: db,
+      configuration: () => config,
+      cooldowns: {
+        read: (scopes) => Promise.resolve(scopes.map(() => Date.now() + 60000)),
+        extend: async () => {},
+      },
+      fetch,
+      resolveTask: () => ({
+        ...contract,
+        task: "OVERVIEW_GENRES",
+        messages: () => [{ role: "user", content: "Return valid marker." }],
+      }),
+    });
+    expect(await run(f.operation.id)).toBe("deferred");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      await db.aiProviderAttempt.count({
+        where: { operationId: f.operation.id },
+      }),
+    ).toBe(0);
+  });
+  it("stores malformed model output as terminal without bouncing across credentials", async () => {
+    const f = await operation(),
+      p = processor(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+          Response.json({
+            choices: [
+              {
+                message: { content: '{"marker":"wrong"}' },
+                finish_reason: "stop",
+              },
+            ],
+          }),
+        ),
+      );
+    expect(await p.run(f.operation.id)).toBe("failed");
+    expect(await p.run(f.operation.id)).toBe("skipped");
+    expect(p.fetch).toHaveBeenCalledTimes(1);
+    expect(
+      await db.aiEnrichmentProposal.count({
+        where: { operationId: f.operation.id },
+      }),
+    ).toBe(0);
+  });
+  it("does not rebill an interrupted provider attempt", async () => {
+    const f = await operation(),
+      lease = (await execution.claim(f.operation.id))!,
+      p = processor();
+    await execution.beginAttempt(lease, start());
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { leaseExpiresAt: new Date(0) },
+    });
+    expect(await p.run(f.operation.id)).toBe("skipped");
+    expect(p.fetch).not.toHaveBeenCalled();
+    expect(
+      await db.aiEnrichmentOperation.findUnique({
+        where: { id: f.operation.id },
+      }),
+    ).toMatchObject({ status: "FAILED", lastErrorCode: "UNCERTAIN_EXECUTION" });
+  });
+  it("bounds dispatch and execution recovery rather than retrying forever", async () => {
+    const f = await operation();
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { dispatchCount: 20 },
+    });
+    expect(await execution.claimDispatch(1, 30000, f.operation.id)).toEqual([]);
+    expect(
+      await db.aiEnrichmentOperation.findUnique({
+        where: { id: f.operation.id },
+      }),
+    ).toMatchObject({ status: "FAILED", lastErrorCode: "DISPATCH_EXHAUSTED" });
+    const second = await operation();
+    await db.aiEnrichmentOperation.update({
+      where: { id: second.operation.id },
+      data: { leaseEpoch: 8 },
+    });
+    expect(await execution.claim(second.operation.id)).toBeNull();
+    expect(
+      await db.aiEnrichmentOperation.findUnique({
+        where: { id: second.operation.id },
+      }),
+    ).toMatchObject({ status: "FAILED", lastErrorCode: "DELIVERY_EXHAUSTED" });
+  });
+  it("does not let overlapping recovery sweeps steal a fresh dispatch claim for an expired execution", async () => {
+    const f = await operation();
+    await execution.claim(f.operation.id);
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { leaseExpiresAt: new Date(0) },
+    });
+    const results = await Promise.all([
+      execution.claimDispatch(1, 30000, f.operation.id),
+      execution.claimDispatch(1, 30000, f.operation.id),
+    ]);
+    expect(results.flat()).toHaveLength(1);
+  });
+  it("reports a terminal retry budget accurately instead of claiming it was deferred", async () => {
+    const f = await operation();
+    await db.aiEnrichmentOperation.update({
+      where: { id: f.operation.id },
+      data: { leaseEpoch: 7 },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const run = createEnrichmentProcessor({
+      database: db,
+      configuration: () => config,
+      fetch,
+      cooldowns: {
+        read: (scopes) => Promise.resolve(scopes.map(() => Date.now() + 60000)),
+        extend: async () => {},
+      },
+      resolveTask: () => ({
+        ...contract,
+        task: "OVERVIEW_GENRES",
+        messages: () => [{ role: "user", content: "Return valid marker." }],
+      }),
+    });
+    expect(await run(f.operation.id)).toBe("failed");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      await db.aiEnrichmentOperation.findUnique({
+        where: { id: f.operation.id },
+      }),
+    ).toMatchObject({
+      status: "FAILED",
+      lastErrorCode: "DELIVERY_EXHAUSTED",
+      leaseToken: null,
+    });
   });
 
   it("creates a durable draft-linked intent with dynamic taxonomy and atomic audit, without changing draft or Title", async () => {
@@ -662,7 +1574,7 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
       }),
     ).toBe(0);
   });
-  it("does not automatically retry a crashed execution with a persisted rate-limit receipt", async () => {
+  it("recovers a crashed rate-limit response by scheduling it after cooldown without rebilling early", async () => {
     const f = await operation(),
       lease = (await execution.claim(f.operation.id))!,
       a = start();
@@ -686,11 +1598,16 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
         where: { id: f.operation.id },
       }),
     ).toMatchObject({
-      status: "FAILED",
+      status: "RUNNING",
       lastErrorCode: "RATE_LIMIT",
       failureRetryable: true,
       attemptCount: 1,
     });
+    const deferred = await db.aiEnrichmentOperation.findUniqueOrThrow({
+      where: { id: f.operation.id },
+    });
+    expect(deferred.nextDispatchAt.getTime()).toBeGreaterThan(Date.now());
+    expect(deferred.leaseToken).toBeNull();
   });
   it("enforces the active-work constraint and terminal state machine inside PostgreSQL", async () => {
     const f = await operation();

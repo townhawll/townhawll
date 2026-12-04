@@ -2,6 +2,21 @@ import { loadRedisEnvironment } from "@townhawll/config/server-env";
 import { createClient } from "redis";
 type RedisClient = ReturnType<typeof createClient>;
 
+export function createRedisConnection(redisUrl: string) {
+  const { REDIS_URL } = loadRedisEnvironment({ REDIS_URL: redisUrl });
+  const client = createClient({
+    url: REDIS_URL,
+    socket: {
+      connectTimeout: 2_000,
+      reconnectStrategy: (retries) => (retries >= 1 ? false : 100),
+    },
+  });
+  client.on("error", () => {
+    // Callers handle failures. Never log connection strings or Redis command data.
+  });
+  return client;
+}
+
 const globalForCache = globalThis as typeof globalThis & {
   townhawllRedis?: RedisClient;
   townhawllRedisConnection?: Promise<RedisClient>;
@@ -13,17 +28,7 @@ function getClient(): RedisClient {
   }
 
   const { REDIS_URL } = loadRedisEnvironment();
-  const client = createClient({
-    url: REDIS_URL,
-    socket: {
-      connectTimeout: 2_000,
-      reconnectStrategy: (retries) => (retries >= 1 ? false : 100),
-    },
-  });
-
-  client.on("error", () => {
-    // Connection failures are handled by callers. Never log command data here.
-  });
+  const client = createRedisConnection(REDIS_URL);
 
   globalForCache.townhawllRedis = client;
   return client;

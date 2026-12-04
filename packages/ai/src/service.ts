@@ -17,12 +17,16 @@ import {
   type EnrichmentContract,
 } from "./repository.ts";
 import { EnrichmentError } from "./contracts.ts";
+import { dispatchEnrichments, type EnrichmentPublisher } from "./background.ts";
+import { createCloudflareQueuePublisher } from "@townhawll/integrations/cloudflare-queue";
+import { loadQueueProducerEnvironment } from "@townhawll/config/queue-env";
 
 export function createEnrichmentService(dependencies: {
   requireStaff: () => Promise<StaffContext>;
   database?: Database;
   configuration?: () => GroqConfiguration;
   rateLimit?: typeof takeRateLimit;
+  publish?: EnrichmentPublisher;
 }) {
   const logger = createLogger("ai.enrichment");
   const database = async () =>
@@ -85,13 +89,35 @@ export function createEnrichmentService(dependencies: {
           )
         )
           throw new EnrichmentError("INVALID_INPUT");
-        return (await repository()).request(
+        const result = await (
+          await repository()
+        ).request(
           actor,
           input,
           contract,
           { settings: configuration.settings, routing: policy.data },
           requestId,
         );
+        // The intent and audit are already committed. Dispatch failure cannot lose
+        // the operation or roll back editorial state; scheduled recovery retries it.
+        try {
+          await dispatchEnrichments(
+            await database(),
+            dependencies.publish ??
+              createCloudflareQueuePublisher(loadQueueProducerEnvironment()),
+            { operationId: result.operation.id },
+          );
+        } catch {
+          logger.warn(
+            {
+              event: "ai.dispatch.pending",
+              operationId: result.operation.id,
+              requestId,
+            },
+            "AI dispatch will be recovered.",
+          );
+        }
+        return result;
       });
     },
     async cancel(id: string, requestId: string, reason: string) {

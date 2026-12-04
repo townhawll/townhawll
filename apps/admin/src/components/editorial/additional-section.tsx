@@ -1,6 +1,11 @@
 "use client";
 import { Input } from "@townhawll/ui";
-import { editorialField, missing, values } from "@townhawll/content/editorial";
+import {
+  editorialField,
+  editorialRequirements,
+  missing,
+  values,
+} from "@townhawll/content/editorial";
 import {
   Field,
   EditorButton as Button,
@@ -21,14 +26,9 @@ export function AdditionalSection({
 }: SectionProps) {
   const title = candidate.title,
     source = document.source.title.mappings[0]!;
-  const requirements =
-    edits.changes.requirements ??
-    (document.gameSupplement
-      ? values(document.gameSupplement.systemRequirements).map(
-          ({ provenance: _provenance, originalText: _originalText, ...row }) =>
-            row,
-        )
-      : []);
+  const requirements = editorialRequirements({ ...document, edits }, true);
+  const steam = document.gameSupplement;
+  const referenceRows = values(steam?.systemRequirements ?? missing);
   const setRequirements = (rows: typeof requirements) =>
     onChange({ ...edits, changes: { ...edits.changes, requirements: rows } });
   return (
@@ -57,24 +57,32 @@ export function AdditionalSection({
         </div>
       ) : title.type === "SERIES" ? (
         <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
-          <NumberField
-            label="Average runtime (min)"
-            min={1}
-            value={fieldValue(title.metadata.averageEpisodeRuntime)}
-            onChange={(n) =>
-              onChange({
-                ...edits,
-                changes: {
-                  ...edits.changes,
-                  series: {
-                    ...edits.changes.series,
-                    averageEpisodeRuntime:
-                      n === null ? missing : editorialField(n, source),
+          <div className="space-y-2">
+            <NumberField
+              label="Average episode runtime (min)"
+              min={1}
+              value={fieldValue(title.metadata.averageEpisodeRuntime)}
+              onChange={(n) =>
+                onChange({
+                  ...edits,
+                  changes: {
+                    ...edits.changes,
+                    series: {
+                      ...edits.changes.series,
+                      averageEpisodeRuntime:
+                        n === null ? missing : editorialField(n, source),
+                    },
                   },
-                },
-              })
-            }
-          />
+                })
+              }
+            />
+            {title.metadata.averageEpisodeRuntime.state === "known" &&
+              title.metadata.averageEpisodeRuntime.evidence[0] && (
+                <p className="text-xs text-foreground-muted">
+                  {title.metadata.averageEpisodeRuntime.evidence[0]}
+                </p>
+              )}
+          </div>
           <NumberField
             label="Seasons"
             value={fieldValue(title.metadata.numberOfSeasons)}
@@ -196,7 +204,8 @@ export function AdditionalSection({
           </Group>
           <Group title="PC system requirements">
             <p className="text-xs text-foreground-secondary">
-              Steam app:{" "}
+              Steam storefront version:{" "}
+              {steam?.name.state === "known" ? `${steam.name.value} · ` : ""}
               {(document.gameSupplement?.identity.id ??
                 ("game" in candidate
                   ? values(candidate.game.confirmedSteamIdentities)
@@ -205,6 +214,26 @@ export function AdditionalSection({
                   : "")) ||
                 "No confirmed mapping"}
             </p>
+            {referenceRows.length > 0 && (
+              <details className="text-xs text-foreground-secondary">
+                <summary className="cursor-pointer">
+                  View requirements for this Steam app
+                </summary>
+                <p className="mt-2">
+                  These specifications apply to this storefront version and the
+                  listed operating systems. Rows with uncertain edition or
+                  platform matches require manual review.
+                </p>
+                {referenceRows.map((row) => (
+                  <div className="mt-2" key={`${row.platform}:${row.tier}`}>
+                    <p className="font-medium">
+                      {row.platform} · {row.tier}
+                    </p>
+                    <p className="whitespace-pre-wrap">{row.rawText}</p>
+                  </div>
+                ))}
+              </details>
+            )}
             {requirements.map((row, index) => {
               const update = (patch: Partial<typeof row>) =>
                 setRequirements(

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { AnimeChoice } from "./anime-choice";
+import { OverviewEditor } from "./overview-editor";
 import { comparisonKey } from "@townhawll/integrations/normalization";
 import { titlePath } from "@townhawll/content/title-slugs";
 import { editorialSlug } from "@townhawll/content/editorial";
@@ -24,6 +25,7 @@ export function BasicSection({
   edits,
   onChange,
   issuePaths,
+  enrichment,
 }: SectionProps) {
   const title = candidate.title,
     source = document.source.title.mappings[0]!,
@@ -65,16 +67,11 @@ export function BasicSection({
           }
         />
       </div>
-      <TextField
-        label="Description"
-        multiline
-        maxLength={100000}
-        value={fieldValue(title.overview) ?? ""}
-        onChange={(value) =>
-          changeTitle({
-            overview: value.trim() ? editorialField(value, source) : missing,
-          })
-        }
+      <OverviewEditor
+        document={document}
+        edits={edits}
+        onChange={onChange}
+        {...(enrichment ? { enrichment } : {})}
       />
       <AnimeChoice
         value={fieldValue(title.isAnime) ?? null}

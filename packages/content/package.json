@@ -10,8 +10,13 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./editorial-repository": {
+      "browser": null,
+      "default": "./src/editorial/repository.ts"
+    },
     "./taxonomy": "./src/taxonomy/index.ts",
     "./taxonomy-repository": {
+      "workerd": "./src/taxonomy/repository.ts",
       "browser": null,
       "default": "./src/taxonomy/repository.ts"
     },
@@ -28,6 +33,7 @@
     "./duplicates": "./src/duplicates.ts",
     "./editorial-contracts": "./src/editorial/contracts.ts",
     "./editorial": "./src/editorial/document.ts",
+    "./overview-guidance": "./src/editorial/overview-guidance.ts",
     "./editorial-server": {
       "browser": null,
       "default": "./src/editorial/service.ts"

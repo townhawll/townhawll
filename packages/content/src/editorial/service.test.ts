@@ -19,6 +19,8 @@ describe("editorial server authorization", () => {
     const source = handoff();
     for (const operation of [
       () => service.person({}, "request"),
+      () => service.biographies({}, "request"),
+      () => service.biography({}, "request"),
       () => service.list("request"),
       () => service.watchProviders("request"),
       () => service.get("not-a-draft", "request"),
@@ -30,7 +32,7 @@ describe("editorial server authorization", () => {
       () => service.accepted("not-a-draft", 0, "request"),
     ])
       await expect(operation()).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(requireStaff).toHaveBeenCalledTimes(10);
+    expect(requireStaff).toHaveBeenCalledTimes(12);
     expect(rateLimit).not.toHaveBeenCalled();
   });
 });

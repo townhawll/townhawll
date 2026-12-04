@@ -4,6 +4,7 @@ import { Check, Plus, Star, Trash2 } from "lucide-react";
 import { Checkbox } from "@townhawll/ui";
 import {
   editorialProviderVideos,
+  editorialSeasonPromotion,
   editorialVideos,
 } from "@townhawll/content/editorial";
 import { videoCandidateKey } from "@townhawll/integrations/selection";
@@ -39,6 +40,8 @@ export function VideoEditor({ document, edits, onChange }: SectionProps) {
     videos.find((video) => videoCandidateKey(video) === activeKey) ?? videos[0];
   const key = active ? videoCandidateKey(active) : null;
   const selected = key !== null && edits.selectedVideos.includes(key);
+  const assessment = shortlist.find((video) => video.key === key);
+  const seasonal = key !== null && editorialSeasonPromotion(document, key);
   const custom =
     key !== null &&
     !!edits.customVideos?.some((row) => videoCandidateKey(row) === key);
@@ -151,6 +154,25 @@ export function VideoEditor({ document, edits, onChange }: SectionProps) {
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(15rem,1fr)]">
           <div className="min-w-0 space-y-3">
             <VideoPreview video={active} />
+            {seasonal && (
+              <p className="text-xs text-foreground-muted">
+                Season promotion. Available as a supporting video.
+              </p>
+            )}
+            {assessment?.metadataVerified &&
+              assessment.externalEvidence?.title &&
+              assessment.externalEvidence.title !==
+                assessment.candidate.name && (
+                <p className="text-xs text-foreground-muted">
+                  Video source title: {assessment.externalEvidence.title}
+                </p>
+              )}
+            {assessment?.candidate.type.state === "known" &&
+              assessment.candidate.type.certainty === "INFERRED" && (
+                <p className="text-xs text-foreground-muted">
+                  {assessment.candidate.type.evidence[0]}
+                </p>
+              )}
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <TextField
                 label="Video label"
@@ -178,7 +200,9 @@ export function VideoEditor({ document, edits, onChange }: SectionProps) {
               </label>
               <Button
                 variant="ghost"
-                disabled={!selected && edits.selectedVideos.length >= 20}
+                disabled={
+                  seasonal || (!selected && edits.selectedVideos.length >= 20)
+                }
                 aria-pressed={edits.primaryVideoKey === key}
                 onClick={() =>
                   onChange({

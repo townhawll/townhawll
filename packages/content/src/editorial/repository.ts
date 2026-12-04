@@ -1,4 +1,8 @@
 import {
+  verifyNewFranchises,
+  validateFranchiseSelections,
+} from "./franchise-discovery.ts";
+import {
   lockTaxonomy,
   readTaxonomy,
   checkDraftTaxonomy,
@@ -42,8 +46,21 @@ import {
   withEditorialPerson,
   currentEditorialEdits,
   materializeEditorial,
+  editorialContentChanged,
   values,
+  biographyInputField,
+  biographyNeedsPreparation,
+  editPersonBiography,
+  featuredBiographyIssues,
 } from "./document.ts";
+import { randomUUID } from "node:crypto";
+import { personCandidateSchema } from "@townhawll/integrations/catalogue-candidates";
+import { selectedFeaturedCast, selectedFeaturedCrew } from "./contributors.ts";
+import { prepareBiography } from "./biographies.ts";
+import {
+  biographyProposalSchema,
+  type BiographyProposal,
+} from "./biography-contracts.ts";
 
 type Database = typeof import("@townhawll/db").db;
 type Row = Prisma.EditorialImportDraftGetPayload<Record<string, never>>;
@@ -87,7 +104,8 @@ function view(row: Omit<Row, "data"> & { data: unknown }): EditorialDraft {
     creatorId: row.creatorId,
     status:
       row.status === "READY" &&
-      edits.canonical.slug !== parsed.data.edits.canonical.slug
+      (edits.canonical.slug !== parsed.data.edits.canonical.slug ||
+        featuredBiographyIssues({ ...parsed.data, edits }).length > 0)
         ? "WORKING"
         : row.status,
     revision: row.revision,
@@ -97,8 +115,53 @@ function view(row: Omit<Row, "data"> & { data: unknown }): EditorialDraft {
     document: { ...parsed.data, edits },
   };
 }
+// Provider evidence is immutable. Carry only current operations across the
+// revision change so that stale or superseded proposals stay ineligible.
+async function carryFranchiseProposal(
+  tx: Prisma.TransactionClient,
+  draftId: string,
+  revision: number,
+  edits: EditorialDocument["edits"],
+) {
+  const operation = await tx.aiEnrichmentOperation.findFirst({
+    where: { draftId, task: "FRANCHISE_DISCOVERY" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      status: true,
+      draftRevision: true,
+      proposal: { select: { status: true } },
+    },
+  });
+  const review = edits.aiReviews?.find(
+    (item) => item.operationId === operation?.id,
+  );
+  if (
+    operation &&
+    ["PENDING", "RUNNING", "COMPLETED"].includes(operation.status) &&
+    (operation.status !== "COMPLETED" ||
+      operation.proposal?.status === "PENDING") &&
+    (operation.draftRevision === revision || review?.revision === revision)
+  )
+    edits.aiReviews = [
+      ...(edits.aiReviews ?? [])
+        .filter((item) => item.operationId !== operation.id)
+        .slice(-99),
+      {
+        ...(review ?? {
+          operationId: operation.id,
+          overview: null,
+          genres: [],
+          keywords: [],
+        }),
+        revision: revision + 1,
+      },
+    ];
+}
+
 export function createEditorialRepository(database: Database) {
   async function validateAvailability(document: EditorialDocument) {
+    await validateFranchiseSelections(database, document);
     const manual = document.edits.manualWatchProviders ?? [];
     if (!manual.length) return;
     const providers = await database.watchProvider.findMany({
@@ -150,7 +213,9 @@ export function createEditorialRepository(database: Database) {
     });
     const personDetails = document.source.people.map((reference) => {
       const row = mappings.find(
-        (mapping) => mapping.providerPersonId === reference.identity.id,
+        (mapping) =>
+          reference.identity.provider === "TMDB" &&
+          mapping.providerPersonId === reference.identity.id,
       )?.person;
       const cached = document.personDetails?.find(
         (entry) =>
@@ -172,8 +237,13 @@ export function createEditorialRepository(database: Database) {
         existingPersonId: row.id,
         person: {
           ...reference,
+          ...(cached?.person ?? {}),
           name: row.name,
-          biography: field(row.biography),
+          biography: row.biography?.trim()
+            ? field(row.biography)
+            : cached?.person.biography.state === "known"
+              ? cached.person.biography
+              : reference.biography,
           birthday: field(row.birthday?.toISOString().slice(0, 10) ?? null),
           deathday: field(row.deathday?.toISOString().slice(0, 10) ?? null),
           placeOfBirth: field(row.placeOfBirth),
@@ -186,6 +256,362 @@ export function createEditorialRepository(database: Database) {
   async function resolvedView(row: Row): Promise<EditorialDraft> {
     const draft = view(row);
     return { ...draft, document: await resolvePeople(draft.document) };
+  }
+  function featuredPeople(document: EditorialDocument) {
+    const candidate = materializeEditorial(document);
+    return [
+      ...new Map(
+        [
+          ...selectedFeaturedCast(candidate, document.edits.featuredCast),
+          ...selectedFeaturedCrew(candidate, document.edits.featuredCrew),
+        ].map((member) => [
+          providerIdentityKey(member.person.identity),
+          member,
+        ]),
+      ).values(),
+    ];
+  }
+  function proposal(
+    document: EditorialDocument,
+    person: PersonCandidate,
+  ): BiographyProposal {
+    const detail = document.personDetails?.find(
+      (entry) =>
+        providerIdentityKey(entry.person.identity) ===
+        providerIdentityKey(person.identity),
+    );
+    const base = prepareBiography(
+      person,
+      values(document.source.credits).filter(
+        (credit) =>
+          providerIdentityKey(credit.personIdentity) ===
+          providerIdentityKey(person.identity),
+      ),
+    );
+    const catalogue =
+      person.biography.state === "known" &&
+      person.biography.evidence.includes("TOWNHAWLL_EXISTING_PERSON");
+    return biographyProposalSchema.parse({
+      ...base,
+      id: randomUUID(),
+      ...(catalogue
+        ? {
+            text:
+              person.biography.state === "known"
+                ? person.biography.value
+                : null,
+            method: "CATALOGUE",
+            quality: "REUSED",
+            canonicalPersonId: detail?.existingPersonId ?? null,
+            completeness: "PROFESSIONAL_BIOGRAPHY",
+            evidence: [
+              {
+                kind: "CATALOGUE",
+                excerpt:
+                  "Existing catalogue Person biography reused by exact provider mapping.",
+              },
+            ],
+            warnings: [
+              "Existing catalogue biography reused unchanged. Corrections remain draft-only until catalogue persistence.",
+            ],
+          }
+        : {}),
+    });
+  }
+  async function persistPersonDocument(
+    staff: StaffContext,
+    old: Row,
+    document: EditorialDocument,
+    action: string,
+    requestId: string,
+    review?: {
+      personId: string;
+      proposalId: string | null;
+      decision: "ACCEPTED" | "REJECTED";
+    },
+  ) {
+    return database.$transaction(async (tx) => {
+      const changed = await tx.editorialImportDraft.updateMany({
+        where: {
+          id: old.id,
+          revision: old.revision,
+          status: { not: "DISCARDED" },
+        },
+        data: {
+          data: json(document, old.data),
+          status: "WORKING",
+          revision: { increment: 1 },
+          lastEditorId: staff.userId,
+        },
+      });
+      if (changed.count !== 1) throw new EditorialDraftError("CONFLICT");
+      await appendAuditEvent(tx, {
+        actorId: staff.userId,
+        actorRoles: [...staff.roles],
+        action,
+        targetType: "editorialDraft",
+        targetId: old.id,
+        result: "SUCCESS",
+        requestId,
+        changes: {
+          revision: { before: old.revision, after: old.revision + 1 },
+          ...(review ? { biography: review } : {}),
+        },
+      });
+      return view(
+        await tx.editorialImportDraft.findUniqueOrThrow({
+          where: { id: old.id },
+        }),
+      );
+    });
+  }
+  async function biographies(
+    staff: StaffContext,
+    id: string,
+    revision: number,
+    fetchPerson: (id: string, signal?: AbortSignal) => Promise<PersonCandidate>,
+    requestId: string,
+    identity?: ProviderIdentity,
+  ) {
+    const old = await load(staff, id),
+      previous = await resolvedView(old);
+    if (old.revision !== revision) throw new EditorialDraftError("CONFLICT");
+    const savedDocument = editorialDocumentSchema.parse(old.data);
+    const key = identity ? providerIdentityKey(identity) : null;
+    const members = featuredPeople(previous.document).filter(
+      (member) =>
+        key === null || providerIdentityKey(member.person.identity) === key,
+    );
+    if (key !== null && !members.length)
+      throw new EditorialDraftError("INVALID_INPUT");
+    const pending = members
+      .filter((member) =>
+        biographyNeedsPreparation(previous.document, member.person.identity),
+      )
+      .slice(0, 50);
+    if (!pending.length) return previous;
+    let document = previous.document;
+    const signal = AbortSignal.timeout(20000);
+    for (
+      let offset = 0;
+      offset < pending.length && !signal.aborted;
+      offset += 3
+    ) {
+      const prepared = await Promise.all(
+        pending.slice(offset, offset + 3).map(async (member) => {
+          const reference =
+            document.personDetails?.find(
+              (entry) =>
+                providerIdentityKey(entry.person.identity) ===
+                providerIdentityKey(member.person.identity),
+            )?.person ??
+            document.source.people.find(
+              (person) =>
+                providerIdentityKey(person.identity) ===
+                providerIdentityKey(member.person.identity),
+            )!;
+          let person = reference;
+          const existing =
+            reference.biography.state === "known" &&
+            reference.biography.evidence.includes("TOWNHAWLL_EXISTING_PERSON");
+          let failure: string | null = null;
+          if (
+            !existing &&
+            (person.detailStatus !== "AVAILABLE" ||
+              person.aliases === undefined ||
+              person.careerCredits?.state !== "known")
+          ) {
+            try {
+              const fetched = personCandidateSchema.parse(
+                await fetchPerson(person.identity.id, signal),
+              );
+              if (
+                providerIdentityKey(fetched.identity) !==
+                  providerIdentityKey(reference.identity) ||
+                providerIdentityKey(fetched.provenance.identity) !==
+                  providerIdentityKey(reference.identity)
+              )
+                throw new EditorialDraftError("INVALID_SOURCE");
+              person = {
+                ...fetched,
+                media: reference.media,
+                biography:
+                  fetched.biography.state === "known"
+                    ? fetched.biography
+                    : reference.biography,
+              };
+            } catch (error) {
+              failure =
+                error instanceof EditorialDraftError &&
+                error.code === "INVALID_SOURCE"
+                  ? "Provider person identity mismatch; fetched information was ignored."
+                  : "Provider details unavailable; existing verified evidence was retained.";
+            }
+          }
+          const result = proposal(document, person);
+          if (failure) result.warnings.push(failure);
+          return { person, proposal: result };
+        }),
+      );
+      for (const item of prepared) {
+        const existingPersonId =
+          document.personDetails?.find(
+            (entry) =>
+              providerIdentityKey(entry.person.identity) ===
+              providerIdentityKey(item.person.identity),
+          )?.existingPersonId ?? null;
+        document = withEditorialPerson(document, {
+          person: item.person,
+          existingPersonId,
+        });
+        document = {
+          ...document,
+          biographies: [
+            ...(document.biographies ?? []).filter(
+              (row) =>
+                providerIdentityKey(row.identity) !==
+                providerIdentityKey(item.person.identity),
+            ),
+            item.proposal,
+          ],
+        };
+        const key = providerIdentityKey(item.person.identity),
+          saved = savedDocument.edits.changes.people?.find(
+            (person) => providerIdentityKey(person.identity) === key,
+          ),
+          priorProposal = previous.document.biographies?.find(
+            (proposal) => providerIdentityKey(proposal.identity) === key,
+          ),
+          priorPerson =
+            previous.document.personDetails?.find(
+              (row) => providerIdentityKey(row.person.identity) === key,
+            )?.person ??
+            previous.document.source.people.find(
+              (person) => providerIdentityKey(person.identity) === key,
+            );
+        const automaticInput =
+          saved?.biography.state === "known" &&
+          saved.biography.evidence.includes("BIOGRAPHY_INPUT") &&
+          !saved.biography.evidence.includes("EDITORIAL_EDIT") &&
+          (saved.biography.value === priorProposal?.text ||
+            (priorPerson?.biography.state === "known" &&
+              saved.biography.value === priorPerson.biography.value));
+        if (
+          item.proposal.method !== "CATALOGUE" &&
+          (!saved || automaticInput) &&
+          !savedDocument.edits.clearedBiographies?.some(
+            (identity) => providerIdentityKey(identity) === key,
+          )
+        ) {
+          const current =
+            document.edits.changes.people?.find(
+              (person) => providerIdentityKey(person.identity) === key,
+            ) ?? item.person;
+          document = {
+            ...document,
+            edits: {
+              ...document.edits,
+              changes: {
+                ...document.edits.changes,
+                people: [
+                  ...(document.edits.changes.people ?? []).filter(
+                    (person) => providerIdentityKey(person.identity) !== key,
+                  ),
+                  {
+                    ...current,
+                    biography: item.proposal.text
+                      ? {
+                          state: "known" as const,
+                          value: item.proposal.text,
+                          certainty: "PROVIDED" as const,
+                          provenance: item.proposal.provenance,
+                          evidence: ["BIOGRAPHY_INPUT"],
+                        }
+                      : missing,
+                  },
+                ],
+              },
+            },
+          };
+        }
+      }
+    }
+    return persistPersonDocument(
+      staff,
+      old,
+      document,
+      "catalogue.draft.biographies_prepared",
+      requestId,
+    );
+  }
+  async function biography(
+    staff: StaffContext,
+    input: {
+      id: string;
+      revision: number;
+      identity: ProviderIdentity;
+      decision: "ACCEPTED" | "REJECTED";
+    },
+    requestId: string,
+  ) {
+    const old = await load(staff, input.id),
+      previous = await resolvedView(old),
+      document = previous.document;
+    if (old.revision !== input.revision)
+      throw new EditorialDraftError("CONFLICT");
+    const key = providerIdentityKey(input.identity),
+      member = featuredPeople(document).find(
+        (row) => providerIdentityKey(row.person.identity) === key,
+      );
+    if (!member) throw new EditorialDraftError("INVALID_INPUT");
+    const proposed = document.biographies?.find(
+        (row) => providerIdentityKey(row.identity) === key,
+      ),
+      current = biographyInputField(document, member.person);
+    if (
+      input.decision === "ACCEPTED" &&
+      (current.state !== "known" || !current.value.trim())
+    )
+      throw new EditorialDraftError("INVALID_INPUT");
+    const text = current.state === "known" ? current.value.trim() : null;
+    const method =
+      proposed?.text === text
+        ? proposed.method
+        : current.state === "known" &&
+            current.evidence.includes("TOWNHAWLL_EXISTING_PERSON")
+          ? ("CATALOGUE" as const)
+          : ("MANUAL" as const);
+    const edits =
+      input.decision === "ACCEPTED" && text
+        ? editPersonBiography(document.edits, member.person, text)
+        : document.edits;
+    return persistPersonDocument(
+      staff,
+      old,
+      {
+        ...document,
+        edits,
+        biographyReviews: [
+          ...(document.biographyReviews ?? []).filter(
+            (row) => providerIdentityKey(row.identity) !== key,
+          ),
+          {
+            identity: member.person.identity,
+            proposalId: proposed?.id ?? null,
+            decision: input.decision,
+            method,
+            text: input.decision === "ACCEPTED" ? text : null,
+          },
+        ],
+      },
+      "catalogue.draft.biography_reviewed",
+      requestId,
+      {
+        personId: key,
+        proposalId: proposed?.id ?? null,
+        decision: input.decision,
+      },
+    );
   }
   async function person(
     staff: StaffContext,
@@ -231,35 +657,43 @@ export function createEditorialRepository(database: Database) {
       // Enrichment cannot replace the image references on which saved choices depend.
       resolved = {
         existingPersonId: null,
-        person: { ...detailed, media: reference.media },
+        person: {
+          ...detailed,
+          media: reference.media,
+          biography:
+            detailed.biography.state === "known"
+              ? detailed.biography
+              : resolved.person.biography,
+        },
       };
     }
-    const document = withEditorialPerson(previous.document, resolved);
-    return database.$transaction(async (tx) => {
-      const changed = await tx.editorialImportDraft.updateMany({
-        where: { id, revision, status: { not: "DISCARDED" } },
-        data: {
-          data: json(document, old.data),
-          status: "WORKING",
-          revision: { increment: 1 },
-          lastEditorId: staff.userId,
-        },
-      });
-      if (changed.count !== 1) throw new EditorialDraftError("CONFLICT");
-      await appendAuditEvent(tx, {
-        actorId: staff.userId,
-        actorRoles: [...staff.roles],
-        action: "catalogue.draft.person_resolved",
-        targetType: "editorialDraft",
-        targetId: id,
-        result: "SUCCESS",
-        requestId,
-        changes: { revision: { before: revision, after: revision + 1 } },
-      });
-      return view(
-        await tx.editorialImportDraft.findUniqueOrThrow({ where: { id } }),
-      );
-    });
+    let document = withEditorialPerson(previous.document, resolved);
+    const key = providerIdentityKey(identity);
+    if (
+      featuredPeople(document).some(
+        (member) => providerIdentityKey(member.person.identity) === key,
+      ) &&
+      !document.biographyReviews?.some(
+        (review) => providerIdentityKey(review.identity) === key,
+      )
+    ) {
+      document = {
+        ...document,
+        biographies: [
+          ...(document.biographies ?? []).filter(
+            (row) => providerIdentityKey(row.identity) !== key,
+          ),
+          proposal(document, resolved.person),
+        ],
+      };
+    }
+    return persistPersonDocument(
+      staff,
+      old,
+      document,
+      "catalogue.draft.person_resolved",
+      requestId,
+    );
   }
   async function reference(staff: StaffContext, identity: ProviderIdentity) {
     requireImportCreation(staff);
@@ -379,13 +813,32 @@ export function createEditorialRepository(database: Database) {
       edits: unknown;
     },
     requestId: string,
+    aiContext?: { transaction: Prisma.TransactionClient; operationId: string },
   ) {
     const old = await load(staff, input.id),
       previous = await resolvedView(old);
+    if (old.revision !== input.revision)
+      throw new EditorialDraftError("CONFLICT");
     const edits = validateEditorialEdits(previous.document, input.edits),
-      document = { ...previous.document, edits };
+      document = { ...previous.document, edits },
+      contentChanged = editorialContentChanged(previous.document.edits, edits, {
+        ignoreFranchiseDismissals: true,
+      });
+    if (
+      !aiContext &&
+      (JSON.stringify(edits.aiReviews ?? []) !==
+        JSON.stringify(previous.document.edits.aiReviews ?? []) ||
+        (edits.overviewSelection?.source === "AI" &&
+          (previous.document.edits.overviewSelection?.source !== "AI" ||
+            edits.overviewSelection.operationId !==
+              previous.document.edits.overviewSelection.operationId)))
+    )
+      throw new EditorialDraftError("INVALID_INPUT");
+    if (aiContext && !hasPermission(staff.roles, PERMISSION.AI_VERIFY))
+      throw new EditorialDraftError("FORBIDDEN");
+    await verifyNewFranchises(document, previous.document);
     await validateAvailability(document);
-    return database.$transaction(async (tx) => {
+    const persist = async (tx: Prisma.TransactionClient) => {
       await lockTaxonomy(tx);
       checkDraftTaxonomy(
         edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
@@ -393,6 +846,8 @@ export function createEditorialRepository(database: Database) {
         document.source.title.type,
         await readTaxonomy(tx),
       );
+      if (!contentChanged || aiContext)
+        await carryFranchiseProposal(tx, old.id, input.revision, edits);
       const changed = await tx.editorialImportDraft.updateMany({
         where: {
           id: old.id,
@@ -417,6 +872,18 @@ export function createEditorialRepository(database: Database) {
         result: "SUCCESS",
         requestId,
         changes: {
+          ...(JSON.stringify(previous.document.edits.overviewSelection) !==
+            JSON.stringify(edits.overviewSelection) ||
+          JSON.stringify(previous.document.edits.changes.title?.overview) !==
+            JSON.stringify(edits.changes.title?.overview)
+            ? {
+                overview: {
+                  source: edits.overviewSelection?.source ?? "UNRESOLVED",
+                  operationId: edits.overviewSelection?.operationId ?? null,
+                  changed: true,
+                },
+              }
+            : {}),
           ...(JSON.stringify(
             previous.document.edits.canonicalTaxonomy?.genreIds ?? [],
           ) !== JSON.stringify(edits.canonicalTaxonomy?.genreIds ?? [])
@@ -439,6 +906,18 @@ export function createEditorialRepository(database: Database) {
                 },
               }
             : {}),
+          ...(JSON.stringify(
+            previous.document.edits.dismissedFranchiseLeads ?? [],
+          ) !== JSON.stringify(edits.dismissedFranchiseLeads ?? [])
+            ? {
+                dismissedFranchiseLeads: {
+                  before:
+                    previous.document.edits.dismissedFranchiseLeads?.length ??
+                    0,
+                  after: edits.dismissedFranchiseLeads?.length ?? 0,
+                },
+              }
+            : {}),
           revision: { before: input.revision, after: input.revision + 1 },
           currentStep: { before: old.currentStep, after: input.currentStep },
           editorialStatus: { before: old.status, after: "WORKING" },
@@ -449,7 +928,10 @@ export function createEditorialRepository(database: Database) {
           where: { id: old.id },
         }),
       );
-    });
+    };
+    return aiContext
+      ? persist(aiContext.transaction)
+      : database.$transaction(persist);
   }
   async function transition(
     staff: StaffContext,
@@ -565,6 +1047,8 @@ export function createEditorialRepository(database: Database) {
       });
     },
     person,
+    biographies,
+    biography,
     reference,
     active,
     create,

@@ -10,7 +10,13 @@ import type { createEditorialService } from "@townhawll/content/editorial-server
 export function createEditorialHandler(
   service: Pick<
     ReturnType<typeof createEditorialService>,
-    "get" | "save" | "review" | "discard" | "person"
+    | "get"
+    | "save"
+    | "review"
+    | "discard"
+    | "person"
+    | "biographies"
+    | "biography"
   >,
 ) {
   return async function POST(request: Request) {
@@ -56,6 +62,8 @@ export function createEditorialHandler(
         updatedAt: draft.updatedAt,
         edits: draft.document.edits,
         personDetails: draft.document.personDetails,
+        biographies: draft.document.biographies,
+        biographyReviews: draft.document.biographyReviews,
       });
       let data: unknown;
       if (value.action === "save")
@@ -72,6 +80,10 @@ export function createEditorialHandler(
         );
       else if (value.action === "person")
         data = receipt(await service.person(value, requestId));
+      else if (value.action === "biographies")
+        data = receipt(await service.biographies(value, requestId));
+      else if (value.action === "biography")
+        data = receipt(await service.biography(value, requestId));
       else if (value.action === "review") {
         const result = await service.review(value, requestId);
         data = { draft: receipt(result.draft), review: result.review };
@@ -98,7 +110,7 @@ export function createEditorialHandler(
                 ? 403
                 : safe.code === "NOT_FOUND"
                   ? 404
-                  : safe.code === "CONFLICT" || safe.code === "IN_USE"
+                  : ["CONFLICT", "IN_USE", "NOT_READY"].includes(safe.code)
                     ? 409
                     : safe.code === "RATE_LIMITED"
                       ? 429

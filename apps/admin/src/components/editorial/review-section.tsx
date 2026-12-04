@@ -1,5 +1,6 @@
 "use client";
 import { taxonomyTerm } from "@townhawll/content/taxonomy";
+import { providerIdentityKey } from "@townhawll/integrations/identity";
 import { editorialSlug } from "@townhawll/content/editorial";
 import { titlePath } from "@townhawll/content/title-slugs";
 import type {
@@ -10,6 +11,8 @@ import {
   editorialIssueStep,
   editorialMediaOptions,
   values,
+  selectedFeaturedCrew,
+  selectedFeaturedCast,
 } from "@townhawll/content/editorial";
 import { providerPreviewImageUrl } from "@townhawll/integrations/media-urls";
 import {
@@ -17,6 +20,7 @@ import {
   countryName,
 } from "@townhawll/integrations/normalization";
 import { PreviewImage } from "../content-import/preview-image";
+import { ContributorPortrait } from "./contributor-portrait";
 import {
   TextField,
   SectionHeading,
@@ -27,6 +31,12 @@ import {
 
 function findingLabel(code: string) {
   const labels: Record<string, string> = {
+    FEATURED_BIOGRAPHY_REQUIRED:
+      "Write and accept a biography for each featured contributor in People & links.",
+    FEATURED_BIOGRAPHY_ACCEPTANCE_REQUIRED:
+      "Accept the current biography for each featured contributor in People & links.",
+    OVERVIEW_SELECTION_REQUIRED:
+      "Choose a provider, AI or custom overview in Basics.",
     TAXONOMY_UNAVAILABLE:
       "Remove or replace retired or unavailable taxonomy selections in Classification.",
     TAXONOMY_NOT_APPLICABLE:
@@ -152,10 +162,69 @@ export function ReviewSection({
             ? candidate.title.overview.value.slice(0, 600)
             : "No description supplied."}
         </p>
+        <p className="text-xs text-foreground-muted">
+          Overview source:{" "}
+          {edits.overviewSelection?.source === "PROVIDER"
+            ? document.source.title.identity.provider
+            : edits.overviewSelection?.source === "AI"
+              ? "AI, reviewed by an editor"
+              : edits.overviewSelection?.source === "CUSTOM"
+                ? "Custom editorial text"
+                : "Not selected"}
+        </p>
         <Button size="sm" variant="ghost" onClick={() => onStep(1)}>
           Edit basics
         </Button>
       </Group>
+      {candidate.title.type !== "GAME" &&
+        (["cast", "crew"] as const).map((kind) => {
+          const selected =
+            kind === "cast"
+              ? selectedFeaturedCast(candidate, edits.featuredCast)
+              : selectedFeaturedCrew(candidate, edits.featuredCrew);
+          return (
+            <Group key={kind} title={`Featured ${kind}`}>
+              <ol className="space-y-1 text-[13px]">
+                {selected.map((member, index) => (
+                  <li
+                    key={providerIdentityKey(member.person.identity)}
+                    className="flex items-center gap-2"
+                  >
+                    <ContributorPortrait
+                      person={member.person}
+                      selectedMedia={edits.selectedMedia}
+                      name={member.person.name}
+                    />
+                    <div>
+                      {index + 1}. {member.person.name}{" "}
+                      <span className="text-foreground-muted">
+                        ·{" "}
+                        {[
+                          ...new Set(
+                            member.credits.map(
+                              (credit) =>
+                                (kind === "cast"
+                                  ? credit.characterName
+                                  : credit.job) ?? credit.type.toLowerCase(),
+                            ),
+                          ),
+                        ].join(" · ")}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {!selected.length && (
+                <p className="text-xs text-foreground-muted">
+                  No featured {kind} selected.
+                </p>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => onStep(5)}>
+                Edit featured {kind}
+              </Button>
+            </Group>
+          );
+        })}
       <Group title="Selected media">
         <div className="flex flex-wrap gap-3">
           {media.map((option) => (
@@ -270,9 +339,16 @@ export function ReviewSection({
             People: {candidate.people.length} · Credits:{" "}
             {values(candidate.credits).length}
           </p>
+          <p>Companies: {values(candidate.companies).length}</p>
           <p>
-            Companies: {values(candidate.companies).length} · Franchises:{" "}
-            {values(candidate.franchises).length}
+            Franchises:{" "}
+            {[
+              ...values(candidate.franchises),
+              ...(edits.catalogueFranchises ?? []),
+              ...(edits.externalFranchises ?? []),
+            ]
+              .map(({ name }) => name)
+              .join(", ") || "None selected"}
           </p>
           <p>
             {candidate.title.type === "GAME"
@@ -410,6 +486,8 @@ export function ReviewSection({
                 className="flex items-center justify-between gap-3 text-[13px] text-danger"
                 key={`e-${index}`}
               >
+                {issue.path.endsWith(".biography") &&
+                  `${candidate.people[Number(issue.path.split(".")[1])]?.name ?? "Contributor"}: `}
                 {findingLabel(issue.code)}
                 <Button
                   size="sm"

@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/contracts.ts",
     "./server": {
+      "workerd": "./src/server.ts",
       "browser": null,
       "default": "./src/server.ts"
     }

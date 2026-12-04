@@ -10,6 +10,7 @@ import {
 import { providerIdentityKey } from "@townhawll/integrations/identity";
 import type { EditorialMediaOption } from "@townhawll/content/editorial";
 import { VideoEditor } from "./video-editor";
+import { ImagePreviewDialog } from "./image-preview-dialog";
 import { PreviewImage } from "../content-import/preview-image";
 import {
   EditorButton as Button,
@@ -227,34 +228,19 @@ export function MediaSection({
         candidate={candidate}
         onChange={onChange}
       />
-      <dialog
-        ref={dialog}
-        className="m-auto w-[min(52rem,94vw)] max-h-[90dvh] overflow-y-auto rounded-lg border border-border-default bg-surface-1 p-5 text-foreground shadow-overlay backdrop:bg-black/70"
-        aria-label="Image preview"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) dialog.current?.close();
-        }}
+      <ImagePreviewDialog
+        dialogRef={dialog}
+        image={
+          preview && {
+            heading: `Inspect ${preview.purpose.replaceAll("_", " ")}`,
+            src: providerPreviewImageUrl(preview.image, "preview"),
+            alt: "Larger provider preview",
+            hero: preview.purpose === "HERO_ART",
+          }
+        }
       >
         {preview && (
           <>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="font-semibold">
-                Inspect {preview.purpose.replaceAll("_", " ")}
-              </h3>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => dialog.current?.close()}
-              >
-                Close
-              </Button>
-            </div>
-            <PreviewImage
-              className="mx-auto max-h-[60dvh] w-full max-w-xl"
-              hero={preview.purpose === "HERO_ART"}
-              src={providerPreviewImageUrl(preview.image, "preview")}
-              title="Larger provider preview"
-            />
             <p className="mt-4 text-sm leading-6 text-foreground-secondary">
               {preview.reason}
             </p>
@@ -265,7 +251,7 @@ export function MediaSection({
             </p>
           </>
         )}
-      </dialog>
+      </ImagePreviewDialog>
     </div>
   );
 }

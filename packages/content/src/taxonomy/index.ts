@@ -160,10 +160,9 @@ export function approvedGenres(
       (term.mediaTypes as readonly string[]).includes(type),
   );
 }
-export function approvedKeywords(
-  type: TaxonomyMediaType,
-  terms: readonly TaxonomyTerm[] = [],
-): readonly TaxonomyTerm[] {
+export function approvedKeywords<
+  T extends Pick<TaxonomyTerm, "id" | "status" | "mediaTypes"> = TaxonomyTerm,
+>(type: TaxonomyMediaType, terms: readonly T[] = []): readonly T[] {
   return terms.filter(
     (term) =>
       term.id.startsWith("keywords:") &&

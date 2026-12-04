@@ -10,13 +10,16 @@ import {
   missing,
   editorialRequirements,
   editorialIssueStep,
+  editorialContentChanged,
+  editorialPersonPortrait,
 } from "./document.ts";
 import { reviewEditorialDocument, duplicateFingerprint } from "./service.ts";
 import { EDITORIAL_STEPS, editorialDocumentSchema } from "./contracts.ts";
 import { recommendCatalogueMedia } from "@townhawll/integrations/selection";
 import type { MediaCandidate } from "@townhawll/integrations/contracts";
-import { handoff } from "./fixtures.ts";
+import { handoff, personFixture } from "./fixtures.ts";
 import type { DuplicateCheckResult } from "../contracts.ts";
+import { normalizeSteamApp } from "../../../integrations/src/providers/steam/normalize.ts";
 
 const clear: DuplicateCheckResult = {
   exact: [],
@@ -24,6 +27,114 @@ const clear: DuplicateCheckResult = {
   truncated: false,
 };
 describe("editorial documents", () => {
+  it("uses only a person's eligible portraits and prefers the explicitly selected one", () => {
+    const person = personFixture(),
+      image = (id: string): MediaCandidate => ({
+        owner: { kind: "PERSON", identity: person.identity },
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerAssetId: `/${id}.jpg`,
+        sourceUrl: `https://image.tmdb.org/t/p/original/${id}.jpg`,
+        width: 300,
+        height: 450,
+        languageCode: null,
+        provenance: person.provenance,
+      });
+    const first = image("first"),
+      chosen = image("chosen");
+    person.media = editorialField(
+      [
+        {
+          ...image("wrong-owner"),
+          owner: {
+            kind: "PERSON",
+            identity: { provider: "TMDB", entity: "person", id: "999" },
+          },
+        },
+        {
+          ...image("unsafe"),
+          sourceUrl: "https://untrusted.example/portrait.jpg",
+        },
+        first,
+        chosen,
+      ],
+      person.provenance,
+    );
+    expect(editorialPersonPortrait(person, [])).toEqual(first);
+    const key = editorialMediaOptions({
+      ...handoff().candidate,
+      people: [person],
+    }).find(
+      (option) => option.image.providerAssetId === chosen.providerAssetId,
+    )!.key;
+    expect(
+      editorialPersonPortrait(person, [{ key, purpose: "PERSON_IMAGE" }]),
+    ).toEqual(chosen);
+    expect(editorialPersonPortrait(undefined, [])).toBeNull();
+    expect(
+      editorialPersonPortrait({ ...person, media: missing }, []),
+    ).toBeNull();
+  });
+  it("distinguishes wizard progress from content and proposal decisions", () => {
+    const before = initialEditorialDocument(handoff()).edits;
+    expect(
+      editorialContentChanged(before, {
+        ...before,
+        visitedSteps: [1, 2, 3],
+        completedSteps: [1, 2],
+      }),
+    ).toBe(false);
+    expect(
+      editorialContentChanged(before, {
+        ...before,
+        canonical: { ...before.canonical, title: "A manual correction" },
+      }),
+    ).toBe(true);
+    expect(
+      editorialContentChanged(before, {
+        ...before,
+        aiReviews: [
+          {
+            operationId: crypto.randomUUID(),
+            revision: 1,
+            overview: "ACCEPTED",
+            genres: [],
+            keywords: [],
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+  it("saves unresolved overviews but requires an explicit source at review and upgrades legacy manual edits", () => {
+    const document = initialEditorialDocument(handoff());
+    document.source.title.overview = editorialField(
+      "A provider description for explicit review and source selection.",
+      document.source.title.mappings[0]!,
+    );
+    expect(
+      validateEditorialEdits(document, document.edits).overviewSelection,
+    ).toBeNull();
+    expect(
+      reviewEditorialDocument(document, clear).errors.map(
+        (issue) => issue.code,
+      ),
+    ).toContain("OVERVIEW_SELECTION_REQUIRED");
+    delete document.edits.overviewSelection;
+    document.edits.changes.title = {
+      overview: editorialField(
+        "A manually edited overview from an older saved draft.",
+        document.source.title.mappings[0]!,
+      ),
+    };
+    const edits = validateEditorialEdits(document, document.edits);
+    expect(edits.overviewSelection).toEqual({
+      source: "CUSTOM",
+      operationId: null,
+    });
+    expect(edits.changes.title!.overview).toEqual(
+      document.edits.changes.title.overview,
+    );
+  });
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "allows saving an unfinished %s but requires an explicit anime decision at final review",
     (type) => {
@@ -438,6 +549,12 @@ describe("editorial documents", () => {
         source,
       );
       document.source.franchises = structuredClone(original);
+      expect(materializeEditorial(document).franchises).toMatchObject({
+        value: [],
+      });
+      expect(
+        acceptedEditorialSubmission(document).candidate.franchises,
+      ).toMatchObject({ value: [] });
       document.edits.changes.franchises = editorialField(references, source);
       document.edits = validateEditorialEdits(document, document.edits);
       const restored = editorialDocumentSchema.parse(
@@ -504,6 +621,95 @@ describe("editorial documents", () => {
     });
     document.edits.changes.requirements[0]!.ramMb = 8192;
     expect(editorialRequirements(document)[0]?.ramMb).toBe(8192);
+  });
+  it.each([
+    ["Grand Theft Auto V", "Grand Theft Auto V Legacy", "271590"],
+    [
+      "The Witcher 3: Wild Hunt",
+      "The Witcher 3: Wild Hunt — Remastered",
+      "292030",
+    ],
+  ])(
+    "keeps requirements for %s storefront variants as reference only",
+    (title, name, id) => {
+      const source = handoff("GAME");
+      source.candidate.title.title = title;
+      const supplement = normalizeSteamApp(
+        {
+          steam_appid: Number(id),
+          name,
+          type: "game",
+          pc_requirements: {
+            minimum: "<p>Storage: 60 SSD GB available space</p>",
+          },
+        },
+        { provider: "STEAM", entity: "app", id },
+        source.generatedAt,
+        "US",
+      );
+      source.gameSupplement = supplement;
+      const document = initialEditorialDocument(source);
+      expect(supplement.systemRequirements).toMatchObject({
+        state: "known",
+        value: [{ storageMb: 61440 }],
+      });
+      expect(editorialRequirements(document)).toEqual([]);
+      if (supplement.systemRequirements.state !== "known")
+        throw Error("Expected storefront requirements");
+      const {
+        provenance: _provenance,
+        originalText: _originalText,
+        ...row
+      } = supplement.systemRequirements.value[0]!;
+      document.edits.changes.requirements = [row];
+      expect(editorialRequirements(document)).toEqual([]);
+      document.edits.changes.requirements = [{ ...row, source: "EDITORIAL" }];
+      expect(editorialRequirements(document)).toHaveLength(1);
+    },
+  );
+  it("retains requirements for the exact storefront version and rejects conflicting platform evidence", () => {
+    const source = handoff("GAME");
+    source.candidate.title.title = "Grand Theft Auto V Enhanced";
+    source.gameSupplement = normalizeSteamApp(
+      {
+        steam_appid: 3240220,
+        name: "Grand Theft Auto V Enhanced",
+        type: "game",
+        platforms: { windows: true, mac: false, linux: true },
+        pc_requirements: {
+          minimum:
+            "<p>OS: Windows 11</p><p>Storage: 105 GB available space</p>",
+        },
+        mac_requirements: { minimum: "<p>OS: macOS 14</p>" },
+        linux_requirements: { minimum: "<p>OS: Windows 11</p>" },
+      },
+      { provider: "STEAM", entity: "app", id: "3240220" },
+      source.generatedAt,
+      "US",
+    );
+    const document = initialEditorialDocument(source);
+    const [row] = editorialRequirements(document);
+    expect([row]).toMatchObject([
+      {
+        platform: "WINDOWS",
+        tier: "MINIMUM",
+        storageMb: 107520,
+        source: "Steam Store · app 3240220 · Grand Theft Auto V Enhanced",
+      },
+    ]);
+    document.edits.changes.requirements = [
+      {
+        ...row!,
+        source: "Steam Store · app 271590 · Grand Theft Auto V Legacy",
+      },
+    ];
+    expect(editorialRequirements(document)).toEqual([]);
+    document.edits.changes.requirements = [
+      { ...row!, source: "Steam Store", rawText: "Legacy requirements" },
+    ];
+    expect(editorialRequirements(document)).toEqual([]);
+    document.edits.changes.requirements = [{ ...row!, source: "Steam Store" }];
+    expect(editorialRequirements(document)).toEqual([row]);
   });
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "initializes %s without pretending recommendations are accepted",

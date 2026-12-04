@@ -9,9 +9,15 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./queue-env": {
+      "workerd": "./src/queue-env.ts",
+      "browser": null,
+      "default": "./src/queue-env.ts"
+    },
     "./server-env": "./src/server-env.ts",
     "./public-env": "./src/public-env.ts",
     "./groq-env": {
+      "workerd": "./src/groq-env.ts",
       "browser": null,
       "default": "./src/groq-env.ts"
     }

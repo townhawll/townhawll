@@ -1,4 +1,8 @@
 import {
+  catalogueFranchisesSchema,
+  externalFranchisesSchema,
+} from "./franchise-contracts.ts";
+import {
   canonicalTaxonomySchema,
   emptyTaxonomySelection,
   taxonomySelectionIssues,
@@ -43,6 +47,8 @@ const submissionSchema = z
   .strictObject({
     // A reviewed transport envelope, separate from provider output and not a persistence input.
     candidate: sourceSchema,
+    externalFranchises: externalFranchisesSchema.optional(),
+    catalogueFranchises: catalogueFranchisesSchema.optional(),
     canonicalTaxonomy: canonicalTaxonomySchema.default(emptyTaxonomySelection),
     manualWatchProviders: z
       .array(manualWatchAvailabilitySchema)

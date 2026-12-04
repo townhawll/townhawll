@@ -1,6 +1,11 @@
 import type { TitleDetailsCandidate } from "@townhawll/integrations/catalogue-candidates";
 import type { EditorialCandidate, EditorialDocument } from "./contracts.ts";
-import { classifyVideoLabel } from "@townhawll/integrations/selection";
+import {
+  classifyVideoLabel,
+  isSeasonPromotion,
+  providerVideoTitleConflict,
+  selectionContext,
+} from "@townhawll/integrations/selection";
 
 /** Product scope for editorial availability. Original provider evidence stays in source. */
 export function indiaWatchProviders(
@@ -92,13 +97,26 @@ export function parseEditorialVideoUrl(
   return null;
 }
 
-/** A short editorial shortlist, rather than the provider's complete video inventory. */
-export function editorialProviderVideos(document: EditorialDocument) {
+export function eligibleEditorialProviderVideos(document: EditorialDocument) {
   const selection = document.source.recommendations?.video;
-  const all = [
+  const { names } = selectionContext(document.source.title);
+  return [
     ...(selection?.recommended ? [selection.recommended] : []),
     ...(selection?.alternatives ?? []),
-  ];
+  ].filter(
+    (video) =>
+      !providerVideoTitleConflict(
+        video.metadataVerified
+          ? (video.externalEvidence?.title ?? "")
+          : (video.candidate.name ?? ""),
+        names,
+      ),
+  );
+}
+
+/** A short editorial shortlist, rather than the provider's complete video inventory. */
+export function editorialProviderVideos(document: EditorialDocument) {
+  const all = eligibleEditorialProviderVideos(document);
   const shortlist = all.filter(
     (video) =>
       !!classifyVideoLabel(video.candidate.name ?? "") &&
@@ -114,12 +132,35 @@ export function editorialProviderVideos(document: EditorialDocument) {
   );
   const chosen = new Map<string, (typeof all)[number]>();
   for (const category of ["TRAILER", "TEASER", "GAMEPLAY"]) {
-    const video = shortlist.find((v) => v.category === category);
+    const video = shortlist.find(
+      (v) =>
+        v.category === category && !editorialSeasonPromotion(document, v.key),
+    );
     if (video) chosen.set(video.key, video);
+    const seasonal = shortlist.find(
+      (v) =>
+        v.category === category && editorialSeasonPromotion(document, v.key),
+    );
+    if (seasonal) chosen.set(seasonal.key, seasonal);
   }
   // Keep already saved selections editable even when they fall outside the shortlist.
   for (const video of all)
     if (document.edits.selectedVideos.includes(video.key))
       chosen.set(video.key, video);
   return [...chosen.values()];
+}
+export function editorialSeasonPromotion(
+  document: EditorialDocument,
+  key: string,
+) {
+  if (document.source.title.type !== "SERIES") return false;
+  const match = eligibleEditorialProviderVideos(document).find(
+    (video) => video.key === key,
+  );
+  return (
+    !!match &&
+    [match.candidate.name, match.externalEvidence?.title].some(
+      (label) => label && isSeasonPromotion(label),
+    )
+  );
 }

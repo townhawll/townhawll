@@ -26,7 +26,10 @@
     "TOWNHAWLL_DB_INTEGRATION",
     "GROQ_CREDENTIALS_JSON",
     "GROQ_MODEL",
-    "GROQ_MODEL_PRICING_JSON"
+    "GROQ_MODEL_PRICING_JSON",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_QUEUES_API_TOKEN",
+    "AI_ENRICHMENT_QUEUE_ID"
   ],
   "tasks": {
     "build": {
@@ -99,9 +102,41 @@
       "env": ["NEXT_PUBLIC_SENTRY_DSN_ADMIN"],
       "persistent": true
     },
+    "@townhawll/workers#dev": {
+      "cache": false,
+      "env": [
+        "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+        "WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE"
+      ],
+      "persistent": true
+    },
     "@townhawll/ai#test": {
       "dependsOn": ["^test"],
       "cache": false,
+      "outputs": []
+    },
+    "@townhawll/workers#build": {
+      "dependsOn": ["@townhawll/db#generate"],
+      "outputs": ["dist/**"]
+    },
+    "@townhawll/workers#test": {
+      "dependsOn": ["@townhawll/db#generate", "@townhawll/ai#test"],
+      "env": [
+        "TOWNHAWLL_WORKER_INTEGRATION",
+        "WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+        "TOWNHAWLL_AI_LIVE",
+        "TOWNHAWLL_EDITORIAL_AI_LIVE",
+        "TOWNHAWLL_KEYWORD_AI_LIVE",
+        "AI_STAGING_DATABASE_URL",
+        "AI_STAGING_ACTOR_ID",
+        "AI_STAGING_DRAFT_ID",
+        "CLOUDFLARE_API_TOKEN"
+      ],
+      "cache": false,
+      "outputs": []
+    },
+    "@townhawll/workers#typecheck": {
+      "dependsOn": ["^typecheck", "@townhawll/db#generate"],
       "outputs": []
     }
   }

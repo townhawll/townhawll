@@ -1,3 +1,12 @@
+import { z } from "zod";
+import { providerDiscovery } from "../discovery-providers.ts";
+import { franchiseNameKey } from "./franchise-evidence.ts";
+import {
+  discoverGameAdaptation,
+  discoverFranchiseMembers,
+  searchCatalogueFranchises,
+  searchExternalFranchises,
+} from "./franchise-discovery.ts";
 import { TaxonomyError } from "../taxonomy/contracts.ts";
 import { readTaxonomy } from "../taxonomy/repository.ts";
 import type { TaxonomySnapshot } from "../taxonomy/index.ts";
@@ -22,6 +31,8 @@ import {
   materializeEditorial,
   validateEditorialEdits,
   editorialRequirements,
+  currentEditorialEdits,
+  featuredBiographyIssues,
 } from "./document.ts";
 import {
   draftIdSchema,
@@ -59,7 +70,11 @@ export function reviewEditorialDocument(
     );
   const submission = acceptedEditorialSubmission(document),
     accepted = validateImportSubmission(submission, taxonomy);
-  const errors = [...report.errors, ...accepted.errors],
+  const errors = [
+      ...report.errors,
+      ...accepted.errors,
+      ...featuredBiographyIssues(document),
+    ],
     warnings = [
       ...report.warnings,
       ...accepted.warnings,
@@ -68,16 +83,38 @@ export function reviewEditorialDocument(
       ),
     ];
   if (
-    document.edits.changes.requirements?.length &&
     editorialRequirements(document).length <
-      document.edits.changes.requirements.length
+    editorialRequirements(document, true).length
   )
     warnings.push({
       code: "EMPTY_REQUIREMENT_TIERS_OMITTED",
       path: "changes.requirements",
     });
+  if (
+    document.gameSupplement?.systemRequirements.state === "known" &&
+    editorialRequirements({
+      ...document,
+      edits: {
+        ...document.edits,
+        changes: { ...document.edits.changes, requirements: undefined },
+      },
+    }).length < document.gameSupplement.systemRequirements.value.length
+  )
+    warnings.push({
+      code: "STEAM_REQUIREMENT_SCOPE_UNCONFIRMED",
+      path: "gameSupplement",
+    });
   if (!document.edits.canonical.title.trim())
     errors.push({ code: "CANONICAL_TITLE_REQUIRED", path: "canonical.title" });
+  if (
+    (document.source.title.overview.state === "known" ||
+      candidate.title.overview.state === "known") &&
+    !currentEditorialEdits(document).overviewSelection
+  )
+    errors.push({
+      code: "OVERVIEW_SELECTION_REQUIRED",
+      path: "changes.title.overview",
+    });
   if (candidate.title.isAnime.state !== "known")
     errors.push({
       code: "ANIME_SELECTION_REQUIRED",
@@ -121,13 +158,20 @@ export function reviewEditorialDocument(
   };
 }
 interface Dependencies {
-  fetchPerson?: (id: string) => Promise<PersonCandidate>;
+  fetchPerson?: (id: string, signal?: AbortSignal) => Promise<PersonCandidate>;
   requireStaff(): Promise<StaffContext>;
   repository?: ReturnType<typeof createEditorialRepository>;
   rateLimit?: typeof takeRateLimit;
 }
 export function createEditorialService(dependencies: Dependencies) {
   const logger = createLogger("content.editorial");
+  const fetchBiographyPerson = (id: string, signal?: AbortSignal) =>
+    dependencies.fetchPerson
+      ? dependencies.fetchPerson(id, signal)
+      : (tmdbPeople ??= createTmdbAdapter()).getPerson(id, {
+          careerCredits: true,
+          ...(signal ? { signal } : {}),
+        });
   async function evaluate(draft: EditorialDraft) {
     const { db } = await import("@townhawll/db"),
       candidate = materializeEditorial(draft.document);
@@ -205,6 +249,105 @@ export function createEditorialService(dependencies: Dependencies) {
     }
   }
   return {
+    lookupFranchiseSpinOff: (id: string, input: unknown, requestId: string) =>
+      run("franchises", requestId, async (staff, repository) => {
+        const lead = z
+          .strictObject({
+            title: z.string().trim().min(2).max(100),
+            type: z.enum(["MOVIE", "SERIES", "GAME"]),
+            year: z.number().int().min(1800).max(2100).nullable(),
+          })
+          .safeParse(input);
+        if (!draftIdSchema.safeParse(id).success || !lead.success)
+          throw new EditorialDraftError("INVALID_INPUT");
+        const draft = await repository.get(staff, id);
+        const { title, type, year } = lead.data;
+        const key = franchiseNameKey(title);
+        const { summaries } = await providerDiscovery.search(type, title, 1);
+        return summaries
+          .filter(
+            (summary) =>
+              (franchiseNameKey(summary.title) === key ||
+                (summary.originalTitle &&
+                  franchiseNameKey(summary.originalTitle) === key)) &&
+              (year === null ||
+                originalReleaseYear(summary.releaseDate) === year) &&
+              (summary.identity.provider !==
+                draft.document.source.title.identity.provider ||
+                summary.identity.entity !==
+                  draft.document.source.title.identity.entity ||
+                summary.identity.id !==
+                  draft.document.source.title.identity.id),
+          )
+          .slice(0, 4)
+          .map(({ identity, title, releaseDate }) => ({
+            identity,
+            title,
+            year: originalReleaseYear(releaseDate),
+          }));
+      }),
+    franchiseAdaptation: (id: string, requestId: string) =>
+      run("franchises", requestId, async (staff, repository) => {
+        if (!draftIdSchema.safeParse(id).success)
+          throw new EditorialDraftError("INVALID_INPUT");
+        const draft = await repository.get(staff, id);
+        return discoverGameAdaptation(draft.document.source);
+      }),
+    franchiseMembers: (id: string, key: string, requestId: string) =>
+      run("franchises", requestId, async (staff, repository) => {
+        if (
+          !draftIdSchema.safeParse(id).success ||
+          !z.string().min(1).max(100).safeParse(key).success
+        )
+          throw new EditorialDraftError("INVALID_INPUT");
+        const draft = await repository.get(staff, id);
+        return discoverFranchiseMembers(
+          (await import("@townhawll/db")).db,
+          draft.document,
+          key,
+        );
+      }),
+    searchFranchises: (id: string, query: string, requestId: string) =>
+      run("franchises", requestId, async (staff, repository) => {
+        if (
+          !draftIdSchema.safeParse(id).success ||
+          !z.string().trim().min(2).max(100).safeParse(query).success
+        )
+          throw new EditorialDraftError("INVALID_INPUT");
+        const draft = await repository.get(staff, id);
+        const [catalogue, provider] = await Promise.all([
+          searchCatalogueFranchises(
+            (await import("@townhawll/db")).db,
+            query.trim(),
+          ),
+          searchExternalFranchises(
+            draft.document.source.title.type,
+            query.trim(),
+          ).catch(() => null),
+        ]);
+        return { catalogue, provider };
+      }),
+    biographies: (input: unknown, requestId: string) =>
+      run("person", requestId, async (staff, r) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success || parsed.data.action !== "biographies")
+          throw new EditorialDraftError("INVALID_INPUT");
+        return r.biographies(
+          staff,
+          parsed.data.id,
+          parsed.data.revision,
+          fetchBiographyPerson,
+          requestId,
+          parsed.data.identity,
+        );
+      }),
+    biography: (input: unknown, requestId: string) =>
+      run("person", requestId, async (staff, r) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success || parsed.data.action !== "biography")
+          throw new EditorialDraftError("INVALID_INPUT");
+        return r.biography(staff, parsed.data, requestId);
+      }),
     person: (input: unknown, requestId: string) =>
       run("person", requestId, async (staff, r) => {
         const parsed = editorialRequestSchema.safeParse(input);
@@ -249,6 +392,10 @@ export function createEditorialService(dependencies: Dependencies) {
           draftId: draft.id,
           revision: draft.revision,
           submission: validated.data,
+          overviewSelection: draft.document.edits.overviewSelection ?? null,
+          featuredCrew: draft.document.edits.featuredCrew ?? [],
+          featuredCast: draft.document.edits.featuredCast ?? [],
+          biographyReviews: draft.document.biographyReviews ?? [],
           requirements,
           primaryVideoKey: draft.document.edits.primaryVideoKey,
           correctedSections: Object.keys(draft.document.edits.changes),
@@ -267,9 +414,32 @@ export function createEditorialService(dependencies: Dependencies) {
     active: (identity: ProviderIdentity, requestId: string) =>
       run("get", requestId, (staff, r) => r.reference(staff, identity)),
     create: (handoff: EditorialCandidateHandoff, requestId: string) =>
-      run("create", requestId, (staff, r) =>
-        r.create(staff, handoff, requestId),
-      ),
+      run("create", requestId, async (staff, r) => {
+        const result = await r.create(staff, handoff, requestId);
+        if (result.reused) return result;
+        try {
+          return {
+            ...result,
+            draft: await r.biographies(
+              staff,
+              result.draft.id,
+              result.draft.revision,
+              fetchBiographyPerson,
+              requestId,
+            ),
+          };
+        } catch {
+          logger.warn(
+            {
+              event: "catalogue.biographies.deferred",
+              draftId: result.draft.id,
+              requestId,
+            },
+            "The saved draft is available; biography preparation can be retried.",
+          );
+          return { ...result, draft: await r.get(staff, result.draft.id) };
+        }
+      }),
     save: (input: unknown, requestId: string) =>
       run("save", requestId, (staff, r) => {
         const value = draftSaveSchema.safeParse(input);

@@ -116,11 +116,20 @@ function strictObjects(schema: unknown): boolean {
   }
   return Object.values(value).every(strictObjects);
 }
-function classify(error: unknown): GroqError {
+function classify(error: unknown, errorBody: unknown): GroqError {
   if (error instanceof GroqError) return error;
   if (!(error instanceof ProviderHttpError))
     return new GroqError("NETWORK", true);
   if (error.code === "HTTP") {
+    if (
+      error.status === 400 &&
+      z
+        .object({
+          error: z.object({ code: z.literal("json_validate_failed") }),
+        })
+        .safeParse(errorBody).success
+    )
+      return new GroqError("SCHEMA_INVALID");
     if (error.status === 401) return new GroqError("AUTHENTICATION");
     if (error.status === 403) return new GroqError("FORBIDDEN");
     if (error.status === 429)
@@ -429,7 +438,7 @@ export function createGroqClient(
               ? new GroqError("CANCELLED")
               : deadline.aborted
                 ? new GroqError("TIMEOUT", true)
-                : classify(error)));
+                : classify(error, errorBody)));
       }
       if (callbackFailed) throw failure!;
       if (!start) {

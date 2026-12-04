@@ -1,4 +1,5 @@
 import { emptyTaxonomySelection } from "../taxonomy/index.ts";
+import { BIOGRAPHY_RULES_VERSION } from "./biography-contracts.ts";
 import type {
   CandidateField,
   MediaCandidate,
@@ -12,12 +13,38 @@ import {
   isSupportedMediaSource,
 } from "@townhawll/integrations/selection";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
-import { selectAgeRating } from "@townhawll/integrations/normalization";
-import { hasMultipleSeasons, indiaWatchProviders } from "./policy.ts";
+import {
+  comparisonKey,
+  selectAgeRating,
+  supportedProviderGameModes,
+} from "@townhawll/integrations/normalization";
+import {
+  editorialSeasonPromotion,
+  eligibleEditorialProviderVideos,
+  hasMultipleSeasons,
+  indiaWatchProviders,
+} from "./policy.ts";
 import { originalReleaseYear, titleSlug } from "../title-slugs.ts";
 import { watchUrlError } from "../watch-availability.ts";
+import {
+  availableFeaturedCrew,
+  recommendFeaturedCrew,
+  availableFeaturedCast,
+  recommendFeaturedCast,
+  selectedFeaturedCast,
+  selectedFeaturedCrew,
+} from "./contributors.ts";
+export {
+  availableFeaturedCrew,
+  recommendFeaturedCrew,
+  selectedFeaturedCrew,
+  availableFeaturedCast,
+  recommendFeaturedCast,
+  selectedFeaturedCast,
+} from "./contributors.ts";
 export { watchUrlError } from "../watch-availability.ts";
 export {
+  editorialSeasonPromotion,
   hasMultipleSeasons,
   indiaWatchProviders,
   parseEditorialVideoUrl,
@@ -35,6 +62,21 @@ import {
 } from "./contracts.ts";
 
 export const missing = { state: "missing", reason: "NOT_PROVIDED" } as const;
+/** Wizard progress is not a change to the editorial content or AI review evidence. */
+export function editorialContentChanged(
+  before: EditorialEdits,
+  after: EditorialEdits,
+  { ignoreFranchiseDismissals = false } = {},
+) {
+  const content = (edits: EditorialEdits) =>
+    JSON.stringify({
+      ...edits,
+      visitedSteps: undefined,
+      completedSteps: undefined,
+      ...(ignoreFranchiseDismissals && { dismissedFranchiseLeads: undefined }),
+    });
+  return content(before) !== content(after);
+}
 /** Refresh server-resolved people without overwriting an editor's explicit corrections. */
 export function withEditorialPerson(
   document: EditorialDocument,
@@ -60,7 +102,14 @@ export function withEditorialPerson(
       "deathday",
       "placeOfBirth",
     ] as const) {
-      if (JSON.stringify(correction[field]) !== JSON.stringify(old[field])) {
+      if (
+        // Keep an explicitly empty editable biography empty during later enrichment.
+        (field === "biography" &&
+          document.edits.clearedBiographies?.some(
+            (identity) => providerIdentityKey(identity) === key,
+          )) ||
+        JSON.stringify(correction[field]) !== JSON.stringify(old[field])
+      ) {
         // Assign field by field so the public person contract stays strongly typed.
         if (field === "name") merged.name = correction.name;
         else merged[field] = correction[field];
@@ -96,6 +145,32 @@ function overlay<T extends object>(
 }
 export function values<T>(field: CandidateField<T[]>): T[] {
   return field.state === "known" ? field.value : [];
+}
+/** Use the editor's chosen portrait, then an eligible provider portrait for this person. */
+export function editorialPersonPortrait(
+  person: EditorialCandidate["people"][number] | undefined,
+  selected: EditorialEdits["selectedMedia"],
+): MediaCandidate | null {
+  if (!person) return null;
+  const portraits = values(person.media).filter(
+    (image) =>
+      image.owner.kind === "PERSON" &&
+      image.purpose === "PERSON_IMAGE" &&
+      providerIdentityKey(image.owner.identity) ===
+        providerIdentityKey(person.identity) &&
+      isSupportedMediaSource(image),
+  );
+  return (
+    portraits.find((image) =>
+      selected.some(
+        (entry) =>
+          entry.purpose === "PERSON_IMAGE" &&
+          entry.key === mediaCandidateKey(image),
+      ),
+    ) ??
+    portraits[0] ??
+    null
+  );
 }
 export function editorialField<T>(
   value: T,
@@ -141,6 +216,17 @@ export function initialEditorialDocument(
       ? { gameSupplement: handoff.gameSupplement }
       : {}),
     edits: {
+      overviewSelection: null,
+      ...(handoff.candidate.title.type !== "GAME"
+        ? {
+            featuredCrew: recommendFeaturedCrew(
+              handoff.candidate,
+            ).recommendations.map((member) => member.person.identity),
+            featuredCast: recommendFeaturedCast(
+              handoff.candidate,
+            ).recommendations.map((member) => member.person.identity),
+          }
+        : {}),
       canonicalTaxonomy: emptyTaxonomySelection(),
       canonical: {
         title: handoff.candidate.title.title,
@@ -184,7 +270,13 @@ function changedTitle(
   return {
     ...overlay(title, changes.title),
     ...rating,
-    metadata: overlay(title.metadata, changes.gameMetadata),
+    metadata: overlay(
+      {
+        ...title.metadata,
+        modes: supportedProviderGameModes(title.metadata.modes, title.overview),
+      },
+      changes.gameMetadata,
+    ),
   };
 }
 /** Shallow overlays keep the immutable provider evidence separate from editorial corrections. */
@@ -215,6 +307,8 @@ export function materializeEditorial(
           ...overlay(source, related),
           title: changedTitle(source.title, changes),
         };
+  materialized.franchises =
+    changes.franchises ?? editorialField([], source.title.mappings[0]!);
   materialized.genres =
     changes.genres ?? editorialField([], source.title.mappings[0]!);
   materialized.keywords =
@@ -250,6 +344,235 @@ export function materializeEditorial(
       source.title.mappings[0]!,
     );
   return materialized;
+}
+
+/** Missing career data can be retried without treating a short fallback as complete enrichment. */
+export function biographyNeedsPreparation(
+  document: EditorialDocument,
+  identity: EditorialCandidate["people"][number]["identity"],
+) {
+  if (identity.provider !== "TMDB") return false;
+  const key = providerIdentityKey(identity);
+  if (
+    document.biographyReviews?.some(
+      (row) => providerIdentityKey(row.identity) === key,
+    )
+  )
+    return false;
+  const proposal = document.biographies?.find(
+    (row) => providerIdentityKey(row.identity) === key,
+  );
+  if (
+    !proposal ||
+    proposal.method === "UNAVAILABLE" ||
+    proposal.rulesVersion !== BIOGRAPHY_RULES_VERSION
+  )
+    return true;
+  const person =
+    document.personDetails?.find(
+      (row) => providerIdentityKey(row.person.identity) === key,
+    )?.person ??
+    document.source.people.find(
+      (row) => providerIdentityKey(row.identity) === key,
+    );
+  return (
+    ["SHORT", "NEEDS_REVIEW"].includes(proposal.quality) &&
+    person?.careerCredits?.state !== "known"
+  );
+}
+
+/** The working input is separate from the server-recorded acceptance of that exact text. */
+export function biographyInputField(
+  document: EditorialDocument,
+  person: EditorialCandidate["people"][number],
+) {
+  const key = providerIdentityKey(person.identity),
+    correction = document.edits.changes.people?.find(
+      (row) => providerIdentityKey(row.identity) === key,
+    ),
+    resolved =
+      document.personDetails?.find(
+        (row) => providerIdentityKey(row.person.identity) === key,
+      )?.person ??
+      document.source.people.find(
+        (row) => providerIdentityKey(row.identity) === key,
+      ) ??
+      person;
+  if (
+    document.edits.clearedBiographies?.some(
+      (identity) => providerIdentityKey(identity) === key,
+    )
+  )
+    return missing;
+  if (
+    correction &&
+    (JSON.stringify(correction.biography) !==
+      JSON.stringify(resolved.biography) ||
+      (correction.biography.state === "known" &&
+        correction.biography.evidence.some((value) =>
+          ["EDITORIAL_EDIT", "BIOGRAPHY_INPUT"].includes(value),
+        )))
+  )
+    return correction.biography;
+  if (
+    resolved.biography.state === "known" &&
+    resolved.biography.evidence.includes("TOWNHAWLL_EXISTING_PERSON")
+  )
+    return resolved.biography;
+  const proposed = document.biographies?.find(
+    (row) => providerIdentityKey(row.identity) === key,
+  );
+  return proposed?.text
+    ? {
+        ...editorialField(proposed.text, proposed.provenance),
+        evidence: ["BIOGRAPHY_INPUT"],
+      }
+    : resolved.biography;
+}
+export function biographyIsAccepted(
+  document: EditorialDocument,
+  person: EditorialCandidate["people"][number],
+) {
+  const input = biographyInputField(document, person);
+  return (
+    input.state === "known" &&
+    !!input.value.trim() &&
+    !!document.biographyReviews?.some(
+      (review) =>
+        providerIdentityKey(review.identity) ===
+          providerIdentityKey(person.identity) &&
+        review.decision === "ACCEPTED" &&
+        review.text === input.value.trim(),
+    )
+  );
+}
+export function acceptedPersonBiography(
+  document: EditorialDocument,
+  person: EditorialCandidate["people"][number],
+) {
+  return biographyIsAccepted(document, person)
+    ? biographyInputField(document, person)
+    : missing;
+}
+function initializeBiographyInputs(
+  document: EditorialDocument,
+): EditorialEdits {
+  let edits = document.edits;
+  const identities = [
+    ...(document.biographies ?? []).map((proposal) => proposal.identity),
+    ...(edits.featuredCast ?? []),
+    ...(edits.featuredCrew ?? []),
+  ];
+  for (const identity of new Map(
+    identities.map((identity) => [providerIdentityKey(identity), identity]),
+  ).values()) {
+    const person =
+      edits.changes.people?.find(
+        (person) =>
+          providerIdentityKey(person.identity) ===
+          providerIdentityKey(identity),
+      ) ??
+      document.personDetails?.find(
+        (row) =>
+          providerIdentityKey(row.person.identity) ===
+          providerIdentityKey(identity),
+      )?.person ??
+      document.source.people.find(
+        (person) =>
+          providerIdentityKey(person.identity) ===
+          providerIdentityKey(identity),
+      );
+    if (!person) continue;
+    const input = biographyInputField({ ...document, edits }, person),
+      biography =
+        input.state === "known" &&
+        !input.evidence.some(
+          (value) => value === "EDITORIAL_EDIT" || value === "BIOGRAPHY_INPUT",
+        )
+          ? {
+              ...input,
+              evidence: [...input.evidence.slice(0, 29), "BIOGRAPHY_INPUT"],
+            }
+          : input;
+    if (JSON.stringify(biography) === JSON.stringify(person.biography))
+      continue;
+    edits = {
+      ...edits,
+      changes: {
+        ...edits.changes,
+        people: [
+          ...(edits.changes.people ?? []).filter(
+            (row) =>
+              providerIdentityKey(row.identity) !==
+              providerIdentityKey(person.identity),
+          ),
+          { ...person, biography },
+        ],
+      },
+    };
+  }
+  return edits;
+}
+export function featuredBiographyIssues(document: EditorialDocument) {
+  const candidate = materializeEditorial(document),
+    members = [
+      ...new Map(
+        [
+          ...selectedFeaturedCast(candidate, document.edits.featuredCast),
+          ...selectedFeaturedCrew(candidate, document.edits.featuredCrew),
+        ].map((member) => [
+          providerIdentityKey(member.person.identity),
+          member,
+        ]),
+      ).values(),
+    ];
+  return members.flatMap(({ person }) => {
+    if (biographyIsAccepted(document, person)) return [];
+    const input = biographyInputField(document, person),
+      index = candidate.people.findIndex(
+        (row) =>
+          providerIdentityKey(row.identity) ===
+          providerIdentityKey(person.identity),
+      );
+    return [
+      {
+        code:
+          input.state === "known" && input.value.trim()
+            ? "FEATURED_BIOGRAPHY_ACCEPTANCE_REQUIRED"
+            : "FEATURED_BIOGRAPHY_REQUIRED",
+        path: `people.${index}.biography`,
+      },
+    ];
+  });
+}
+/** Explicit empty biographies must survive provider and catalogue refreshes too. */
+export function editPersonBiography(
+  edits: EditorialEdits,
+  person: EditorialCandidate["people"][number],
+  text: string,
+): EditorialEdits {
+  const key = providerIdentityKey(person.identity),
+    cleared = (edits.clearedBiographies ?? []).filter(
+      (identity) => providerIdentityKey(identity) !== key,
+    );
+  return {
+    ...edits,
+    clearedBiographies: text.trim() ? cleared : [...cleared, person.identity],
+    changes: {
+      ...edits.changes,
+      people: [
+        ...(edits.changes.people ?? []).filter(
+          (row) => providerIdentityKey(row.identity) !== key,
+        ),
+        {
+          ...person,
+          biography: text.trim()
+            ? editorialField(text, person.provenance)
+            : missing,
+        },
+      ],
+    },
+  };
 }
 /** Editorial labels are separate from the original provider record. */
 export function editorialVideos(document: EditorialDocument): VideoCandidate[] {
@@ -300,7 +623,51 @@ export interface EditorialMediaOption {
 export function currentEditorialEdits(
   document: EditorialDocument,
 ): EditorialEdits {
-  const edits = synchronizeEditorialSlug(document);
+  let edits = initializeBiographyInputs({
+    ...document,
+    edits: synchronizeEditorialSlug(document),
+  });
+  if (edits.overviewSelection === undefined && edits.changes.title?.overview)
+    edits = {
+      ...edits,
+      overviewSelection: { source: "CUSTOM", operationId: null },
+    };
+  if (
+    edits.primaryVideoKey &&
+    editorialSeasonPromotion(document, edits.primaryVideoKey)
+  )
+    edits = { ...edits, primaryVideoKey: null };
+  const sourceSelection = document.source.recommendations?.video;
+  if (
+    sourceSelection &&
+    (edits.selectedVideos.length || edits.videoLabels?.length)
+  ) {
+    const eligible = new Set(
+      eligibleEditorialProviderVideos(document).map(({ key }) => key),
+    );
+    const formerlyEligible = [
+      ...(sourceSelection.recommended ? [sourceSelection.recommended] : []),
+      ...sourceSelection.alternatives,
+    ].filter(({ key }) => !eligible.has(key));
+    if (formerlyEligible.length) {
+      const removed = new Set(formerlyEligible.map(({ key }) => key));
+      edits = {
+        ...edits,
+        selectedVideos: edits.selectedVideos.filter((key) => !removed.has(key)),
+        primaryVideoKey:
+          edits.primaryVideoKey && removed.has(edits.primaryVideoKey)
+            ? null
+            : edits.primaryVideoKey,
+        ...(edits.videoLabels
+          ? {
+              videoLabels: edits.videoLabels.filter(
+                ({ key }) => !removed.has(key),
+              ),
+            }
+          : {}),
+      };
+    }
+  }
   if (hasMultipleSeasons(document.source)) return edits;
   const seasonKeys = new Set(
     values(document.source.seasons).flatMap((season) =>
@@ -409,7 +776,44 @@ export function validateEditorialEdits(
   if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
   const edits = currentEditorialEdits({ ...document, edits: parsed.data }),
     source = document.source,
-    changes = edits.changes;
+    changes = edits.changes,
+    materialized = materializeEditorial({ ...document, edits });
+  const crew = new Set(
+    availableFeaturedCrew(materialized).map((member) =>
+      providerIdentityKey(member.person.identity),
+    ),
+  );
+  const cast = new Set(
+    availableFeaturedCast(materialized).map((member) =>
+      providerIdentityKey(member.person.identity),
+    ),
+  );
+  const sourcePeople = new Set(
+    source.people.map((person) => providerIdentityKey(person.identity)),
+  );
+  if (
+    edits.clearedBiographies?.some(
+      (identity) =>
+        !sourcePeople.has(providerIdentityKey(identity)) ||
+        !edits.changes.people?.some(
+          (person) =>
+            providerIdentityKey(person.identity) ===
+              providerIdentityKey(identity) &&
+            person.biography.state === "missing",
+        ),
+    ) ||
+    edits.featuredCast?.some(
+      (identity) =>
+        !cast.has(providerIdentityKey(identity)) ||
+        !sourcePeople.has(providerIdentityKey(identity)),
+    ) ||
+    edits.featuredCrew?.some(
+      (identity) =>
+        !crew.has(providerIdentityKey(identity)) ||
+        !sourcePeople.has(providerIdentityKey(identity)),
+    )
+  )
+    throw new EditorialDraftError("INVALID_INPUT");
   if (
     (source.title.type !== "MOVIE" && changes.movie) ||
     (source.title.type !== "SERIES" && (changes.series || changes.seasons)) ||
@@ -464,12 +868,7 @@ export function validateEditorialEdits(
     slots.add(option.slot);
   }
   const eligibleVideos = new Set(
-    [
-      ...(source.recommendations?.video.recommended
-        ? [source.recommendations.video.recommended]
-        : []),
-      ...(source.recommendations?.video.alternatives ?? []),
-    ].map((v) => v.key),
+    eligibleEditorialProviderVideos(document).map((v) => v.key),
   );
   const videoDocument = { ...document, edits };
   const customKeys = (edits.customVideos ?? []).map((video) =>
@@ -523,7 +922,10 @@ export function validateEditorialEdits(
         );
       if (
         !old ||
+        JSON.stringify(person.aliases) !== JSON.stringify(old.aliases) ||
         JSON.stringify(person.media) !== JSON.stringify(old.media) ||
+        JSON.stringify(person.careerCredits) !==
+          JSON.stringify(old.careerCredits) ||
         JSON.stringify(person.provenance) !== JSON.stringify(old.provenance)
       )
         throw new EditorialDraftError("INVALID_INPUT");
@@ -537,6 +939,9 @@ export function validateEditorialEdits(
       );
       if (
         !old ||
+        JSON.stringify(season.overview) !== JSON.stringify(old.overview) ||
+        JSON.stringify(season.averageEpisodeRuntime) !==
+          JSON.stringify(old.averageEpisodeRuntime) ||
         JSON.stringify(season.media) !== JSON.stringify(old.media) ||
         JSON.stringify(season.provenance) !== JSON.stringify(old.provenance) ||
         providerIdentityKey(season.seriesIdentity) !==
@@ -544,6 +949,22 @@ export function validateEditorialEdits(
       )
         throw new EditorialDraftError("INVALID_INPUT");
     }
+  const franchises = values(changes.franchises ?? missing);
+  if (
+    new Set(franchises.map((row) => providerIdentityKey(row.identity))).size !==
+      franchises.length ||
+    franchises.some(
+      (row) =>
+        !values(source.franchises).some(
+          (original) =>
+            providerIdentityKey(original.identity) ===
+              providerIdentityKey(row.identity) &&
+            JSON.stringify(original.provenance) ===
+              JSON.stringify(row.provenance),
+        ),
+    )
+  )
+    throw new EditorialDraftError("INVALID_INPUT");
   for (const key of [
     "genres",
     "keywords",
@@ -589,6 +1010,8 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
   const { recommendations: _recommendations, ...candidate } = source;
   return {
     canonical: { ...edits.canonical, type: source.title.type },
+    externalFranchises: edits.externalFranchises ?? [],
+    catalogueFranchises: edits.catalogueFranchises ?? [],
     canonicalTaxonomy: edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
     manualWatchProviders: edits.manualWatchProviders ?? [],
     candidate: {
@@ -606,7 +1029,11 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
               }
             : source.title.videos,
       },
-      people: source.people.map((p) => ({ ...p, media: images(p.media) })),
+      people: source.people.map((p) => ({
+        ...p,
+        biography: acceptedPersonBiography(document, p),
+        media: images(p.media),
+      })),
       seasons:
         source.seasons.state === "known"
           ? {
@@ -633,26 +1060,93 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
   };
 }
 /** Empty editor rows remain drafts, rather than invented requirement records. */
-export function editorialRequirements(document: EditorialDocument) {
+export function editorialRequirements(
+  document: EditorialDocument,
+  includeEmpty = false,
+) {
+  const supplement = document.gameSupplement;
+  const storefrontRows = values(supplement?.systemRequirements ?? missing);
+  const sourceTitle = document.source.title;
+  const appName =
+    supplement?.name.state === "known" ? supplement.name.value : null;
+  const applicable =
+    sourceTitle.type === "GAME" &&
+    appName &&
+    supplement &&
+    comparisonKey(appName) === comparisonKey(sourceTitle.title) &&
+    (["DLC", "EXPANSION"].includes(sourceTitle.metadata.gameType)
+      ? supplement.appType === "DLC"
+      : supplement.appType === "GAME");
+  const safeRows = applicable
+    ? storefrontRows.filter((row) => {
+        const support = supplement.platformSupport.find(
+          ({ platform }) => platform === row.platform,
+        )?.supported;
+        const os = row.os?.trim();
+        const namedPlatform =
+          os && /^(?:apple |mac ?os|os x)/iu.test(os)
+            ? "MACOS"
+            : os &&
+                /^(?:(?:32|64)[- ]bit\s+)?(?:microsoft\s+)?windows\b/iu.test(os)
+              ? "WINDOWS"
+              : os && /^(?:linux|ubuntu|steam ?os|debian|fedora)\b/iu.test(os)
+                ? "LINUX"
+                : null;
+        return (
+          !(support?.state === "known" && !support.value) &&
+          (!namedPlatform || namedPlatform === row.platform)
+        );
+      })
+    : [];
   const rows =
     document.edits.changes.requirements ??
-    (document.gameSupplement?.systemRequirements.state === "known"
-      ? document.gameSupplement.systemRequirements.value.map(
-          ({ provenance: _provenance, originalText: _originalText, ...row }) =>
-            row,
-        )
-      : []);
-  return rows.filter(
-    (row) =>
-      row.rawText.trim() ||
-      row.os ||
-      row.cpu ||
-      row.gpu ||
-      row.ramMb ||
-      row.storageMb ||
-      row.directX ||
-      row.additionalNotes,
+    safeRows.map(
+      ({ provenance: _provenance, originalText: _originalText, ...row }) => row,
+    );
+  const steamSource = /^Steam Store(?:\s|$)/iu;
+  const safePairs = new Map(
+    safeRows.map((row) => [`${row.platform}:${row.tier}`, row]),
   );
+  return rows
+    .filter((row) => {
+      if (steamSource.test(row.source)) {
+        const sourceRow = safePairs.get(`${row.platform}:${row.tier}`);
+        const taggedAppId = /^Steam Store · app (\d+) ·/iu.exec(
+          row.source,
+        )?.[1];
+        if (
+          !sourceRow ||
+          (taggedAppId
+            ? taggedAppId !== supplement?.identity.id
+            : sourceRow.rawText !== row.rawText)
+        ) {
+          return false;
+        }
+      }
+      return Boolean(
+        includeEmpty ||
+        row.rawText.trim() ||
+        row.os ||
+        row.cpu ||
+        row.gpu ||
+        row.ramMb ||
+        row.storageMb ||
+        row.directX ||
+        row.additionalNotes,
+      );
+    })
+    .map((row) =>
+      steamSource.test(row.source) && supplement && appName
+        ? {
+            ...row,
+            source:
+              `Steam Store · app ${supplement.identity.id} · ${appName}`.slice(
+                0,
+                200,
+              ),
+          }
+        : row,
+    );
 }
 export function editorialIssueStep(path: string): number {
   if (path === "duplicates") return 7;
@@ -670,8 +1164,13 @@ export function editorialIssueStep(path: string): number {
     /anguage|ountries|Country|watchProvider|releaseEvents|platform/i.test(path)
   )
     return 4;
-  if (/people|credits|companies|franchise|season|relationship/.test(path))
+  if (
+    /featuredCast|featuredCrew|people|credits|companies|franchise|season|relationship/.test(
+      path,
+    )
+  )
     return 5;
   if (/requirement|completion|Supplement/.test(path)) return 6;
   return 1;
 }
+export { franchiseEvidence, franchiseNameKey } from "./franchise-evidence.ts";

@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "turbo run build",
-    "dev": "node --env-file=.env node_modules/turbo/bin/turbo run dev",
+    "dev": "node --env-file=.env node_modules/turbo/bin/turbo run dev --filter=@townhawll/web --filter=@townhawll/admin",
+    "dev:workers": "node --env-file=.env node_modules/turbo/bin/turbo run dev --filter=@townhawll/workers",
     "lint": "turbo run lint",
     "lint:staged": "lint-staged --concurrent false",
     "test": "turbo run test",

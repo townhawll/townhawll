@@ -33,3 +33,15 @@ export function outputSchemaFingerprint(schema: z.ZodType) {
     throw new EnrichmentError("INVALID_INPUT");
   }
 }
+export function contractSchemaFingerprint(contract: {
+  schema: z.ZodType;
+  proposalSchema?: z.ZodType;
+}) {
+  const response = outputSchemaFingerprint(contract.schema);
+  return contract.proposalSchema
+    ? fingerprint({
+        response,
+        proposal: outputSchemaFingerprint(contract.proposalSchema),
+      })
+    : response;
+}

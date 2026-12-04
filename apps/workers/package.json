@@ -1,0 +1,34 @@
+{
+  "name": "@townhawll/workers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "wrangler deploy --dry-run --env=\"\" --outdir dist",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live": "vitest run test/live.integration.test.ts",
+    "test:editorial-live": "vitest run test/editorial.live.integration.test.ts",
+    "test:keyword-live": "vitest run test/editorial.live.integration.test.ts"
+  },
+  "dependencies": {
+    "@townhawll/ai": "workspace:*",
+    "@townhawll/cache": "workspace:*",
+    "@townhawll/config": "workspace:*",
+    "@townhawll/db": "workspace:*",
+    "@townhawll/observability": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261117.1",
+    "@townhawll/eslint-config": "workspace:*",
+    "@townhawll/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "4.163.0"
+  }
+}

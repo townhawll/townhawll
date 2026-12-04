@@ -4,7 +4,10 @@ import type { StaffContext } from "@townhawll/auth/staff-context";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
-import { editorialDocumentSchema } from "@townhawll/content/editorial-contracts";
+import {
+  editorialDocumentSchema,
+  editorialEditsSchema,
+} from "@townhawll/content/editorial-contracts";
 import {
   generationTaxonomySnapshot,
   type GenerationTaxonomySnapshot,
@@ -24,7 +27,7 @@ import {
   versionLabel,
   EnrichmentError,
 } from "./contracts.ts";
-import { fingerprint, outputSchemaFingerprint } from "./fingerprints.ts";
+import { fingerprint, contractSchemaFingerprint } from "./fingerprints.ts";
 
 export interface EnrichmentConfiguration {
   settings: GroqSettings;
@@ -57,22 +60,62 @@ export type Operation = Prisma.AiEnrichmentOperationGetPayload<
 export type DraftRow = Prisma.EditorialImportDraftGetPayload<
   Record<string, never>
 >;
+/** Overview, genre and keyword evidence comes from the immutable draft source. */
+export function operationRevisionCurrent(
+  operation: Pick<
+    Operation,
+    "id" | "draftRevision" | "task" | "outputContract"
+  >,
+  revision: number,
+  data: unknown,
+) {
+  if (operation.draftRevision === revision) return true;
+  if (operation.draftRevision > revision) return false;
+  if (
+    (operation.task === "OVERVIEW_GENRES" &&
+      operation.outputContract === "overview-genres.v1") ||
+    (operation.task === "KEYWORDS" &&
+      operation.outputContract === "discovery-keywords.v1")
+  )
+    return true;
+  if (
+    operation.task !== "FRANCHISE_DISCOVERY" ||
+    operation.outputContract !== "franchise-discovery.v3"
+  )
+    return false;
+  const envelope = z
+    .object({
+      edits: z.object({ aiReviews: editorialEditsSchema.shape.aiReviews }),
+    })
+    .safeParse(data);
+  return (
+    envelope.success &&
+    !!envelope.data.edits.aiReviews?.some(
+      (review) =>
+        review.operationId === operation.id && review.revision === revision,
+    )
+  );
+}
 export interface EnrichmentContract<T = unknown> {
+  proposalSchema?: z.ZodType;
   id: string;
   promptVersion: string;
   policyVersion: string;
   schema: z.ZodType<T>;
 }
-export function requireEditorial(
-  staff: StaffContext,
-  draft: Pick<DraftRow, "creatorId">,
-) {
+export function requireEditorialPermission(staff: StaffContext) {
   if (
     staff.accountStatus !== "ACTIVE" ||
     !hasPermission(staff.roles, PERMISSION.CONTENT_CREATE) ||
     !hasPermission(staff.roles, PERMISSION.AI_VERIFY)
   )
     throw new EnrichmentError("FORBIDDEN");
+}
+export function requireEditorial(
+  staff: StaffContext,
+  draft: Pick<DraftRow, "creatorId">,
+) {
+  requireEditorialPermission(staff);
   if (
     staff.userId !== draft.creatorId &&
     !hasPermission(staff.roles, PERMISSION.CONTENT_OVERRIDE)
@@ -162,7 +205,7 @@ export async function requestEnrichmentIntent<T>(
     throw new EnrichmentError("INVALID_INPUT");
   const config = { ...settings.data, routing: routing.data };
   const configurationFingerprint = fingerprint(config);
-  const schemaFingerprint = outputSchemaFingerprint(contract.schema);
+  const schemaFingerprint = contractSchemaFingerprint(contract);
   const replay = await tx.aiEnrichmentOperation.findUnique({
     where: {
       actorId_idempotencyKey: {

@@ -170,6 +170,22 @@ export function AvailabilitySection({
       )}
       {"game" in candidate ? (
         <Group title="Platforms & releases">
+          {document.gameSupplement?.sourceRelease?.state === "known" && (
+            <p className="text-xs text-foreground-muted">
+              Steam app {document.gameSupplement.identity.id} storefront
+              release: {document.gameSupplement.sourceRelease.value.label}
+              {document.gameSupplement.sourceRelease.value.comingSoon
+                ? " (coming soon)"
+                : ""}
+            </p>
+          )}
+          {title.type === "GAME" &&
+            title.metadata.gameType === "STANDALONE_EXPANSION" && (
+              <p className="text-xs text-foreground-muted">
+                Verify whether IGDB dates refer to the standalone release or the
+                original add-on.
+              </p>
+            )}
           {values(candidate.game.platforms).map((platform, index) => (
             <details
               key={platform.identity.id}
@@ -185,6 +201,9 @@ export function AvailabilitySection({
                     <p className="text-xs text-foreground-muted">
                       {release.region ?? "Region unknown"} ·{" "}
                       {release.status ?? "Status unknown"}
+                      {release.sourceLabel
+                        ? ` · IGDB: ${release.sourceLabel}`
+                        : null}
                     </p>
                     <ReleaseField
                       source={release.provenance}
@@ -271,6 +290,13 @@ export function AvailabilitySection({
                 {values(candidate.sourceSpokenLanguageCodes).join(", ") ||
                   "Unknown"}
               </p>
+              {!!candidate.sourceSeriesLanguageCodes && (
+                <p>
+                  TMDB series language listing (audio type unspecified):{" "}
+                  {values(candidate.sourceSeriesLanguageCodes).join(", ") ||
+                    "Unknown"}
+                </p>
+              )}
               <p>
                 India availability from TMDB / JustWatch. Only supported
                 mainstream providers are retained. Unknown availability does not
