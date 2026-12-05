@@ -315,6 +315,7 @@ export interface EditorialDraft {
   createdAt: string;
   updatedAt: string;
   document: EditorialDocument;
+  importedTitle?: { id: string; title: string; slug: string };
 }
 export interface EditorialDraftSummary {
   id: string;
@@ -324,6 +325,7 @@ export interface EditorialDraftSummary {
   revision: number;
   currentStep: number;
   updatedAt: string;
+  imported?: boolean;
 }
 export interface EditorialReview {
   errors: ImportValidationIssue[];
@@ -377,6 +379,11 @@ export const editorialRequestSchema = z.discriminatedUnion("action", [
     revision: z.number().int().nonnegative(),
   }),
   z.strictObject({
+    action: z.literal("submit"),
+    id: draftIdSchema,
+    revision: z.number().int().nonnegative().max(2_147_483_646),
+  }),
+  z.strictObject({
     action: z.literal("discard"),
     id: draftIdSchema,
     revision: z.number().int().nonnegative(),
@@ -399,6 +406,11 @@ export const EDITORIAL_ERRORS = {
     "The draft could not be saved. Your edits are still on this page. Try again.",
   INVALID_SOURCE: "The provider candidate cannot be used as a draft.",
   NOT_READY: "Check this saved draft again before saving it to the catalogue.",
+  IMPORTED: "This draft has already been saved to the catalogue.",
+  IMPORT_RELATION_CONFLICT:
+    "A selected relationship conflicts with the catalogue. Recheck the selected identities, franchise names and types before submitting again.",
+  IMPORT_DUPLICATE:
+    "This provider identity is already in the catalogue, or another import is in progress. Check for an existing title before retrying.",
 } as const;
 export class EditorialDraftError extends Error {
   override name = "EditorialDraftError";

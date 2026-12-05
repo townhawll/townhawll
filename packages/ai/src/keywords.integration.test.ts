@@ -418,6 +418,29 @@ describe.skipIf(!enabled)("durable keyword generation and review", () => {
       randomUUID(),
     );
     expect(reviewed.review.errors).toEqual([]);
+    const title = await editorial.submit(
+      { action: "submit", id: draft.id, revision: reviewed.draft.revision },
+      randomUUID(),
+    );
+    const canonical = await db.title.findUniqueOrThrow({
+      where: { id: title.id },
+      include: {
+        genres: { include: { genre: true } },
+        keywords: { include: { keyword: true } },
+        franchises: true,
+      },
+    });
+    expect(canonical.overview).toBe(finalText);
+    expect(canonical.genres.map(({ genre }) => genre.stableId).sort()).toEqual([
+      "genres:crime",
+      "genres:drama",
+    ]);
+    expect(canonical.franchises.map(({ franchiseId }) => franchiseId)).toEqual([
+      franchise.id,
+    ]);
+    expect(
+      canonical.keywords.map((row) => row.keyword.stableId).sort(),
+    ).toEqual(["keywords:espionage", "keywords:friendship"]);
   });
   it("keeps valid suggestions after individual failures and treats empty completion as reusable success", async () => {
     const f = await fixture(),

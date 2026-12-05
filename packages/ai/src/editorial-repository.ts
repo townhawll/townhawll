@@ -144,7 +144,11 @@ export function createEditorialEnrichmentRepository(db: Database) {
           input.operationId,
         );
         requireEditorial(staff, row);
-        if (op.draftId !== input.draftId || row.status === "DISCARDED")
+        if (
+          op.draftId !== input.draftId ||
+          row.status === "DISCARDED" ||
+          row.importedTitleId
+        )
           throw new EnrichmentError("NOT_FOUND");
         if (row.revision !== input.revision)
           throw new EnrichmentError("CONFLICT");

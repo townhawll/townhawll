@@ -32,6 +32,8 @@ model EditorialImportDraft {
   createdAt            DateTime                @default(now()) @map("created_at")
   updatedAt            DateTime                @updatedAt @map("updated_at")
   discardedAt          DateTime?               @map("discarded_at")
+  importedTitleId      String?                 @unique @map("imported_title_id")
+  importedTitle        Title?                  @relation(fields: [importedTitleId], references: [id], onDelete: Restrict)
   creator              User                    @relation("EditorialDraftCreator", fields: [creatorId], references: [id], onDelete: Restrict)
   lastEditor           User                    @relation("EditorialDraftEditor", fields: [lastEditorId], references: [id], onDelete: Restrict)
   enrichmentOperations AiEnrichmentOperation[]

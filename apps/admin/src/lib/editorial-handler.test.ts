@@ -15,6 +15,7 @@ const service = {
   get: vi.fn<Service["get"]>(),
   save: vi.fn<Service["save"]>(),
   review: vi.fn<Service["review"]>(),
+  submit: vi.fn<Service["submit"]>(),
   discard: vi.fn<Service["discard"]>(),
 };
 const handler = createEditorialHandler(service),
@@ -36,6 +37,21 @@ function request(body: unknown, origin = "http://localhost:3001") {
 }
 beforeEach(() => vi.resetAllMocks());
 describe("editorial HTTP operations", () => {
+  it("submits the reviewed revision and returns the canonical receipt", async () => {
+    const value = { action: "submit", id, revision: 3 } as const;
+    const receipt = {
+      id,
+      slug: "reviewed-movie-2020",
+      title: "Reviewed Movie",
+    };
+    service.submit.mockResolvedValueOnce(receipt);
+    const response = await handler(request(value));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: receipt });
+    expect(service.submit).toHaveBeenCalledWith(value, expect.any(String));
+    service.submit.mockRejectedValueOnce(new EditorialDraftError("CONFLICT"));
+    expect((await handler(request(value))).status).toBe(409);
+  });
   it.each(["biographies", "biography"] as const)(
     "delegates %s to the protected service and returns durable biography state",
     async (action) => {

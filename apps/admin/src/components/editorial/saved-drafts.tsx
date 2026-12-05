@@ -31,7 +31,11 @@ export function SavedDrafts({
                 </span>
               </span>
               <Badge>
-                {draft.status === "READY" ? "Validated" : "Working"}
+                {draft.imported
+                  ? "Saved to catalogue"
+                  : draft.status === "READY"
+                    ? "Validated"
+                    : "Working"}
               </Badge>
             </Link>
           </li>

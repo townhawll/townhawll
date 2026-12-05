@@ -15,6 +15,7 @@ enum MediaSourceType {
   COVER
   PROFILE
   LOGO
+  SCREENSHOT
   UPLOAD
 }
 
@@ -126,6 +127,7 @@ model VideoAsset {
   name            String?
   official        Boolean?
   selected        Boolean   @default(false)
+  isPrimary       Boolean   @default(false) @map("is_primary")
   languageCode    String?   @map("language_code")
   title           Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
 

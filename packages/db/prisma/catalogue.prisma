@@ -98,6 +98,7 @@ model Title {
   originalTitle                 String?           @map("original_title")
   overview                      String?           @db.Text
   primaryReleaseDate            DateTime?         @map("primary_release_date") @db.Date
+  partialReleaseDate            Json?             @map("partial_release_date")
   isAnime                       Boolean           @default(false) @map("is_anime")
   normalizedAgeRating           String?           @map("normalized_age_rating")
   effectiveCertification        String?           @map("effective_certification")
@@ -131,6 +132,7 @@ model Title {
   outgoingRelations TitleRelation[]            @relation("RelationSource")
   incomingRelations TitleRelation[]            @relation("RelationTarget")
   importOperations  CatalogueImportOperation[]
+  editorialImport   EditorialImportDraft?
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])

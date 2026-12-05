@@ -36,6 +36,7 @@ const titleSelect = {
   originalTitle: true,
   type: true,
   primaryReleaseDate: true,
+  partialReleaseDate: true,
   deletedAt: true,
   publicationStatus: true,
   aliases: { select: { name: true, normalizedKey: true } },
@@ -103,6 +104,39 @@ export async function checkCatalogueDuplicates(
   };
 }
 
+export async function createImportOperation(
+  tx: Transaction,
+  staff: StaffContext,
+  input: ValidatedImportSubmission,
+  idempotencyKey: string,
+  requestId: string,
+) {
+  requireImportCreation(staff);
+  const identity = input.candidate.title.identity;
+  const operation = await tx.catalogueImportOperation.create({
+    data: {
+      actorId: staff.userId,
+      idempotencyKey,
+      provider: identity.provider,
+      providerEntity: identity.entity,
+      providerExternalId: identity.id,
+      titleType: input.canonical.type,
+      requestHash: importRequestHash(input),
+    },
+  });
+  await appendAuditEvent(tx, {
+    actorId: staff.userId,
+    actorRoles: [...staff.roles],
+    action: "catalogue.import.requested",
+    targetType: "catalogueImport",
+    targetId: operation.id,
+    result: "SUCCESS",
+    changes: { status: { before: null, after: "PENDING" } },
+    requestId,
+  });
+  return operation;
+}
+
 export function createIngestionRepository(database: Database) {
   async function findOperation(id: string) {
     return database.catalogueImportOperation.findUnique({ where: { id } });
@@ -114,7 +148,6 @@ export function createIngestionRepository(database: Database) {
     requestId: string,
   ) {
     requireImportCreation(staff);
-    const identity = input.candidate.title.identity;
     const requestHash = importRequestHash(input);
     const scope = {
       actorId: staff.userId,
@@ -137,26 +170,13 @@ export function createIngestionRepository(database: Database) {
           throw new CatalogueImportError("EXACT_DUPLICATE");
         if (duplicates.possible.length || duplicates.truncated)
           throw new CatalogueImportError("POSSIBLE_DUPLICATE");
-        const operation = await tx.catalogueImportOperation.create({
-          data: {
-            ...scope,
-            provider: identity.provider,
-            providerEntity: identity.entity,
-            providerExternalId: identity.id,
-            titleType: input.canonical.type,
-            requestHash,
-          },
-        });
-        await appendAuditEvent(tx, {
-          actorId: staff.userId,
-          actorRoles: [...staff.roles],
-          action: "catalogue.import.requested",
-          targetType: "catalogueImport",
-          targetId: operation.id,
-          result: "SUCCESS",
-          changes: { status: { before: null, after: "PENDING" } },
+        const operation = await createImportOperation(
+          tx,
+          staff,
+          input,
+          idempotencyKey,
           requestId,
-        });
+        );
         return { operation, replayed: false };
       });
     } catch (error) {

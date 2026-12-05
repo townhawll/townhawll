@@ -247,6 +247,31 @@ corrections and the primary-video choice. Only selected image/video references
 cross that boundary; recommendations remain suggestions. No images are
 downloaded, transformed, uploaded or activated by draft operations.
 
+### Saving to the catalogue
+
+After checking the saved draft, **Save to catalogue** rechecks authorization,
+the draft revision, the current taxonomy and duplicate evidence. One PostgreSQL
+transaction allocates the slug, writes the approved title and relationships,
+records the successful import and audit events, and links the immutable
+editorial draft to its canonical title. A replay returns that title. A failed
+write rolls back the catalogue changes and leaves the draft available to fix and
+resubmit. Imported titles start unpublished with approved review status.
+
+The title graph uses accepted field values and existing canonical relations.
+Selected artwork creates source references awaiting media processing. Selected
+videos include their editorial labels and primary choice. Partial release dates
+retain their precision. A game platform association stores the earliest known
+accepted launch for that platform. Game relationships are written only when the
+other title resolves through an exact provider mapping.
+
+The linked editorial document retains source evidence and material that has no
+canonical destination, including other regional platform releases, watch
+availability provenance URLs, original person names, credit episode counts and
+provider credit IDs, provider diagnostics, and unresolved related-title
+identities. A platform with neither an existing mapping nor a provider name
+cannot become a canonical platform record. Unselected media, unapproved
+suggestions and biography working text remain outside the canonical graph.
+
 ## Featured biographies
 
 Featured cast and crew share deterministic biography preparation. Newly

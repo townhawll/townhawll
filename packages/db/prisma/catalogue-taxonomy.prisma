@@ -55,13 +55,14 @@ model PlatformProviderMapping {
 }
 
 model GamePlatform {
-  id            String             @id @default(cuid())
-  titleId       String             @map("title_id")
-  platformId    String             @map("platform_id")
-  releaseDate   DateTime?          @map("release_date") @db.Date
-  releaseStatus GameReleaseStatus? @map("release_status")
-  title         Title              @relation(fields: [titleId], references: [id], onDelete: Cascade)
-  platform      Platform           @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  id                 String             @id @default(cuid())
+  titleId            String             @map("title_id")
+  platformId         String             @map("platform_id")
+  releaseDate        DateTime?          @map("release_date") @db.Date
+  partialReleaseDate Json?              @map("partial_release_date")
+  releaseStatus      GameReleaseStatus? @map("release_status")
+  title              Title              @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  platform           Platform           @relation(fields: [platformId], references: [id], onDelete: Restrict)
 
   @@unique([titleId, platformId])
   @@index([platformId, titleId])

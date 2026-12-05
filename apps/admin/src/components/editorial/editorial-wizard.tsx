@@ -128,6 +128,7 @@ export function EditorialWizard({
     [pendingAction, setPendingAction] = useState<
       | "save"
       | "review"
+      | "submit"
       | "discard"
       | "person"
       | "biographies"
@@ -430,6 +431,35 @@ export function EditorialWizard({
       setPending(false);
     }
   }
+  async function submitToCatalogue() {
+    if (pending || conflict || dirty || draft.status !== "READY") return;
+    setPending(true);
+    setPendingAction("submit");
+    setError(null);
+    try {
+      const importedTitle = await mutate<
+        NonNullable<EditorialDraft["importedTitle"]>
+      >({
+        action: "submit",
+        id: draft.id,
+        revision: draft.revision,
+      });
+      allowLeave.current = true;
+      setDraft((old) => ({ ...old, importedTitle }));
+    } catch (cause) {
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "NOT_READY"
+      )
+        setDraft((old) => ({ ...old, status: "WORKING" }));
+      failure(cause);
+    } finally {
+      setPending(false);
+      setPendingAction(null);
+    }
+  }
   async function decideProposal(
     target: typeof ai,
     ...[field, decision, genreId, replaceOverview]: Parameters<
@@ -585,6 +615,19 @@ export function EditorialWizard({
     ...invalid.map((i) => editorialIssueStep(i.path)),
     ...(review?.errors.map((i) => editorialIssueStep(i.path)) ?? []),
   ]);
+  if (draft.importedTitle)
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-4 p-6">
+        <h1 className="text-xl font-semibold">{draft.importedTitle.title}</h1>
+        <p role="status">Saved to the catalogue as an unpublished draft.</p>
+        <p className="text-sm text-foreground-muted">
+          Catalogue slug <code>{draft.importedTitle.slug}</code>
+        </p>
+        <Button variant="secondary" onClick={() => router.push("/content/new")}>
+          Back to Import Content
+        </Button>
+      </div>
+    );
   return (
     <div className={cn(styles.editor, "mx-auto w-full max-w-[78rem]")}>
       <header className="mb-6 border-b border-border-subtle pb-5">
@@ -829,10 +872,18 @@ export function EditorialWizard({
               ) : (
                 <Button
                   disabled={pending || conflict}
-                  onClick={() => void perform("review")}
+                  onClick={() => {
+                    if (draft.status === "READY" && !dirty)
+                      void submitToCatalogue();
+                    else void perform("review");
+                  }}
                 >
                   {pending && <Spinner className="size-3.5" />}
-                  Check draft
+                  {pendingAction === "submit"
+                    ? "Saving to catalogue…"
+                    : draft.status === "READY" && !dirty
+                      ? "Save to catalogue"
+                      : "Check draft"}
                 </Button>
               )}
             </div>

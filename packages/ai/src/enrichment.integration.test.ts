@@ -339,6 +339,17 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
     expect(unresolved.review.errors.map(({ code }) => code)).toContain(
       "OVERVIEW_SELECTION_REQUIRED",
     );
+    await expect(
+      reviewService.submit({ ...input, action: "submit" }, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_READY" });
+    expect(
+      (
+        await f.service.execute(
+          { action: "status", draftId: current.id },
+          randomUUID(),
+        )
+      ).state,
+    ).toMatchObject({ operationId: id, stale: false, actionable: true });
     const accepted = await f.service.execute(
       {
         action: "decide",

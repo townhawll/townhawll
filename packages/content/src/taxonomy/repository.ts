@@ -149,7 +149,7 @@ async function row(tx: Tx, kind: TaxonomyKind, id: string) {
 async function draftRows(tx: Tx, id: string) {
   const size = await tx.$queryRaw<
     { bytes: bigint }[]
-  >`SELECT COALESCE(SUM(octet_length(data::text)),0)::bigint AS bytes FROM editorial_import_drafts WHERE status<>'DISCARDED' AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${id} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${id})`;
+  >`SELECT COALESCE(SUM(octet_length(data::text)),0)::bigint AS bytes FROM editorial_import_drafts WHERE status<>'DISCARDED' AND imported_title_id IS NULL AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${id} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${id})`;
   if (size[0]!.bytes > 16n * 1024n * 1024n)
     throw new TaxonomyError("TOO_LARGE");
   return tx.$queryRaw<
@@ -160,7 +160,7 @@ async function draftRows(tx: Tx, id: string) {
       title_type: "MOVIE" | "SERIES" | "GAME";
       data: Prisma.JsonValue;
     }[]
-  >`SELECT id,revision,status,title_type,data FROM editorial_import_drafts WHERE status<>'DISCARDED' AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${id} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${id}) LIMIT 101`;
+  >`SELECT id,revision,status,title_type,data FROM editorial_import_drafts WHERE status<>'DISCARDED' AND imported_title_id IS NULL AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${id} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${id}) LIMIT 101`;
 }
 export async function taxonomyUsage(
   tx: Tx,
@@ -174,7 +174,7 @@ export async function taxonomyUsage(
       : await tx.titleKeyword.count({ where: { keywordId: id } });
   const draftTypes = await tx.$queryRaw<
     { type: "MOVIE" | "SERIES" | "GAME"; count: number }[]
-  >`SELECT title_type AS type,COUNT(*)::int AS count FROM editorial_import_drafts WHERE status<>'DISCARDED' AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${stableId} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${stableId}) GROUP BY title_type`;
+  >`SELECT title_type AS type,COUNT(*)::int AS count FROM editorial_import_drafts WHERE status<>'DISCARDED' AND imported_title_id IS NULL AND (COALESCE(data#>'{edits,canonicalTaxonomy,genreIds}','[]'::jsonb) ? ${stableId} OR COALESCE(data#>'{edits,canonicalTaxonomy,keywordIds}','[]'::jsonb) ? ${stableId}) GROUP BY title_type`;
   const titleTypes = await tx.title.groupBy({
     by: ["type"],
     where:

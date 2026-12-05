@@ -1,4 +1,5 @@
 import { comparisonKey } from "@townhawll/integrations/normalization";
+import { releaseDateSchema } from "@townhawll/integrations/contracts";
 import type { DuplicateCheckResult, DuplicateMatch } from "./contracts.ts";
 import type { ValidatedImportSubmission } from "./validation.ts";
 
@@ -22,6 +23,7 @@ export interface DuplicateTitleRow {
   originalTitle: string | null;
   type: "MOVIE" | "SERIES" | "GAME";
   primaryReleaseDate: Date | null;
+  partialReleaseDate?: unknown;
   deletedAt: Date | null;
   publicationStatus: DuplicateMatch["publicationStatus"];
   aliases: { name: string; normalizedKey: string }[];
@@ -61,7 +63,12 @@ export function possibleDuplicateMatches(
   return rows
     .flatMap((row): DuplicateMatch[] => {
       if (row.type !== input.canonical.type) return [];
-      const storedYear = row.primaryReleaseDate?.getUTCFullYear() ?? null;
+      const partial = releaseDateSchema.safeParse(row.partialReleaseDate);
+      const storedYear =
+        row.primaryReleaseDate?.getUTCFullYear() ??
+        (partial.success && partial.data.precision !== "DAY"
+          ? partial.data.year
+          : null);
       // Remakes with demonstrably different release years are not name-only duplicates.
       if (year !== null && storedYear !== null && year !== storedYear)
         return [];

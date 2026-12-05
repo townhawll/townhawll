@@ -446,6 +446,19 @@ export function createEditorialService(dependencies: Dependencies) {
         if (!value.success) throw new EditorialDraftError("INVALID_INPUT");
         return r.save(staff, value.data, requestId);
       }),
+    submit: (input: unknown, requestId: string) =>
+      run("submit", requestId, async (staff, r) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success || parsed.data.action !== "submit")
+          throw new EditorialDraftError("INVALID_INPUT");
+        return r.submit(
+          staff,
+          parsed.data.id,
+          parsed.data.revision,
+          requestId,
+          reviewEditorialDocument,
+        );
+      }),
     discard: (input: unknown, requestId: string) =>
       run("discard", requestId, async (staff, r) => {
         const value = editorialRequestSchema.safeParse(input);

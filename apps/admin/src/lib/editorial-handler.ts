@@ -12,6 +12,7 @@ export function createEditorialHandler(
     ReturnType<typeof createEditorialService>,
     | "get"
     | "save"
+    | "submit"
     | "review"
     | "discard"
     | "person"
@@ -84,6 +85,8 @@ export function createEditorialHandler(
         data = receipt(await service.biographies(value, requestId));
       else if (value.action === "biography")
         data = receipt(await service.biography(value, requestId));
+      else if (value.action === "submit")
+        data = await service.submit(value, requestId);
       else if (value.action === "review") {
         const result = await service.review(value, requestId);
         data = { draft: receipt(result.draft), review: result.review };
@@ -110,7 +113,14 @@ export function createEditorialHandler(
                 ? 403
                 : safe.code === "NOT_FOUND"
                   ? 404
-                  : ["CONFLICT", "IN_USE", "NOT_READY"].includes(safe.code)
+                  : [
+                        "CONFLICT",
+                        "IN_USE",
+                        "NOT_READY",
+                        "IMPORTED",
+                        "IMPORT_DUPLICATE",
+                        "IMPORT_RELATION_CONFLICT",
+                      ].includes(safe.code)
                     ? 409
                     : safe.code === "RATE_LIMITED"
                       ? 429

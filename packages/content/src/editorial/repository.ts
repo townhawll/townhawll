@@ -12,6 +12,7 @@ import {
   taxonomySelectionIssues,
 } from "../taxonomy/index.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
+import { createLogger } from "@townhawll/observability/logger";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { Prisma } from "@townhawll/db";
@@ -54,6 +55,21 @@ import {
   featuredBiographyIssues,
 } from "./document.ts";
 import { randomUUID } from "node:crypto";
+import { allocateTitleSlug } from "../title-slug-repository.ts";
+import {
+  checkCatalogueDuplicates,
+  createImportOperation,
+  transitionImportOperation,
+} from "../repository.ts";
+import { databaseErrorCode } from "../errors.ts";
+import { validateImportSubmission } from "../validation.ts";
+import type { DuplicateCheckResult } from "../contracts.ts";
+import type { TaxonomySnapshot } from "../taxonomy/index.ts";
+import { acceptedEditorialSubmission } from "./document.ts";
+import {
+  canonicalTitleData,
+  persistCanonicalRelationships,
+} from "./canonical-data.ts";
 import { personCandidateSchema } from "@townhawll/integrations/catalogue-candidates";
 import { selectedFeaturedCast, selectedFeaturedCrew } from "./contributors.ts";
 import { prepareBiography } from "./biographies.ts";
@@ -714,13 +730,160 @@ export function createEditorialRepository(database: Database) {
     }
     return { id: row.id };
   }
-  async function load(staff: StaffContext, id: string) {
+  async function load(staff: StaffContext, id: string, allowImported = false) {
     const row = await database.editorialImportDraft.findUnique({
       where: { id },
     });
     if (!row) throw new EditorialDraftError("NOT_FOUND");
     mayEdit(staff, row);
+    if (row.importedTitleId && !allowImported)
+      throw new EditorialDraftError("IMPORTED");
     return row;
+  }
+  async function submit(
+    staff: StaffContext,
+    id: string,
+    revision: number,
+    requestId: string,
+    review: (
+      document: EditorialDocument,
+      duplicates: DuplicateCheckResult,
+      taxonomy: TaxonomySnapshot,
+    ) => { ready: boolean },
+  ) {
+    requireImportCreation(staff);
+    try {
+      return await database.$transaction(
+        async (tx) => {
+          await lockTaxonomy(tx);
+          await tx.$queryRaw`SELECT id FROM editorial_import_drafts WHERE id=${id}::uuid FOR UPDATE`;
+          const row = await tx.editorialImportDraft.findUnique({
+            where: { id },
+            include: {
+              importedTitle: { select: { id: true, title: true, slug: true } },
+            },
+          });
+          if (!row) throw new EditorialDraftError("NOT_FOUND");
+          mayEdit(staff, row);
+          if (row.importedTitle) return row.importedTitle;
+          if (row.revision !== revision)
+            throw new EditorialDraftError("CONFLICT");
+          const draft = view(row);
+          if (draft.status !== "READY")
+            throw new EditorialDraftError("NOT_READY");
+          const document = draft.document;
+          validateEditorialEdits(document, document.edits);
+          const taxonomy = await readTaxonomy(tx);
+          const validated = validateImportSubmission(
+            acceptedEditorialSubmission(document),
+            taxonomy,
+          );
+          if (!validated.valid) throw new EditorialDraftError("NOT_READY");
+          const submission = validated.data;
+          const titleId = randomUUID();
+          const slug = await allocateTitleSlug(tx, {
+            titleId,
+            title: submission.canonical.title,
+            releaseYear: originalReleaseYear(
+              submission.candidate.title.primaryReleaseDate,
+            ),
+          });
+          const duplicates = await checkCatalogueDuplicates(tx, submission);
+          if (duplicates.exact.length)
+            throw new EditorialDraftError("IMPORT_DUPLICATE");
+          if (!review(document, duplicates, taxonomy).ready)
+            throw new EditorialDraftError("NOT_READY");
+          const operation = await createImportOperation(
+            tx,
+            staff,
+            submission,
+            `editorial-${id}-${revision}`,
+            requestId,
+          );
+          const running = await transitionImportOperation(
+            tx,
+            staff,
+            {
+              operationId: operation.id,
+              expectedVersion: operation.version,
+              status: "RUNNING",
+            },
+            requestId,
+          );
+          const title = await tx.title.create({
+            data: canonicalTitleData(titleId, slug, submission),
+            select: { id: true, slug: true, title: true },
+          });
+          await persistCanonicalRelationships(
+            tx,
+            titleId,
+            submission,
+            document,
+            taxonomy,
+          );
+          await transitionImportOperation(
+            tx,
+            staff,
+            {
+              operationId: operation.id,
+              expectedVersion: running.version,
+              status: "SUCCEEDED",
+              resultTitleId: title.id,
+            },
+            requestId,
+          );
+          await tx.editorialImportDraft.update({
+            where: { id },
+            data: {
+              importedTitleId: title.id,
+              revision: { increment: 1 },
+              lastEditorId: staff.userId,
+            },
+          });
+          await appendAuditEvent(tx, {
+            actorId: staff.userId,
+            actorRoles: [...staff.roles],
+            action: "catalogue.draft.imported",
+            targetType: "editorialDraft",
+            targetId: id,
+            result: "SUCCESS",
+            changes: { resultTitleId: { before: null, after: title.id } },
+            requestId,
+          });
+          return title;
+        },
+        { timeout: 45000 },
+      );
+    } catch (error) {
+      const safe =
+        databaseErrorCode(error) === "P2002"
+          ? new EditorialDraftError("IMPORT_DUPLICATE")
+          : error instanceof EditorialDraftError
+            ? error
+            : new EditorialDraftError("UNAVAILABLE");
+      if (!["NOT_FOUND", "FORBIDDEN"].includes(safe.code)) {
+        try {
+          await database.$transaction((tx) =>
+            appendAuditEvent(tx, {
+              actorId: staff.userId,
+              actorRoles: [...staff.roles],
+              action: "catalogue.import.submission_failed",
+              targetType: "editorialDraft",
+              targetId: id,
+              result: "FAILURE",
+              changes: { failureCode: { before: null, after: safe.code } },
+              requestId,
+            }),
+          );
+        } catch {
+          createLogger("content.editorial").warn(
+            { event: "catalogue.import.failure_audit_unavailable", requestId },
+            "Could not record catalogue submission failure.",
+          );
+        }
+      }
+      throw safe;
+    }
   }
   async function active(staff: StaffContext, identity: ProviderIdentity) {
     requireImportCreation(staff);
@@ -1012,8 +1175,9 @@ export function createEditorialRepository(database: Database) {
         updatedAt: Date;
         savedSlug: string;
         release: unknown;
+        imported: boolean;
       }[]
-    >`SELECT id, COALESCE(NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title, title_type AS type, status, revision, current_step AS "currentStep", updated_at AS "updatedAt", data #>> '{edits,canonical,slug}' AS "savedSlug", COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release FROM editorial_import_drafts WHERE status <> 'DISCARDED' AND (creator_id=${staff.userId} OR ${all}) ORDER BY updated_at DESC, id DESC LIMIT 20`;
+    >`SELECT id, COALESCE(NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title, title_type AS type, status, revision, current_step AS "currentStep", updated_at AS "updatedAt", data #>> '{edits,canonical,slug}' AS "savedSlug", COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release, imported_title_id IS NOT NULL AS imported FROM editorial_import_drafts WHERE status <> 'DISCARDED' AND (creator_id=${staff.userId} OR ${all}) ORDER BY updated_at DESC, id DESC LIMIT 20`;
     return rows.map(({ savedSlug, release, ...row }) => {
       const parsed = candidateFieldSchema(releaseDateSchema).safeParse(release);
       const current = parsed.success
@@ -1054,8 +1218,16 @@ export function createEditorialRepository(database: Database) {
     create,
     save,
     transition,
+    submit,
     list,
-    get: async (staff: StaffContext, id: string) =>
-      resolvedView(await load(staff, id)),
+    get: async (staff: StaffContext, id: string) => {
+      const row = await load(staff, id, true);
+      if (!row.importedTitleId) return resolvedView(row);
+      const title = await database.title.findUniqueOrThrow({
+        where: { id: row.importedTitleId },
+        select: { id: true, title: true, slug: true },
+      });
+      return { ...view(row), importedTitle: title };
+    },
   };
 }
