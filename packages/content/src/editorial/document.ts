@@ -252,23 +252,42 @@ function changedTitle(
   title: TitleCandidate,
   changes: EditorialChanges,
 ): TitleCandidate {
-  const rating = changes.title?.certifications
-    ? { ageRating: selectAgeRating(changes.title.certifications, title.type) }
-    : {};
+  const { ageRatingOverride, ...titleEdits } = changes.title ?? {};
+  const certifications = titleEdits.certifications ?? title.certifications;
+  const certification = ageRatingOverride?.certification?.trim() || null;
+  const ageRating = ageRatingOverride
+    ? editorialField(
+        {
+          normalizedAgeRating: ageRatingOverride.bucket,
+          source: "MANUAL" as const,
+          effectiveCertification: certification,
+          effectiveCertificationSystem: certification
+            ? ageRatingOverride.system?.trim() || null
+            : null,
+          effectiveCertificationCountry: certification
+            ? (ageRatingOverride.country ?? null)
+            : null,
+        },
+        title.mappings[0]!,
+      )
+    : !titleEdits.certifications && certifications.state === "missing"
+      ? title.ageRating
+      : selectAgeRating(certifications, title.type);
+  const rating = ageRating ? { ageRating } : {};
   if (title.type === "MOVIE")
     return {
-      ...overlay(title, changes.title),
+      ...overlay(title, titleEdits),
       ...rating,
       metadata: overlay(title.metadata, changes.movie),
     };
   if (title.type === "SERIES")
     return {
-      ...overlay(title, changes.title),
+      ...overlay(title, titleEdits),
       ...rating,
       metadata: overlay(title.metadata, changes.series),
     };
   return {
-    ...overlay(title, changes.title),
+    ...overlay(title, titleEdits),
     ...rating,
     metadata: overlay(
       {

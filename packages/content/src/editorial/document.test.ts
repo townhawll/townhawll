@@ -27,6 +27,84 @@ const clear: DuplicateCheckResult = {
   truncated: false,
 };
 describe("editorial documents", () => {
+  it("preserves an explicit rating through draft resume and provider refresh, then recalculates on reset", () => {
+    const document = initialEditorialDocument(handoff("MOVIE"));
+    const provenance = document.source.title.mappings[0]!;
+    const certification = {
+      certification: "R",
+      system: "MPA",
+      country: "US",
+      provenance,
+    };
+    document.source.title.certifications = editorialField(
+      [certification],
+      provenance,
+    );
+    expect(materializeEditorial(document).title.ageRating).toMatchObject({
+      value: {
+        normalizedAgeRating: "18+",
+        source: "AUTOMATIC",
+        effectiveCertification: "R",
+      },
+    });
+    document.edits.changes.title = {
+      ageRatingOverride: { bucket: "7+", system: "MPA", country: "US" },
+    };
+    document.edits = validateEditorialEdits(document, document.edits);
+    const resumed = editorialDocumentSchema.parse(
+      JSON.parse(JSON.stringify(document)),
+    );
+    resumed.source.title.certifications = editorialField(
+      [
+        {
+          ...certification,
+          certification: "12",
+          system: "BBFC",
+          country: "GB",
+        },
+      ],
+      provenance,
+    );
+    expect(
+      acceptedEditorialSubmission(resumed).candidate.title.ageRating,
+    ).toMatchObject({
+      value: {
+        normalizedAgeRating: "7+",
+        source: "MANUAL",
+        effectiveCertification: null,
+        effectiveCertificationSystem: null,
+        effectiveCertificationCountry: null,
+      },
+    });
+    resumed.edits.changes.title = {
+      ageRatingOverride: {
+        bucket: "16+",
+        certification: "MA15+",
+        country: "AU",
+        system: "ACB",
+        reason: "Editorial decision",
+        evidence: "Reviewed the regional listing.",
+      },
+    };
+    expect(materializeEditorial(resumed).title.ageRating).toMatchObject({
+      value: {
+        normalizedAgeRating: "16+",
+        source: "MANUAL",
+        effectiveCertification: "MA15+",
+        effectiveCertificationCountry: "AU",
+        effectiveCertificationSystem: "ACB",
+      },
+    });
+    delete resumed.edits.changes.title.ageRatingOverride;
+    expect(materializeEditorial(resumed).title.ageRating).toMatchObject({
+      value: {
+        normalizedAgeRating: "13+",
+        source: "AUTOMATIC",
+        effectiveCertification: "12",
+      },
+    });
+  });
+
   it("uses only a person's eligible portraits and prefers the explicitly selected one", () => {
     const person = personFixture(),
       image = (id: string): MediaCandidate => ({

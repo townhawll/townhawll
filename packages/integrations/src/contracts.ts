@@ -91,9 +91,11 @@ export const ageRatingSelectionSchema = z.strictObject({
     (value) => (value === "All ages" ? "3+" : value),
     ageRatingBucketSchema,
   ),
-  effectiveCertification: text,
-  effectiveCertificationSystem: text,
+  effectiveCertification: text.nullable(),
+  effectiveCertificationSystem: text.nullable(),
   effectiveCertificationCountry: country.nullable(),
+  source: z.enum(["AUTOMATIC", "MANUAL"]).optional(),
+  reviewRecommended: z.boolean().optional(),
 });
 
 const mediaOwnerSchema = z

@@ -4,6 +4,7 @@ import {
   countryName,
 } from "@townhawll/integrations/normalization";
 import { useState } from "react";
+import { ageRatingBucketSchema } from "@townhawll/integrations/contracts";
 import { Checkbox } from "@townhawll/ui";
 import { editorialField, values } from "@townhawll/content/editorial";
 import {
@@ -33,6 +34,10 @@ export function TaxonomySection({
     title = candidate.title;
   const [kind, setKind] = useState<"genres" | "keywords">("genres");
   const anime = edits.changes.title?.isAnime;
+  const override = edits.changes.title?.ageRatingOverride;
+  const rating =
+    title.ageRating?.state === "known" ? title.ageRating.value : null;
+  const [choosingOverride, setChoosingOverride] = useState(false);
   const [cert, setCert] = useState(""),
     [system, setSystem] = useState(""),
     [country, setCountry] = useState("");
@@ -203,11 +208,133 @@ export function TaxonomySection({
         <p className="text-[13px]">
           TownHawll age group{" "}
           <span className="ml-2 font-medium">
-            {title.ageRating?.state === "known"
-              ? title.ageRating.value.normalizedAgeRating
-              : "Unknown"}
+            {rating?.normalizedAgeRating ?? "Unknown"}
+          </span>
+          <span className="ml-2 text-foreground-muted">
+            {override ? "Manual" : "Automatic"}
           </span>
         </p>
+        {rating?.effectiveCertification && (
+          <p className="text-xs text-foreground-secondary">
+            {[
+              rating.effectiveCertification,
+              rating.effectiveCertificationSystem,
+              rating.effectiveCertificationCountry &&
+                countryName(rating.effectiveCertificationCountry),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+        {rating?.reviewRecommended && (
+          <p className="text-xs text-foreground-muted">
+            Review this rating. No preferred market or authority supplied a
+            supported certificate.
+          </p>
+        )}
+        {override || choosingOverride ? (
+          <div className="space-y-3">
+            <SelectField
+              label="Age rating override"
+              value={override?.bucket ?? ""}
+              options={["", ...ageRatingBucketSchema.options]}
+              optionLabel={(value) => value || "Select age rating"}
+              onChange={(bucket) => {
+                if (bucket) {
+                  setChoosingOverride(false);
+                  setTitle({ ageRatingOverride: { ...override, bucket } });
+                }
+              }}
+            />
+            {override && (
+              <details>
+                <summary className="cursor-pointer text-xs text-foreground-secondary">
+                  Optional certification and supporting details
+                </summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <TextField
+                    label="Effective certification"
+                    value={override.certification ?? ""}
+                    maxLength={30}
+                    onChange={(certification) =>
+                      setTitle({
+                        ageRatingOverride: { ...override, certification },
+                      })
+                    }
+                  />
+                  <TextField
+                    label="Effective rating system"
+                    value={override.system ?? ""}
+                    maxLength={50}
+                    onChange={(system) =>
+                      setTitle({ ageRatingOverride: { ...override, system } })
+                    }
+                  />
+                  <SelectField
+                    label="Effective certification country"
+                    value={override.country ?? ""}
+                    options={[
+                      "",
+                      ...COUNTRY_OPTIONS.map((entry) => entry.code),
+                    ]}
+                    optionLabel={(code) =>
+                      code ? countryName(code) : "Unknown"
+                    }
+                    onChange={(country) =>
+                      setTitle({
+                        ageRatingOverride: {
+                          ...override,
+                          country: country || undefined,
+                        },
+                      })
+                    }
+                  />
+                  <TextField
+                    label="Override reason"
+                    value={override.reason ?? ""}
+                    maxLength={1000}
+                    onChange={(reason) =>
+                      setTitle({ ageRatingOverride: { ...override, reason } })
+                    }
+                  />
+                  <TextField
+                    label="Supporting evidence"
+                    value={override.evidence ?? ""}
+                    maxLength={2000}
+                    onChange={(evidence) =>
+                      setTitle({ ageRatingOverride: { ...override, evidence } })
+                    }
+                  />
+                </div>
+              </details>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setChoosingOverride(false);
+                if (override) {
+                  const { ageRatingOverride: _override, ...titleChanges } =
+                    edits.changes.title ?? {};
+                  onChange({
+                    ...edits,
+                    changes: { ...edits.changes, title: titleChanges },
+                  });
+                }
+              }}
+            >
+              Use automatic rating
+            </Button>
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setChoosingOverride(true)}
+          >
+            Override age rating
+          </Button>
+        )}
         <details>
           <summary className="text-xs text-foreground-secondary">
             Add certification

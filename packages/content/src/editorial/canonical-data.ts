@@ -81,7 +81,7 @@ export function canonicalTitleData(
     effectiveCertificationSystem: rating?.effectiveCertificationSystem ?? null,
     effectiveCertificationCountry:
       rating?.effectiveCertificationCountry ?? null,
-    providerCertifications: values(title.certifications),
+    ageRatingSource: rating?.source ?? "AUTOMATIC",
     publicationStatus: "DRAFT",
     reviewStatus: "APPROVED",
     providerMappings: {

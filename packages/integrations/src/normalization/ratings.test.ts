@@ -185,6 +185,84 @@ describe("market selection and missing data", () => {
     rating("PG-13", "MPA", "US"),
     rating("U", "BBFC", "GB"),
   ];
+  it.each([
+    ["MOVIE", rating("R", "MPA", "US"), rating("UA13+", null, "IN")],
+    ["SERIES", rating("TV-MA", "US_TV", "US"), rating("U/A 13+", null, "IN")],
+  ] as const)(
+    "uses India first for %s even when another market is stricter",
+    (kind, us, india) => {
+      const all = [rating("U", null, "IN"), us, india];
+      const result = selectAgeRating(known(all, source), kind);
+      expect(result).toMatchObject({
+        value: {
+          effectiveCertification: india.certification,
+          effectiveCertificationCountry: "IN",
+          source: "AUTOMATIC",
+        },
+      });
+      expect(
+        result.state === "known" && result.value.reviewRecommended,
+      ).toBeUndefined();
+      expect(
+        selectAgeRating(known([rating("NR", null, "IN"), us], source), kind),
+      ).toMatchObject({
+        value: { effectiveCertificationCountry: "US" },
+      });
+    },
+  );
+  it("checks the UK, Australia, and Germany in order before flagging an out-of-market fallback", () => {
+    const all = [
+      rating("PG", null, "GB"),
+      rating("M", null, "AU"),
+      rating("16", null, "DE"),
+      rating("NC-17", "MPA", "CA"),
+    ];
+    for (const [index, country] of ["GB", "AU", "DE", "CA"].entries()) {
+      const result = selectAgeRating(known(all.slice(index), source), "MOVIE");
+      expect(result).toMatchObject({
+        value: { effectiveCertificationCountry: country },
+      });
+      expect(result.state === "known" && result.value.reviewRecommended).toBe(
+        country === "CA" ? true : undefined,
+      );
+    }
+    expect(
+      selectAgeRating(known([rating("NR", "MPA", "US")], source), "MOVIE"),
+    ).toEqual(missing("UNSUPPORTED"));
+  });
+  it("checks game authorities in order and takes their strictest supported certificate", () => {
+    const all = [
+      rating("E", "ESRB"),
+      rating("T", "ESRB", "CA"),
+      rating("12", "PEGI"),
+      rating("16", "USK"),
+      rating("R18+", "ACB"),
+      rating("D", "CERO"),
+      rating("18", "GRAC"),
+    ];
+    for (const [index, system] of [
+      "ESRB",
+      "PEGI",
+      "USK",
+      "ACB",
+      "CERO",
+      "GRAC",
+    ].entries()) {
+      const result = selectAgeRating(
+        known(all.slice(index === 0 ? 0 : index + 1), source),
+        "GAME",
+      );
+      expect(result).toMatchObject({
+        value: { effectiveCertificationSystem: system },
+      });
+      expect(result.state === "known" && result.value.reviewRecommended).toBe(
+        system === "GRAC" ? true : undefined,
+      );
+    }
+    expect(selectAgeRating(known(all, source), "GAME")).toMatchObject({
+      value: { effectiveCertification: "T" },
+    });
+  });
   it("uses a configured preferred market before conservative global fallback", () => {
     expect(
       selectAgeRating(known(originals, source), "MOVIE", {

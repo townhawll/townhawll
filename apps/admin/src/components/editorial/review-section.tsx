@@ -67,6 +67,10 @@ function findingLabel(code: string) {
       "Possible matches marked as distinct.",
     STEAM_SUPPLEMENT_UNAVAILABLE: "Steam details are currently unavailable.",
     EMPTY_REQUIREMENT_TIERS_OMITTED: "Empty requirement rows will be skipped.",
+    AGE_RATING_FALLBACK_REVIEW:
+      "Review the age rating selected outside the preferred markets or authorities.",
+    STEAM_REQUIREMENT_SCOPE_UNCONFIRMED:
+      "Some Steam specifications are reference only because their game version or operating system could not be matched.",
   };
   return (
     labels[code] ??

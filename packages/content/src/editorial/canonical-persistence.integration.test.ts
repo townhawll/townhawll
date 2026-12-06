@@ -512,6 +512,18 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       const provider = source.candidate.title.mappings[0]!;
       const providerOverview = "A small town follows a long-running mystery.";
       if (type === "MOVIE")
+        source.candidate.title.certifications = editorialField(
+          [
+            {
+              certification: "R",
+              system: "MPA",
+              country: "US",
+              provenance: provider,
+            },
+          ],
+          provider,
+        );
+      if (type === "MOVIE")
         source.candidate.title.overview = editorialField(
           "Provider text that the editor explicitly cleared.",
           provider,
@@ -676,7 +688,12 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
                 : {}),
               title: {
                 isAnime: editorialField(false, provider),
-                ...(type === "MOVIE" ? { overview: missing } : {}),
+                ...(type === "MOVIE"
+                  ? {
+                      overview: missing,
+                      ageRatingOverride: { bucket: "7+" as const },
+                    }
+                  : {}),
                 ...(type === "SERIES"
                   ? { overview: editorialField(providerOverview, provider) }
                   : {}),
@@ -720,7 +737,28 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         type,
         overview: type === "SERIES" ? providerOverview : null,
         franchises: [],
+        ageRatingSource: type === "MOVIE" ? "MANUAL" : "AUTOMATIC",
       });
+      expect(record).not.toHaveProperty("providerCertifications");
+      if (type === "MOVIE") {
+        expect(record).toMatchObject({
+          normalizedAgeRating: "7+",
+          effectiveCertification: null,
+          effectiveCertificationCountry: null,
+          effectiveCertificationSystem: null,
+        });
+        const audit = await db.adminAuditEvent.findFirstOrThrow({
+          where: { action: "catalogue.draft.saved", targetId: draft.id },
+        });
+        expect(audit.changes).toMatchObject({
+          ageRatingOverride: {
+            source: "MANUAL",
+            after: "7+",
+            hasReason: false,
+            hasEvidence: false,
+          },
+        });
+      }
       expect(Boolean(record.movie)).toBe(type === "MOVIE");
       expect(Boolean(record.series)).toBe(type === "SERIES");
       expect(Boolean(record.game)).toBe(type === "GAME");

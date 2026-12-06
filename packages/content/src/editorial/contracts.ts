@@ -19,6 +19,7 @@ import {
   candidateFieldSchema,
   aliasCandidateSchema,
   certificationSchema,
+  ageRatingBucketSchema,
   releaseDateSchema,
 } from "@townhawll/integrations/contracts";
 import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candidates";
@@ -90,6 +91,19 @@ export const editorialChangesSchema = z.strictObject({
       aliases: field(z.array(aliasCandidateSchema).max(200)).optional(),
       isAnime: field(z.boolean()).optional(),
       certifications: field(z.array(certificationSchema).max(500)).optional(),
+      ageRatingOverride: z
+        .strictObject({
+          bucket: ageRatingBucketSchema,
+          certification: z.string().trim().max(30).optional(),
+          system: z.string().trim().max(50).optional(),
+          country: z
+            .string()
+            .regex(/^[A-Z]{2}$/)
+            .optional(),
+          evidence: z.string().trim().max(2000).optional(),
+          reason: z.string().trim().max(1000).optional(),
+        })
+        .optional(),
     })
     .optional(),
   movie: titleCandidateSchema.options[0].shape.metadata

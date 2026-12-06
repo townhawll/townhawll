@@ -166,7 +166,21 @@ describe("editorial review UI", () => {
     expect(html).toContain("TownHawll age group");
     expect(html).toContain("3+");
     expect(html).toContain("MPA");
+    expect(html).toContain("Automatic");
+    expect(html).toContain("Override age rating");
+    expect(html).not.toContain("Age rating override");
     expect(html).not.toContain("All ages");
+    data.props.edits.changes.title.ageRatingOverride = { bucket: "16+" };
+    data.props.candidate = materializeEditorial(data.props.document);
+    const overridden = renderToStaticMarkup(
+      <TaxonomySection {...data.props} />,
+    );
+    expect(overridden).toContain("Manual");
+    expect(overridden).toContain("16+");
+    expect(overridden).toContain("Use automatic rating");
+    expect(overridden).toContain(
+      "Optional certification and supporting details",
+    );
   });
   it("shows named audio choices with add/edit/remove controls and retains uncommon saved codes", () => {
     const html = renderToStaticMarkup(

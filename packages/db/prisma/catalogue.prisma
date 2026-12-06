@@ -4,6 +4,11 @@ enum TitleType {
   GAME
 }
 
+enum AgeRatingSource {
+  AUTOMATIC
+  MANUAL
+}
+
 enum PublicationStatus {
   DRAFT
   PUBLISHED
@@ -104,7 +109,7 @@ model Title {
   effectiveCertification        String?           @map("effective_certification")
   effectiveCertificationSystem  String?           @map("effective_certification_system")
   effectiveCertificationCountry String?           @map("effective_certification_country")
-  providerCertifications        Json?             @map("provider_certifications")
+  ageRatingSource               AgeRatingSource   @default(AUTOMATIC) @map("age_rating_source")
   publicationStatus             PublicationStatus @default(DRAFT) @map("publication_status")
   reviewStatus                  ReviewStatus      @default(NEEDS_REVIEW) @map("review_status")
   deletedAt                     DateTime?         @map("deleted_at")

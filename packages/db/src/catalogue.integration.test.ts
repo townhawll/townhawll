@@ -60,7 +60,6 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
           effectiveCertification: "G",
           effectiveCertificationSystem: "MPA",
           effectiveCertificationCountry: "US",
-          providerCertifications: { US: "G" },
           movie: { create: {} },
         },
       });
@@ -111,7 +110,6 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
           effectiveCertification: "R",
           effectiveCertificationSystem: "MPA",
           effectiveCertificationCountry: "US",
-          providerCertifications: { US: "R" },
           movie: {
             create: { runtimeMinutes: 100, dubbedLanguageCodes: ["hi"] },
           },

@@ -1035,6 +1035,24 @@ export function createEditorialRepository(database: Database) {
         result: "SUCCESS",
         requestId,
         changes: {
+          ...(JSON.stringify(
+            previous.document.edits.changes.title?.ageRatingOverride,
+          ) !== JSON.stringify(edits.changes.title?.ageRatingOverride)
+            ? {
+                ageRatingOverride: {
+                  source: edits.changes.title?.ageRatingOverride
+                    ? "MANUAL"
+                    : "AUTOMATIC",
+                  before:
+                    previous.document.edits.changes.title?.ageRatingOverride
+                      ?.bucket ?? null,
+                  after: edits.changes.title?.ageRatingOverride?.bucket ?? null,
+                  hasReason: !!edits.changes.title?.ageRatingOverride?.reason,
+                  hasEvidence:
+                    !!edits.changes.title?.ageRatingOverride?.evidence,
+                },
+              }
+            : {}),
           ...(JSON.stringify(previous.document.edits.overviewSelection) !==
             JSON.stringify(edits.overviewSelection) ||
           JSON.stringify(previous.document.edits.changes.title?.overview) !==

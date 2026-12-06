@@ -23,6 +23,14 @@ export const auditChangesSchema = z.strictObject({
       changed: z.boolean(),
     })
     .optional(),
+  ageRatingOverride: z
+    .strictObject({
+      source: z.enum(["AUTOMATIC", "MANUAL"]),
+      ...change(z.enum(["3+", "7+", "13+", "16+", "18+"])).shape,
+      hasReason: z.boolean(),
+      hasEvidence: z.boolean(),
+    })
+    .optional(),
   proposalDecision: z
     .strictObject({
       operationId: z.uuid(),

@@ -83,6 +83,14 @@ export function reviewEditorialDocument(
       ),
     ];
   if (
+    candidate.title.ageRating?.state === "known" &&
+    candidate.title.ageRating.value.reviewRecommended
+  )
+    warnings.push({
+      code: "AGE_RATING_FALLBACK_REVIEW",
+      path: "changes.title.certifications",
+    });
+  if (
     editorialRequirements(document).length <
     editorialRequirements(document, true).length
   )
