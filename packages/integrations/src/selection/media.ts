@@ -34,8 +34,6 @@ function manualHeroComposition(signals?: VisualSignals): string | null {
       return "Posed promotional portrait";
     case "PROMOTIONAL_KEY_ART":
       return "Promotional key art or character montage";
-    case "LOGO_CARD":
-      return "Logo-only title card";
     default:
       return null;
   }
@@ -95,6 +93,11 @@ function eligibility(
     reject(
       "UNSUITABLE_SOURCE_TYPE",
       `This source type is not suitable for ${purpose}.`,
+    );
+  if (signals?.composition === "LOGO_CARD")
+    reject(
+      "TITLE_LOGO_EXCLUDED",
+      "Standalone title wordmarks are outside the catalogue artwork scope.",
     );
   if (
     candidate.provenance.identity.provider === "STEAM" &&

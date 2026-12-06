@@ -863,6 +863,26 @@ describe("TMDB title normalization", () => {
     );
   });
 
+  it("excludes TMDB title wordmarks and preserves company logos", async () => {
+    const { adapter } = setup(() => ({
+      ...movie,
+      images: {
+        ...movie.images,
+        logos: [{ file_path: "/wordmark.png", width: 800, height: 180 }],
+      },
+    }));
+    const result = await adapter.getMovie("254");
+    expect(
+      value(result.title.media)?.map(({ providerAssetId }) => providerAssetId),
+    ).not.toContain("/wordmark.png");
+    expect(
+      value(result.title.media)?.map(({ sourceType }) => sourceType),
+    ).toContain("POSTER");
+    expect(value(result.companies)?.[0]?.logoUrl).toBe(
+      "https://image.tmdb.org/t/p/original/company.png",
+    );
+  });
+
   it("keeps pure normalization independent from HTTP, config and Prisma", () => {
     expect(normalizeTitle(movieSchema.parse(movie), instant).title.type).toBe(
       "MOVIE",

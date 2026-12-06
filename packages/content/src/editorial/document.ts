@@ -11,6 +11,7 @@ import {
   mediaCandidateKey,
   videoCandidateKey,
   isSupportedMediaSource,
+  assessedTitleLogoKeys,
 } from "@townhawll/integrations/selection";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
 import {
@@ -631,7 +632,7 @@ export function editorialVideos(document: EditorialDocument): VideoCandidate[] {
 }
 export interface EditorialMediaOption {
   key: string;
-  purpose: "POSTER" | "HERO_ART" | "PERSON_IMAGE" | "LOGO";
+  purpose: EditorialEdits["selectedMedia"][number]["purpose"];
   image: MediaCandidate;
   recommended: boolean;
   eligible: boolean;
@@ -646,6 +647,14 @@ export function currentEditorialEdits(
     ...document,
     edits: synchronizeEditorialSlug(document),
   });
+  const retiredArtwork = assessedTitleLogoKeys(document.source.recommendations);
+  if (retiredArtwork.size)
+    edits = {
+      ...edits,
+      selectedMedia: edits.selectedMedia.filter(
+        ({ key }) => !retiredArtwork.has(key),
+      ),
+    };
   if (edits.overviewSelection === undefined && edits.changes.title?.overview)
     edits = {
       ...edits,
@@ -704,6 +713,7 @@ export function editorialMediaOptions(
   source: EditorialCandidate,
 ): EditorialMediaOption[] {
   const result: EditorialMediaOption[] = [];
+  const retiredArtwork = assessedTitleLogoKeys(source.recommendations);
   for (const purpose of ["POSTER", "HERO_ART"] as const) {
     const selection =
       purpose === "POSTER"
@@ -714,7 +724,8 @@ export function editorialMediaOptions(
         ...(selection.recommended ? [selection.recommended] : []),
         ...selection.alternatives,
         ...selection.rejected,
-      ])
+      ]) {
+        if (retiredArtwork.has(entry.key)) continue;
         result.push({
           key: entry.key,
           purpose,
@@ -727,6 +738,7 @@ export function editorialMediaOptions(
               "Eligible alternative; inspect composition and crop."),
           slot: `${providerIdentityKey(entry.candidate.owner.identity)}:${purpose}`,
         });
+      }
   }
   const images = [
     ...values(source.title.media),
@@ -737,9 +749,7 @@ export function editorialMediaOptions(
     if (
       !image.purpose ||
       (image.owner.kind === "SEASON" && !hasMultipleSeasons(source)) ||
-      (image.owner.kind === "TITLE" &&
-        image.purpose !== "LOGO" &&
-        source.recommendations)
+      (image.owner.kind === "TITLE" && source.recommendations)
     )
       continue;
     const key = mediaCandidateKey(image),

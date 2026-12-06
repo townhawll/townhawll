@@ -33,7 +33,7 @@ import {
 import type { EditorialCandidateHandoff } from "../discovery-contracts.ts";
 import { requireImportCreation } from "../authorization.ts";
 import {
-  editorialDocumentSchema,
+  readSavedEditorialDocument,
   EditorialDraftError,
   type EditorialDraft,
   type EditorialDocument,
@@ -112,23 +112,22 @@ function mayEdit(staff: StaffContext, row: Pick<Row, "creatorId" | "status">) {
 }
 function view(row: Omit<Row, "data"> & { data: unknown }): EditorialDraft {
   if (row.status === "DISCARDED") throw new EditorialDraftError("NOT_FOUND");
-  const parsed = editorialDocumentSchema.safeParse(row.data);
-  if (!parsed.success) throw new EditorialDraftError("UNAVAILABLE");
-  const edits = currentEditorialEdits(parsed.data);
+  const document = readSavedEditorialDocument(row.data);
+  const edits = currentEditorialEdits(document);
   return {
     id: row.id,
     creatorId: row.creatorId,
     status:
       row.status === "READY" &&
-      (edits.canonical.slug !== parsed.data.edits.canonical.slug ||
-        featuredBiographyIssues({ ...parsed.data, edits }).length > 0)
+      (edits.canonical.slug !== document.edits.canonical.slug ||
+        featuredBiographyIssues({ ...document, edits }).length > 0)
         ? "WORKING"
         : row.status,
     revision: row.revision,
     currentStep: row.currentStep,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    document: { ...parsed.data, edits },
+    document: { ...document, edits },
   };
 }
 // Provider evidence is immutable. Carry only current operations across the
@@ -392,7 +391,7 @@ export function createEditorialRepository(database: Database) {
     const old = await load(staff, id),
       previous = await resolvedView(old);
     if (old.revision !== revision) throw new EditorialDraftError("CONFLICT");
-    const savedDocument = editorialDocumentSchema.parse(old.data);
+    const savedDocument = readSavedEditorialDocument(old.data);
     const key = identity ? providerIdentityKey(identity) : null;
     const members = featuredPeople(previous.document).filter(
       (member) =>

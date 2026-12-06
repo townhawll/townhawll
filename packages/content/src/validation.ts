@@ -19,12 +19,14 @@ import {
   rankMediaCandidates,
   rankVideoCandidates,
   isSupportedMediaSource,
+  assessedTitleLogoKeys,
 } from "@townhawll/integrations/selection";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
 import type {
   CandidateField,
   MediaCandidate,
 } from "@townhawll/integrations/contracts";
+import { mediaPurposeSchema } from "@townhawll/integrations/contracts";
 import { z } from "zod";
 import { manualWatchAvailabilitySchema } from "./watch-availability.ts";
 import {
@@ -64,7 +66,7 @@ const submissionSchema = z
       .array(
         z.strictObject({
           key: z.string().min(1).max(4096),
-          purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE", "LOGO"]),
+          purpose: mediaPurposeSchema,
         }),
       )
       .max(100)
@@ -343,9 +345,15 @@ function inspectCandidateReferences(
   }
   const selected = new Set<string>(),
     purposes = new Set<string>();
+  const retiredArtwork = assessedTitleLogoKeys(data.candidate.recommendations);
   for (const selection of data.selectedMedia) {
     const image = mediaByKey.get(selection.key);
-    if (!image || !owned(image) || !isSupportedMediaSource(image)) {
+    if (
+      !image ||
+      retiredArtwork.has(selection.key) ||
+      !owned(image) ||
+      !isSupportedMediaSource(image)
+    ) {
       issue("INVALID_MEDIA_REFERENCE", "selectedMedia");
       continue;
     }

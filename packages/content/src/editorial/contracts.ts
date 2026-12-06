@@ -21,6 +21,7 @@ import {
   certificationSchema,
   ageRatingBucketSchema,
   releaseDateSchema,
+  mediaPurposeSchema,
 } from "@townhawll/integrations/contracts";
 import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candidates";
 import {
@@ -273,7 +274,7 @@ export const editorialEditsSchema = z.strictObject({
     .array(
       z.strictObject({
         key: z.string().min(1).max(4096),
-        purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE", "LOGO"]),
+        purpose: mediaPurposeSchema,
       }),
     )
     .max(100),
@@ -320,6 +321,47 @@ export const editorialDocumentSchema = z.strictObject({
 export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
 export type EditorialEdits = z.infer<typeof editorialEditsSchema>;
 export type EditorialDocument = z.infer<typeof editorialDocumentSchema>;
+
+function isDraftObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRetiredArtwork(value: unknown): boolean {
+  if (!isDraftObject(value)) return false;
+  const image = isDraftObject(value.candidate) ? value.candidate : value;
+  return "owner" in image
+    ? image.purpose === "LOGO" || image.sourceType === "LOGO"
+    : "key" in image && image.purpose === "LOGO";
+}
+
+function omitRetiredArtwork(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry: unknown) => !isRetiredArtwork(entry))
+      .map((entry: unknown) => omitRetiredArtwork(entry));
+  }
+  if (!isDraftObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      key === "recommended" && isRetiredArtwork(child)
+        ? null
+        : omitRetiredArtwork(child),
+    ]),
+  );
+}
+
+/** Older server-held snapshots may contain retired artwork. Keep the stored evidence intact. */
+export function readSavedEditorialDocument(data: unknown): EditorialDocument {
+  const current = editorialDocumentSchema.safeParse(data);
+  if (current.success) return current.data;
+  const compatible = editorialDocumentSchema.safeParse(
+    omitRetiredArtwork(data),
+  );
+  if (!compatible.success) throw new EditorialDraftError("UNAVAILABLE");
+  return compatible.data;
+}
+
 export interface EditorialDraft {
   id: string;
   creatorId: string;

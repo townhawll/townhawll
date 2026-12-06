@@ -129,18 +129,23 @@ const mediaOwnerSchema = z
   });
 
 /** Source references only. No selection, object key, transformation or activation state. */
+export const mediaPurposeSchema = z.enum([
+  "POSTER",
+  "HERO_ART",
+  "PERSON_IMAGE",
+]);
+
 export const mediaCandidateSchema = z
   .strictObject({
     owner: mediaOwnerSchema,
     // Null means selection has not assigned a persistent media purpose yet.
-    purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE", "LOGO"]).nullable(),
+    purpose: mediaPurposeSchema.nullable(),
     sourceType: z.enum([
       "POSTER",
       "BACKDROP",
       "ARTWORK",
       "COVER",
       "PROFILE",
-      "LOGO",
       "SCREENSHOT",
     ]),
     providerAssetId: text.nullable(),
@@ -160,7 +165,7 @@ export const mediaCandidateSchema = z
         ? ["PERSON_IMAGE"]
         : value.owner.kind === "SEASON"
           ? ["POSTER"]
-          : ["POSTER", "HERO_ART", "LOGO"];
+          : ["POSTER", "HERO_ART"];
     if (
       value.purpose === null
         ? value.owner.kind !== "TITLE"

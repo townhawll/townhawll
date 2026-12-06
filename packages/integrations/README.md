@@ -190,12 +190,13 @@ const recommendations = recommendCatalogueMedia(candidate, {
   text/HUD requires manual review and receives no automatic recommendation.
   Every other eligible reference remains selectable. Confirmed Steam screenshots
   can be fallback suggestions only when no recommendable IGDB image exists.
-- An explicit `PROMOTIONAL_PORTRAIT`, `PROMOTIONAL_KEY_ART` or `LOGO_CARD`
-  composition assessment also makes a hero manual-only, even if no better
-  alternative exists. Prefer an in-scene backdrop over a posed studio promo,
-  character montage or logo card. Clean scene artwork remains recommendable.
-  This assessment must come from actual visual review/analysis; dimensions, URLs
-  and title names do not establish it.
+- An explicit `PROMOTIONAL_PORTRAIT` or `PROMOTIONAL_KEY_ART` composition
+  assessment also makes a hero manual-only, even if no better alternative
+  exists. Prefer an in-scene backdrop over a posed studio promo, or character
+  montage. An explicit `LOGO_CARD` assessment excludes the standalone wordmark
+  from catalogue selection. Clean scene artwork remains recommendable. This
+  assessment must come from actual visual review/analysis; dimensions, URLs and
+  title names do not establish it.
 - Optional `evidence.media` accepts keyed, externally measured signals through
   `mediaCandidateKey`, including the analysis method. This module does **not**
   download images, perform OCR/pixel analysis, extract video frames or run

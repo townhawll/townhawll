@@ -446,6 +446,9 @@ describe("editorial review UI", () => {
     expect(html).toContain("No videos available");
     expect(html).not.toContain("Nothing is downloaded, processed, uploaded");
     expect(html).toContain('aria-label="Media purpose"');
+    expect(html).toContain(">Poster<");
+    expect(html).toContain(">Hero<");
+    expect(html).not.toContain(">Logo<");
   });
   it("opens one relationship view at a time instead of stacking unrelated forms", () => {
     const html = renderToStaticMarkup(

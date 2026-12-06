@@ -28,8 +28,7 @@ export function MediaSection({
     () => editorialMediaOptions(document.source),
     [document.source],
   );
-  const [purpose, setPurpose] =
-      useState<EditorialMediaOption["purpose"]>("POSTER"),
+  const [purpose, setPurpose] = useState<"POSTER" | "HERO_ART">("POSTER"),
     [limit, setLimit] = useState(12),
     [rejected, setRejected] = useState(false),
     [preview, setPreview] = useState<EditorialMediaOption | null>(null),
@@ -61,7 +60,7 @@ export function MediaSection({
       <SectionHeading title="Media & videos" />
       <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle pb-3">
         <div role="group" aria-label="Media purpose" className="flex gap-1">
-          {(["POSTER", "HERO_ART", "LOGO"] as const).map((value) => (
+          {(["POSTER", "HERO_ART"] as const).map((value) => (
             <button
               type="button"
               key={value}
@@ -76,11 +75,7 @@ export function MediaSection({
                 ? document.source.title.type === "GAME"
                   ? "Cover"
                   : "Poster"
-                : value === "HERO_ART"
-                  ? "Hero"
-                  : value === "LOGO"
-                    ? "Logo"
-                    : "Portrait"}
+                : "Hero"}
             </button>
           ))}
         </div>
@@ -102,7 +97,7 @@ export function MediaSection({
         className="grid items-start gap-3"
         style={{
           gridTemplateColumns:
-            purpose === "HERO_ART" || purpose === "LOGO"
+            purpose === "HERO_ART"
               ? "repeat(auto-fill, minmax(min(100%, 200px), 260px))"
               : "repeat(auto-fill, minmax(min(100%, 112px), 144px))",
         }}
@@ -127,9 +122,7 @@ export function MediaSection({
               >
                 <PreviewImage
                   className="w-full"
-                  hero={
-                    option.purpose === "HERO_ART" || option.purpose === "LOGO"
-                  }
+                  hero={option.purpose === "HERO_ART"}
                   src={providerPreviewImageUrl(option.image)}
                   title={`${option.purpose.replaceAll("_", " ")} candidate`}
                 />

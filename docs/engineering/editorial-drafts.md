@@ -236,10 +236,12 @@ evidence cannot be replaced through the save API.
 
 Final review materializes corrections, validates catalogue field semantics,
 checks the slug and reruns canonical-wide duplicate detection, including deleted
-and unpublished records. Optional artwork, trailers, logos and certifications do
-not become mandatory. Possible-match resolution requires a reason tied to a
-fingerprint of the current evidence. Exact matches and truncated checks block
-readiness. Changed evidence invalidates an earlier decision.
+and unpublished records. Artwork, trailers and certifications remain optional.
+Catalogue titles use text for display names. V1 artwork includes posters,
+heroes, season posters and person portraits. Possible-match resolution requires
+a reason tied to a fingerprint of the current evidence. Exact matches and
+truncated checks block readiness. Changed evidence invalidates an earlier
+decision.
 
 The server-only `accepted` helper requires the current READY revision and reruns
 validation and duplicates. It returns a typed validated submission, requirement

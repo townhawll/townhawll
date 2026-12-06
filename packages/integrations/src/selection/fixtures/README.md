@@ -30,8 +30,9 @@ media.
 - Red Dead Redemption 2 and Resident Evil 4 recommend scene-based heroes.
 - Portal has no recommended hero. Text-heavy or promotional artwork can remain
   eligible for manual selection without receiving an automatic recommendation.
-- Reacher's posed promotional backdrop and artwork IDs `ar1xhu`, `ar4u71` and
-  `ar3m56` require manual selection, even without better alternatives.
+- Reacher's posed promotional backdrop and artwork IDs `ar1xhu` and `ar4u71`
+  require manual selection. Catalogue selection excludes the assessed wordmark
+  `ar3m56`.
 - Runner's “What if RUNNER was a K-drama?” clip is rejected as non-promotional.
 - Recorded videos lack stable channel IDs, so these samples produce no automatic
   primary video. Separate focused tests cover successful primary selection,

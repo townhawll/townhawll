@@ -8,7 +8,6 @@ describe("bounded representative catalogue selection replay", () => {
   it.each([
     ["ar1xhu", "PROMOTIONAL_KEY_ART"],
     ["ar4u71", "PROMOTIONAL_KEY_ART"],
-    ["ar3m56", "LOGO_CARD"],
   ])(
     "keeps visually reviewed banner %s manual-only even in isolation",
     (id, composition) => {
@@ -46,6 +45,24 @@ describe("bounded representative catalogue selection replay", () => {
       );
     },
   );
+  it("rejects the assessed stand-alone wordmark in the provider artwork fixture", () => {
+    const fixture = representativeFixtures.find(
+      ({ candidate }) =>
+        candidate.title.media.state === "known" &&
+        candidate.title.media.value.some(
+          ({ providerAssetId }) => providerAssetId === "ar3m56",
+        ),
+    )!;
+    const { hero } = recommendCatalogueMedia(fixture.candidate, {
+      evidence: fixture.evidence,
+    });
+    const rejected = hero.rejected.find(
+      ({ candidate }) => candidate.providerAssetId === "ar3m56",
+    );
+    expect(rejected?.reasons.map(({ code }) => code)).toContain(
+      "TITLE_LOGO_EXCLUDED",
+    );
+  });
   it.each(
     representativeFixtures.map((fixture) => ({
       ...fixture,

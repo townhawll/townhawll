@@ -323,7 +323,7 @@ describe("scene-first hero scoring", () => {
     expect(result.recommended?.candidate.languageCode).toBe("hi");
     expect(result.alternatives[0]?.candidate.languageCode).toBe("en");
   });
-  it.each(["PROMOTIONAL_KEY_ART", "LOGO_CARD"] as const)(
+  it.each(["PROMOTIONAL_PORTRAIT", "PROMOTIONAL_KEY_ART"] as const)(
     "keeps assessed %s manual-only even when no scene alternative exists",
     (composition) => {
       const promo = image("assessed-art", {

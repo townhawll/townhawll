@@ -5,7 +5,6 @@ enum MediaPurpose {
   AVATAR
   COLLECTION_COVER
   PROFILE_BANNER
-  LOGO
 }
 
 enum MediaSourceType {
@@ -14,7 +13,6 @@ enum MediaSourceType {
   ARTWORK
   COVER
   PROFILE
-  LOGO
   SCREENSHOT
   UPLOAD
 }

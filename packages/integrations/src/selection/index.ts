@@ -22,6 +22,25 @@ export {
 } from "./videos.ts";
 export type { SelectionContext } from "./common.ts";
 
+export function assessedTitleLogoKeys(
+  recommendations?: CatalogueRecommendations,
+) {
+  const keys = new Set<string>();
+  if (recommendations) {
+    for (const group of [recommendations.poster, recommendations.hero]) {
+      for (const assessment of [
+        group.recommended,
+        ...group.alternatives,
+        ...group.rejected,
+      ]) {
+        if (assessment?.visualSignals?.composition === "LOGO_CARD")
+          keys.add(assessment.key);
+      }
+    }
+  }
+  return keys;
+}
+
 export function selectionContext(title: TitleCandidate): SelectionContext {
   const language =
     title.type === "GAME"

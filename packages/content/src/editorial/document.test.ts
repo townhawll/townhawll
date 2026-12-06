@@ -14,12 +14,20 @@ import {
   editorialPersonPortrait,
 } from "./document.ts";
 import { reviewEditorialDocument, duplicateFingerprint } from "./service.ts";
-import { EDITORIAL_STEPS, editorialDocumentSchema } from "./contracts.ts";
-import { recommendCatalogueMedia } from "@townhawll/integrations/selection";
+import {
+  EDITORIAL_STEPS,
+  editorialDocumentSchema,
+  readSavedEditorialDocument,
+} from "./contracts.ts";
+import {
+  mediaCandidateKey,
+  recommendCatalogueMedia,
+} from "@townhawll/integrations/selection";
 import type { MediaCandidate } from "@townhawll/integrations/contracts";
 import { handoff, personFixture } from "./fixtures.ts";
 import type { DuplicateCheckResult } from "../contracts.ts";
 import { normalizeSteamApp } from "../../../integrations/src/providers/steam/normalize.ts";
+import { validateImportSubmission } from "../validation.ts";
 
 const clear: DuplicateCheckResult = {
   exact: [],
@@ -27,6 +35,98 @@ const clear: DuplicateCheckResult = {
   truncated: false,
 };
 describe("editorial documents", () => {
+  it("excludes retired artwork from resumed drafts and rejects new logo selections", () => {
+    const document = initialEditorialDocument(handoff("MOVIE"));
+    const { identity } = document.source.title;
+    const provenance = document.source.title.mappings[0]!;
+    const poster = {
+      owner: { kind: "TITLE", identity },
+      purpose: "POSTER",
+      sourceType: "POSTER",
+      providerAssetId: "/poster.jpg",
+      sourceUrl: "https://image.tmdb.org/t/p/original/poster.jpg",
+      width: 400,
+      height: 600,
+      languageCode: null,
+      provenance,
+    } satisfies MediaCandidate;
+    document.source.title.media = editorialField([poster], provenance);
+    const selection = {
+      key: editorialMediaOptions(document.source)[0]!.key,
+      purpose: "POSTER",
+    } as const;
+    const retired = { key: "retired-key", purpose: "LOGO" };
+    const stored = {
+      ...document,
+      source: {
+        ...document.source,
+        title: {
+          ...document.source.title,
+          media: editorialField(
+            [poster, { ...poster, purpose: "LOGO", sourceType: "LOGO" }],
+            provenance,
+          ),
+        },
+      },
+      edits: { ...document.edits, selectedMedia: [selection, retired] },
+    };
+    expect(editorialDocumentSchema.safeParse(stored).success).toBe(false);
+    const resumed = readSavedEditorialDocument(stored);
+    expect(resumed.source.title.media).toMatchObject({ value: [poster] });
+    expect(stored.edits.selectedMedia).toContainEqual(retired);
+    expect(
+      editorialMediaOptions(resumed.source).map(({ purpose }) => purpose),
+    ).toEqual(["POSTER"]);
+    const accepted = acceptedEditorialSubmission(resumed);
+    expect(accepted.selectedMedia).toEqual([selection]);
+    expect(
+      validateImportSubmission({ ...accepted, selectedMedia: [retired] }).valid,
+    ).toBe(false);
+  });
+
+  it("blocks an assessed wordmark submitted as otherwise eligible hero art", () => {
+    const document = initialEditorialDocument(handoff("MOVIE"));
+    const { identity } = document.source.title;
+    const provenance = document.source.title.mappings[0]!;
+    const image = {
+      owner: { kind: "TITLE", identity },
+      purpose: "HERO_ART",
+      sourceType: "BACKDROP",
+      providerAssetId: "/wordmark.png",
+      sourceUrl: "https://image.tmdb.org/t/p/original/wordmark.png",
+      width: 1920,
+      height: 1080,
+      languageCode: null,
+      provenance,
+    } satisfies MediaCandidate;
+    document.source.title.media = editorialField([image], provenance);
+    const key = mediaCandidateKey(image);
+    document.source.recommendations = recommendCatalogueMedia(document.source, {
+      evidence: {
+        media: [
+          { key, method: "review", signals: { composition: "LOGO_CARD" } },
+        ],
+      },
+    });
+    document.edits.selectedMedia = [{ key, purpose: "HERO_ART" }];
+    expect(editorialMediaOptions(document.source)).toEqual([]);
+    expect(
+      validateEditorialEdits(document, document.edits).selectedMedia,
+    ).toEqual([]);
+    const accepted = acceptedEditorialSubmission(document);
+    expect(accepted.selectedMedia).toEqual([]);
+    expect(
+      validateImportSubmission({
+        ...accepted,
+        candidate: document.source,
+        selectedMedia: document.edits.selectedMedia,
+      }).errors,
+    ).toContainEqual({
+      code: "INVALID_MEDIA_REFERENCE",
+      path: "selectedMedia",
+    });
+  });
+
   it("preserves an explicit rating through draft resume and provider refresh, then recalculates on reset", () => {
     const document = initialEditorialDocument(handoff("MOVIE"));
     const provenance = document.source.title.mappings[0]!;
