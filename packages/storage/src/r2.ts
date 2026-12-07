@@ -1,12 +1,9 @@
-import {
-  DeleteObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 
 import { StorageError } from "./errors.ts";
 import { assertSafeObjectKey, buildPublicObjectUrl } from "./keys.ts";
 import type { ObjectStorage } from "./types.ts";
+import { createR2Client } from "./r2-client.ts";
 
 export function createR2Storage(config: {
   accountId: string;
@@ -15,14 +12,7 @@ export function createR2Storage(config: {
   bucketName: string;
   publicUrl: string;
 }): ObjectStorage {
-  const client = new S3Client({
-    region: "auto",
-    endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
-  });
+  const client = createR2Client(config);
   const getPublicUrl = (key: string) =>
     buildPublicObjectUrl(config.publicUrl, key);
 

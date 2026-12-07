@@ -13,7 +13,10 @@
     "process:image": "node dist/local.js"
   },
   "dependencies": {
+    "@townhawll/db": "workspace:*",
+    "@townhawll/integrations": "workspace:*",
     "@townhawll/observability": "workspace:*",
+    "@townhawll/storage": "workspace:*",
     "sharp": "catalog:"
   },
   "devDependencies": {

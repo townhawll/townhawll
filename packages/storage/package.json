@@ -14,7 +14,11 @@
       "browser": null,
       "default": "./src/index.ts"
     },
-    "./validation": "./src/validation.ts"
+    "./validation": "./src/validation.ts",
+    "./catalogue-r2": {
+      "browser": null,
+      "default": "./src/catalogue-r2.ts"
+    }
   },
   "dependencies": {
     "@aws-sdk/client-s3": "catalog:",

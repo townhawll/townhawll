@@ -67,9 +67,9 @@ model MediaAsset {
   currentVersion    MediaAssetVersion?  @relation("CurrentMediaVersion", fields: [currentVersionId, id], references: [id, mediaAssetId], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([currentVersionId, id])
-  @@index([titleId, purpose])
-  @@index([seasonId, purpose])
-  @@index([personId, purpose])
+  @@unique([titleId, purpose])
+  @@unique([seasonId, purpose])
+  @@unique([personId, purpose])
   @@map("media_assets")
 }
 
@@ -80,8 +80,13 @@ model MediaAssetVersion {
   processingVersion String                @map("processing_version")
   status            MediaProcessingStatus @default(PENDING)
   sourceHash        String?               @map("source_hash")
+  providerSourceUrl String?               @map("provider_source_url")
+  sourceByteSize    BigInt?               @map("source_byte_size")
+  claimToken        String?               @map("claim_token")
+  claimExpiresAt    DateTime?             @map("claim_expires_at")
   failureStage      String?               @map("failure_stage")
   failureMessage    String?               @map("failure_message")
+  failureRetryable  Boolean?              @map("failure_retryable")
   activatedAt       DateTime?             @map("activated_at")
   replacedAt        DateTime?             @map("replaced_at")
   deleteAfter       DateTime?             @map("delete_after")

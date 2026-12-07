@@ -143,6 +143,50 @@ const serverEnvironmentSchema = dbEnvironmentSchema.extend(
   redisEnvironmentSchema.shape,
 );
 
+const catalogueR2EnvironmentSchema = z.object({
+  R2_CATALOGUE_ACCOUNT_ID: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{32}$/i),
+  R2_CATALOGUE_ACCESS_KEY_ID: z.string().trim().min(1),
+  R2_CATALOGUE_SECRET_ACCESS_KEY: z.string().trim().min(1),
+  R2_CATALOGUE_BUCKET_NAME: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  R2_CATALOGUE_PUBLIC_URL: z.preprocess(
+    (value) => (typeof value === "string" ? value.trim() || undefined : value),
+    z
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        );
+      })
+      .optional(),
+  ),
+});
+
+export function loadCatalogueR2Environment(
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  const parsed = catalogueR2EnvironmentSchema.safeParse(environment);
+  if (!parsed.success) throw invalidEnvironment(parsed.error);
+  const value = parsed.data;
+  return {
+    accountId: value.R2_CATALOGUE_ACCOUNT_ID,
+    accessKeyId: value.R2_CATALOGUE_ACCESS_KEY_ID,
+    secretAccessKey: value.R2_CATALOGUE_SECRET_ACCESS_KEY,
+    bucketName: value.R2_CATALOGUE_BUCKET_NAME,
+    publicUrl: value.R2_CATALOGUE_PUBLIC_URL,
+  };
+}
+
 function invalidEnvironment(error: z.ZodError): Error {
   return new Error(`Invalid server environment:\n${z.prettifyError(error)}`);
 }

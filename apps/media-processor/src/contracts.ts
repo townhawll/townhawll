@@ -1,5 +1,7 @@
 import type { ProcessingProfiles } from "./profiles.js";
 
+export const maxSourceBytes = 20_000_000;
+
 export type ProfileId = keyof ProcessingProfiles;
 
 type ProfileReference<Id extends ProfileId> = Readonly<{

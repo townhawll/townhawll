@@ -19,6 +19,11 @@
     "R2_SECRET_ACCESS_KEY",
     "R2_BUCKET_NAME",
     "R2_PUBLIC_URL",
+    "R2_CATALOGUE_ACCOUNT_ID",
+    "R2_CATALOGUE_ACCESS_KEY_ID",
+    "R2_CATALOGUE_SECRET_ACCESS_KEY",
+    "R2_CATALOGUE_BUCKET_NAME",
+    "R2_CATALOGUE_PUBLIC_URL",
     "TMDB_ACCESS_TOKEN",
     "IGDB_CLIENT_ID",
     "IGDB_CLIENT_SECRET",
@@ -50,7 +55,7 @@
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@townhawll/media-processor#build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "@townhawll/db#generate"],
       "outputs": ["dist/**"]
     },
     "generate": {
@@ -73,6 +78,11 @@
     "@townhawll/db#test": {
       "dependsOn": ["generate"],
       "cache": false,
+      "outputs": []
+    },
+    "@townhawll/media-processor#test": {
+      "dependsOn": ["^test"],
+      "env": ["TOWNHAWLL_R2_SMOKE"],
       "outputs": []
     },
     "@townhawll/content#test": {

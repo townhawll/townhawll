@@ -255,9 +255,18 @@ importers:
 
   apps/media-processor:
     dependencies:
+      '@townhawll/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@townhawll/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@townhawll/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       sharp:
         specifier: 'catalog:'
         version: 0.35.4(@types/node@26.4.1)

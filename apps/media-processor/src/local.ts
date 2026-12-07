@@ -2,10 +2,13 @@ import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 
-import type { ProcessingInput, ProcessingResult } from "./contracts.js";
+import {
+  maxSourceBytes,
+  type ProcessingInput,
+  type ProcessingResult,
+} from "./contracts.js";
 import { processingProfiles } from "./profiles.js";
 import { processImage } from "./processor.js";
-import { maxSourceBytes } from "./source-image.js";
 
 async function writeVariants(
   directory: string,

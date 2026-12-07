@@ -5,7 +5,8 @@ import sharp, { type Sharp } from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 import { processImage } from "../src/processor.js";
-import { maxSourceBytes, validateSourceImage } from "../src/source-image.js";
+import { maxSourceBytes } from "../src/contracts.js";
+import { validateSourceImage } from "../src/source-image.js";
 
 function image(width: number, height: number, background = "#dd4444") {
   return sharp({ create: { width, height, channels: 4, background } });

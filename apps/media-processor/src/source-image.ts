@@ -2,11 +2,11 @@ import sharp, { type Raw } from "sharp";
 
 import {
   imageMimeTypes,
+  maxSourceBytes,
   type SourceFailure,
   type SourceImage,
 } from "./contracts.js";
 
-export const maxSourceBytes = 20_000_000;
 export const maxSourcePixels = 40_000_000;
 export const sharpTimeoutSeconds = 30;
 

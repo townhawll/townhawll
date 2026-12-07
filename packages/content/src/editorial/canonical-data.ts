@@ -630,24 +630,20 @@ async function persistMedia(
       providerAssetId: image.providerAssetId,
       providerSourceUrl: image.sourceUrl,
     };
-    if (
-      image.owner.kind === "PERSON" &&
-      (await tx.mediaAsset.findFirst({
-        where: { ...owner, ...source },
-        select: { id: true },
-      }))
-    )
-      continue;
-    await tx.mediaAsset.create({
-      data: {
-        ...owner,
-        ...source,
-        sourceType: image.sourceType,
-        sourceWidth: image.width,
-        sourceHeight: image.height,
-        selectionReason: "Editorial selection",
-      },
-    });
+    const data = {
+      ...owner,
+      ...source,
+      sourceType: image.sourceType,
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      selectionReason: "Editorial selection",
+    };
+    if (image.owner.kind === "PERSON") {
+      // Shared people can already have a portrait from another title import.
+      await tx.mediaAsset.createMany({ data: [data], skipDuplicates: true });
+    } else {
+      await tx.mediaAsset.create({ data });
+    }
   }
   const videos = values(candidate.title.videos);
   if (videos.length)

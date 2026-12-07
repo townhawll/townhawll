@@ -1,4 +1,5 @@
 import type { MediaCandidate } from "../contracts.ts";
+import { catalogueImageProvider } from "../media-source.ts";
 import { providerIdentityKey } from "../identity.ts";
 import { normalizeLanguageCode } from "../normalization/text.ts";
 import {
@@ -40,24 +41,9 @@ function manualHeroComposition(signals?: VisualSignals): string | null {
 }
 export function isSupportedMediaSource(candidate: MediaCandidate): boolean {
   try {
-    const url = new URL(candidate.sourceUrl);
-    if (url.protocol !== "https:" || url.port || url.username || url.password)
-      return false;
-    if (candidate.provenance.identity.provider === "TMDB")
-      return (
-        url.hostname === "image.tmdb.org" && url.pathname.startsWith("/t/p/")
-      );
-    if (candidate.provenance.identity.provider === "IGDB")
-      return (
-        url.hostname === "images.igdb.com" &&
-        url.pathname.startsWith("/igdb/image/upload/")
-      );
     return (
-      [
-        "shared.steamstatic.com",
-        "cdn.akamai.steamstatic.com",
-        "cdn.cloudflare.steamstatic.com",
-      ].includes(url.hostname) && /^\/steam\/apps\//.test(url.pathname)
+      catalogueImageProvider(new URL(candidate.sourceUrl)) ===
+      candidate.provenance.identity.provider
     );
   } catch {
     return false;
