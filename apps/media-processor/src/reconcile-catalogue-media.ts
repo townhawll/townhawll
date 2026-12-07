@@ -9,7 +9,7 @@ import {
   cleanupCatalogueMedia,
   matchesCatalogueObject,
 } from "./cleanup-catalogue-media.js";
-import type { MediaDb } from "./catalogue-media-repository.js";
+import { databaseTime, type MediaDb } from "./catalogue-media-repository.js";
 import {
   cleanupEligibility,
   planMediaObjects,
@@ -339,4 +339,120 @@ export async function reconcileCatalogueMedia(
       retryable: true,
     });
   }
+}
+
+/** Check interrupted work. Resume cleanup through its lease and return approved processing to the queue. */
+export async function reconcileInterruptedCatalogueMedia(
+  db: MediaDb,
+  options: {
+    recoverProcessing: boolean;
+    signal: AbortSignal;
+    storage?: Storage;
+  },
+) {
+  const candidates = await db.$transaction(async (tx) => {
+    const now = await databaseTime(tx);
+    return tx.mediaAssetVersion.findMany({
+      where: {
+        selectedBy: null,
+        OR: [
+          {
+            status: "DELETING",
+            OR: [{ claimExpiresAt: null }, { claimExpiresAt: { lte: now } }],
+          },
+          ...(options.recoverProcessing
+            ? [
+                {
+                  selectionRevision: { not: null },
+                  dispatchAfter: null,
+                  activatedAt: null,
+                  OR: [
+                    {
+                      status: "PROCESSING" as const,
+                      claimExpiresAt: { lte: now },
+                    },
+                    {
+                      status: "READY" as const,
+                      failureStage: null,
+                      updatedAt: { lte: new Date(now.getTime() - 15 * 60_000) },
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+      select: {
+        id: true,
+        mediaAssetId: true,
+        status: true,
+        updatedAt: true,
+        selectionRevision: true,
+        claimToken: true,
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: 10,
+    });
+  });
+  const counts = {
+    discovered: candidates.length,
+    processed: 0,
+    requeued: 0,
+    resumedCleanup: 0,
+    failed: 0,
+  };
+  for (const row of candidates) {
+    if (options.signal.aborted) break;
+    const result = await reconcileCatalogueMedia(
+      db,
+      {
+        mediaAssetId: row.mediaAssetId,
+        mediaAssetVersionId: row.id,
+      },
+      { ...options, recover: row.status === "DELETING" },
+    );
+    counts.processed++;
+    if (result.ok && result.outcome === "CLEANUP_RESUMED")
+      counts.resumedCleanup++;
+    if (!result.ok) counts.failed++;
+    if (row.status === "DELETING") continue;
+
+    const requeue =
+      result.ok &&
+      (result.outcome === "RECOVERABLE" || result.outcome === "HEALTHY");
+    const unsafe =
+      !result.ok &&
+      result.outcome === "INTEGRITY_FAILURE" &&
+      row.status === "PROCESSING";
+    if (!requeue && result.ok) continue;
+    // A later selection, claim, or successful activation wins over this snapshot.
+    const changed = await db.$transaction((tx) =>
+      tx.mediaAssetVersion.updateMany({
+        where: {
+          id: row.id,
+          status: row.status,
+          updatedAt: row.updatedAt,
+          claimToken: row.claimToken,
+          selectionRevision: row.selectionRevision,
+          dispatchAfter: null,
+          activatedAt: null,
+        },
+        data: requeue
+          ? { dispatchAfter: new Date() }
+          : unsafe && !result.ok
+            ? {
+                status: "FAILED",
+                claimToken: null,
+                claimExpiresAt: null,
+                cleanupBlocked: true,
+                failureStage: "storage-integrity",
+                failureMessage: result.code,
+                failureRetryable: false,
+              }
+            : { updatedAt: new Date() },
+      }),
+    );
+    if (requeue) counts.requeued += changed.count;
+  }
+  return { ...counts, cancelled: options.signal.aborted };
 }

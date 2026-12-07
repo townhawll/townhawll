@@ -17,6 +17,7 @@
     "@townhawll/ai": "workspace:*",
     "@townhawll/cache": "workspace:*",
     "@townhawll/config": "workspace:*",
+    "@townhawll/content": "workspace:*",
     "@townhawll/db": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "zod": "catalog:"

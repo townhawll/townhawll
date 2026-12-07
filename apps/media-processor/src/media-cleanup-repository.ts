@@ -100,6 +100,7 @@ export function cleanupEligibility(version: CleanupVersion, now: Date) {
       : ({ eligible: false, code: "WITHIN_FAILURE_GRACE" } as const);
   if (
     version.status === "PENDING" &&
+    version.selectionRevision === null &&
     !version.claimToken &&
     !version.activatedAt &&
     !version.replacedAt
@@ -315,6 +316,7 @@ export function discoverMediaCleanupCandidates(
           },
           {
             status: "PENDING",
+            selectionRevision: null,
             cleanupBlocked: false,
             claimToken: null,
             activatedAt: null,

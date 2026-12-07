@@ -9,8 +9,21 @@ import { loadGroqEnvironment } from "@townhawll/config/groq-env";
 import { aiWorkerSettingsSchema } from "@townhawll/config/queue-env";
 import { createLogger } from "@townhawll/observability/logger";
 import { serializeSafeError } from "@townhawll/observability/redact";
+import {
+  consumeCatalogueMedia,
+  isCatalogueMediaQueue,
+  maintainCatalogueMedia,
+  publishDueCatalogueMedia,
+  type MediaWorkerEnv,
+} from "./catalogue-media.ts";
+import {
+  aiRecoveryCron,
+  mediaCleanupCron,
+  mediaDispatchCron,
+  mediaReconciliationCron,
+} from "./schedules.ts";
 
-export interface Env {
+export interface Env extends MediaWorkerEnv {
   HYPERDRIVE: Hyperdrive;
   AI_ENRICHMENT_QUEUE: Queue<{ version: 1; operationId: string }>;
   REDIS_URL: string;
@@ -33,6 +46,8 @@ export function createWorker(dependencies: { fetch?: typeof fetch } = {}) {
         : new Response(null, { status: 404 });
     },
     async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
+      if (isCatalogueMediaQueue(batch.queue))
+        return consumeCatalogueMedia(batch, env, dependencies.fetch ?? fetch);
       const logger = createLogger("workers.ai");
       for (const message of batch.messages) {
         const parsed = enrichmentMessageSchema.safeParse(message.body);
@@ -107,13 +122,31 @@ export function createWorker(dependencies: { fetch?: typeof fetch } = {}) {
         }
       }
     },
-    async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-      const settings = aiWorkerSettingsSchema.parse({
-        executionTimeoutMs: env.AI_EXECUTION_TIMEOUT_MS,
-        recoveryBatchSize: env.AI_RECOVERY_BATCH_SIZE,
-      });
+    async scheduled(event: ScheduledController, env: Env): Promise<void> {
+      if (
+        event.cron === mediaCleanupCron ||
+        event.cron === mediaReconciliationCron
+      ) {
+        await maintainCatalogueMedia(
+          env,
+          event.cron === mediaCleanupCron ? "cleanup" : "reconcile-interrupted",
+          event.scheduledTime,
+          dependencies.fetch ?? fetch,
+        );
+        return;
+      }
+      if (event.cron !== aiRecoveryCron && event.cron !== mediaDispatchCron)
+        return;
       const db = createWorkerDatabase(env.HYPERDRIVE);
       try {
+        if (event.cron === mediaDispatchCron) {
+          await publishDueCatalogueMedia(db, env);
+          return;
+        }
+        const settings = aiWorkerSettingsSchema.parse({
+          executionTimeoutMs: env.AI_EXECUTION_TIMEOUT_MS,
+          recoveryBatchSize: env.AI_RECOVERY_BATCH_SIZE,
+        });
         const result = await dispatchEnrichments(
           db,
           async (message) => {

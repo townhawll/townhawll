@@ -17,6 +17,11 @@ const service = {
   review: vi.fn<Service["review"]>(),
   submit: vi.fn<Service["submit"]>(),
   discard: vi.fn<Service["discard"]>(),
+  mediaStatus: vi.fn<Service["mediaStatus"]>(),
+  mediaHistory: vi.fn<Service["mediaHistory"]>(),
+  replaceMedia: vi.fn<Service["replaceMedia"]>(),
+  rollbackMedia: vi.fn<Service["rollbackMedia"]>(),
+  retryMedia: vi.fn<Service["retryMedia"]>(),
 };
 const handler = createEditorialHandler(service),
   id = "11111111-1111-4111-8111-111111111111";

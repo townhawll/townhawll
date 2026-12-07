@@ -255,6 +255,9 @@ importers:
 
   apps/media-processor:
     dependencies:
+      '@townhawll/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@townhawll/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -270,6 +273,9 @@ importers:
       sharp:
         specifier: 'catalog:'
         version: 0.35.4(@types/node@26.4.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.5.4
     devDependencies:
       '@townhawll/eslint-config':
         specifier: workspace:*
@@ -283,6 +289,9 @@ importers:
       eslint:
         specifier: 'catalog:'
         version: 10.9.1(jiti@2.7.0)(supports-color@10.2.2)
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.13
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -371,6 +380,9 @@ importers:
       '@townhawll/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@townhawll/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@townhawll/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -596,6 +608,9 @@ importers:
       '@townhawll/cache':
         specifier: workspace:*
         version: link:../cache
+      '@townhawll/config':
+        specifier: workspace:*
+        version: link:../config
       '@townhawll/db':
         specifier: workspace:*
         version: link:../db
@@ -605,6 +620,9 @@ importers:
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../observability
+      '@townhawll/storage':
+        specifier: workspace:*
+        version: link:../storage
       zod:
         specifier: 'catalog:'
         version: 4.5.4

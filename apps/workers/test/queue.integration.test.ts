@@ -1,4 +1,6 @@
 import { randomUUID, randomInt } from "node:crypto";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import { createTestHarness, type TestHarness } from "wrangler";
@@ -14,8 +16,28 @@ import { createEnrichmentRepository } from "@townhawll/ai/repository";
 import { createEditorialRepository } from "../../../packages/content/src/editorial/repository.ts";
 import { handoff } from "../../../packages/content/src/editorial/fixtures.ts";
 import { staffFixture } from "../../../packages/content/src/fixtures.ts";
+import { createEditorialService } from "@townhawll/content/editorial-server";
+import {
+  dispatchCatalogueMedia,
+  reserveSelectedArtwork,
+} from "@townhawll/content/catalogue-media";
+import { mediaCandidateKey } from "../../../packages/integrations/src/selection/index.ts";
+import { createMediaHttpServer } from "../../media-processor/src/http-server.js";
+import { createMediaExecutionServices } from "../../media-processor/src/execute-catalogue-media.js";
+import { downloadSourceImage } from "../../media-processor/src/download-source.js";
 import type { Env } from "../src/index.ts";
+import {
+  mediaDispatchCron,
+  mediaCleanupCron,
+  mediaReconciliationCron,
+} from "../src/schedules.ts";
 
+vi.mock("../../media-processor/src/download-source.js", () => ({
+  downloadSourceImage: vi.fn(),
+}));
+const png = readFileSync(
+  new URL("./fixtures/catalogue-poster.png", import.meta.url),
+);
 const enabled = process.env.TOWNHAWLL_WORKER_INTEGRATION === "1";
 if (enabled) {
   const url = new URL(process.env.DATABASE_URL ?? "");
@@ -34,6 +56,18 @@ describe.skipIf(!enabled)(
   "Cloudflare queue execution with local PostgreSQL and Redis",
   () => {
     let harness: TestHarness, db: typeof import("@townhawll/db").db;
+    let stopMedia: (() => Promise<boolean>) | undefined;
+    const objects = new Map<
+      string,
+      {
+        byteSize: number;
+        mimeType: string;
+        contentHash: string;
+        cacheControl: undefined;
+      }
+    >();
+    const invocationSecret = "isolated-worker-media-invocation-00000000";
+    let onUpload: (() => Promise<void>) | undefined;
     const credentials = JSON.stringify([
       {
         id: "local-test",
@@ -50,6 +84,72 @@ describe.skipIf(!enabled)(
         process.env.DATABASE_URL,
       );
       ({ db } = await import("@townhawll/db"));
+      vi.mocked(downloadSourceImage).mockImplementation(({ sourceUrl }) =>
+        Promise.resolve(
+          sourceUrl.includes("/invalid-fixture.jpg")
+            ? {
+                ok: false,
+                failure: {
+                  stage: "download",
+                  code: "HTTP_FAILURE",
+                  retryable: false,
+                },
+                download: { attempts: 1, durationMs: 0 },
+              }
+            : {
+                ok: true,
+                bytes: png,
+                download: {
+                  attempts: 1,
+                  durationMs: 0,
+                  byteSize: png.byteLength,
+                },
+              },
+        ),
+      );
+      const { server, close } = createMediaHttpServer({
+        secret: invocationSecret,
+        services: createMediaExecutionServices(db, {
+          async uploadObject(input) {
+            await onUpload?.();
+            const reused = objects.has(input.key);
+            objects.set(input.key, {
+              byteSize: input.byteSize,
+              mimeType: input.mimeType,
+              contentHash: input.contentHash,
+              cacheControl: undefined,
+            });
+            const receipt = {
+              objectKey: input.key,
+              publicUrl: null,
+              attempts: 1,
+              durationMs: 0,
+            };
+            return reused
+              ? {
+                  ...receipt,
+                  disposition: "reused",
+                  verification: "DOWNLOADED_SHA256",
+                }
+              : {
+                  ...receipt,
+                  disposition: "created",
+                  verification: "HEAD_METADATA",
+                };
+          },
+          inspectObject: (key) => Promise.resolve(objects.get(key) ?? null),
+          deleteObject: (key) => {
+            objects.delete(key);
+            return Promise.resolve();
+          },
+        }),
+      });
+      stopMedia = close;
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing local processor port.");
       harness = createTestHarness({
         root: fileURLToPath(new URL("./", import.meta.url)),
         workers: [
@@ -70,6 +170,8 @@ describe.skipIf(!enabled)(
                 REDIS_URL: process.env.REDIS_URL!,
                 GROQ_CREDENTIALS_JSON: credentials,
                 NODE_ENV: "test",
+                MEDIA_PROCESSOR_ORIGIN: `http://127.0.0.1:${address.port}`,
+                MEDIA_PROCESSOR_INVOCATION_SECRET: invocationSecret,
               },
               kv_namespaces: [
                 { binding: "DLQ_RECEIPTS", id: "local-dlq-observer" },
@@ -77,6 +179,10 @@ describe.skipIf(!enabled)(
               queues: {
                 producers: [
                   { binding: "AI_ENRICHMENT_QUEUE", queue: "ai-queue-test" },
+                  {
+                    binding: "CATALOGUE_MEDIA_QUEUE",
+                    queue: "townhawll-media-development",
+                  },
                 ],
                 consumers: [
                   {
@@ -90,6 +196,19 @@ describe.skipIf(!enabled)(
                   },
                   {
                     queue: "ai-queue-test-dlq",
+                    max_batch_size: 1,
+                    max_batch_timeout: 0,
+                  },
+                  {
+                    queue: "townhawll-media-development",
+                    max_batch_size: 1,
+                    max_batch_timeout: 0,
+                    max_concurrency: 2,
+                    max_retries: 0,
+                    dead_letter_queue: "townhawll-media-development-dlq",
+                  },
+                  {
+                    queue: "townhawll-media-development-dlq",
                     max_batch_size: 1,
                     max_batch_timeout: 0,
                   },
@@ -111,6 +230,7 @@ describe.skipIf(!enabled)(
     });
     afterAll(async () => {
       await harness?.close();
+      await stopMedia?.();
       await db?.$disconnect();
       vi.unstubAllEnvs();
     });
@@ -168,6 +288,322 @@ describe.skipIf(!enabled)(
         )
         .toBe(status);
     }
+    it("recovers a failed enqueue and processes only the approved artwork through native queue delivery", async () => {
+      const id = String(randomInt(1_000_000, 2_000_000_000));
+      const user = await db.user.create({
+        data: { email: `media-${id}@example.test`, emailVerified: new Date() },
+      });
+      const staff = staffFixture(user.id, ["CONTENT_EDITOR"]);
+      const repository = createEditorialRepository(db);
+      const service = createEditorialService({
+        requireStaff: () => Promise.resolve(staff),
+        repository,
+        rateLimit: () =>
+          Promise.resolve({
+            allowed: true,
+            remaining: 100,
+            retryAfterSeconds: 0,
+          }),
+      });
+      const source = handoff("MOVIE", id);
+      const provenance = source.candidate.title.mappings[0]!;
+      const image = {
+        owner: { kind: "TITLE", identity: source.candidate.title.identity },
+        purpose: "POSTER",
+        sourceType: "POSTER",
+        providerAssetId: "/selected-fixture.jpg",
+        sourceUrl: "https://image.tmdb.org/t/p/original/selected-fixture.jpg",
+        width: 800,
+        height: 1200,
+        languageCode: "en",
+        provenance,
+      } as const;
+      source.candidate.title.media = editorialField(
+        [image, { ...image, providerAssetId: "/unselected.jpg" }],
+        provenance,
+      );
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const saved = await repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 7,
+          edits: {
+            ...draft.document.edits,
+            changes: { title: { isAnime: editorialField(false, provenance) } },
+            selectedMedia: [
+              { key: mediaCandidateKey(image), purpose: "POSTER" },
+            ],
+          },
+        },
+        randomUUID(),
+      );
+      const checked = await service.review(
+        { action: "review", id: draft.id, revision: saved.revision },
+        randomUUID(),
+      );
+      expect(checked.review.errors).toEqual([]);
+      const title = await service.submit(
+        { action: "submit", id: draft.id, revision: checked.draft.revision },
+        randomUUID(),
+      );
+      const slot = await db.mediaAsset.findFirstOrThrow({
+        where: { titleId: title.id },
+        include: { versions: true },
+      });
+      expect(slot.versions).toHaveLength(1);
+      const first = slot.versions[0]!;
+      expect(first).toMatchObject({
+        status: "PENDING",
+        providerSourceUrl: image.sourceUrl,
+      });
+      expect(
+        await dispatchCatalogueMedia(db, () =>
+          Promise.reject(new Error("queue unavailable")),
+        ),
+      ).toMatchObject({ deferred: 1 });
+      expect(
+        await db.mediaAssetVersion.findUniqueOrThrow({
+          where: { id: first.id },
+        }),
+      ).toMatchObject({
+        status: "PENDING",
+        dispatchAfter: expect.any(Date) as Date,
+      });
+      await db.mediaAssetVersion.update({
+        where: { id: first.id },
+        data: { dispatchAfter: new Date(0) },
+      });
+      const worker = harness.getWorker<Env>();
+      await worker.scheduled({
+        cron: mediaDispatchCron,
+        scheduledTime: new Date(),
+      });
+      await expect
+        .poll(
+          async () =>
+            (await service.mediaStatus(draft.id, randomUUID())).posterReady,
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      const queue = (await worker.getEnv()).CATALOGUE_MEDIA_QUEUE;
+      await queue.send({ version: 1, operationId: first.id });
+      expect(
+        await db.mediaVariant.count({ where: { versionId: first.id } }),
+      ).toBe(2);
+      expect(
+        await db.title.findUniqueOrThrow({ where: { id: title.id } }),
+      ).toMatchObject({ publicationStatus: "DRAFT" });
+
+      const select = (filename: string) =>
+        db.$transaction((tx) =>
+          reserveSelectedArtwork(tx, {
+            titleId: title.id,
+            purpose: "POSTER",
+            sourceType: "POSTER",
+            providerSourceUrl: `https://image.tmdb.org/t/p/original/${filename}.jpg`,
+          }),
+        );
+      const latest = () =>
+        db.mediaAssetVersion.findFirstOrThrow({
+          where: { mediaAssetId: slot.id, selectionRevision: { not: null } },
+        });
+      await select("selected-fixture");
+      expect((await latest()).id).toBe(first.id);
+      let release!: () => void;
+      const uploadGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      onUpload = () => uploadGate;
+      try {
+        await select("older-replacement");
+        const older = await latest();
+        await queue.send({ version: 1, operationId: older.id });
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.mediaAssetVersion.findUniqueOrThrow({
+                  where: { id: older.id },
+                })
+              ).status,
+            { timeout: 10_000 },
+          )
+          .toBe("PROCESSING");
+        await select("latest-replacement");
+        const replacement = await latest();
+        onUpload = undefined;
+        release();
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.mediaAssetVersion.findUniqueOrThrow({
+                  where: { id: older.id },
+                })
+              ).status,
+            { timeout: 10_000 },
+          )
+          .toBe("READY");
+        expect(
+          await db.mediaAsset.findUniqueOrThrow({ where: { id: slot.id } }),
+        ).toMatchObject({ currentVersionId: first.id });
+        await worker.scheduled({
+          cron: mediaDispatchCron,
+          scheduledTime: new Date(),
+        });
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.mediaAsset.findUniqueOrThrow({
+                  where: { id: slot.id },
+                })
+              ).currentVersionId,
+            { timeout: 10_000 },
+          )
+          .toBe(replacement.id);
+        expect(
+          await db.mediaAssetVersion.findUniqueOrThrow({
+            where: { id: first.id },
+          }),
+        ).toMatchObject({ deleteAfter: expect.any(Date) as Date });
+        await select("invalid-fixture");
+        const failed = await latest();
+        await worker.scheduled({
+          cron: mediaDispatchCron,
+          scheduledTime: new Date(),
+        });
+        await expect
+          .poll(
+            async () =>
+              (await service.mediaStatus(draft.id, randomUUID())).items[0]
+                ?.state,
+            { timeout: 10_000 },
+          )
+          .toBe("FAILED");
+        expect(
+          await db.mediaAsset.findUniqueOrThrow({ where: { id: slot.id } }),
+        ).toMatchObject({ currentVersionId: replacement.id });
+        expect(
+          await db.mediaAssetVersion.findUniqueOrThrow({
+            where: { id: failed.id },
+          }),
+        ).toMatchObject({ failureRetryable: false });
+
+        const tick = (cron: string) =>
+          worker.scheduled({ cron, scheduledTime: new Date() });
+        await tick(mediaCleanupCron);
+        expect(
+          await db.mediaAssetVersion.findUniqueOrThrow({
+            where: { id: first.id },
+          }),
+        ).toMatchObject({ status: "READY" });
+        await db.mediaAssetVersion.update({
+          where: { id: first.id },
+          data: { deleteAfter: new Date(0) },
+        });
+        const pauseSetting = process.env.MEDIA_MAINTENANCE_ENABLED;
+        vi.stubEnv("MEDIA_MAINTENANCE_ENABLED", "false");
+        try {
+          await tick(mediaCleanupCron);
+          expect(
+            await db.mediaAssetVersion.findUniqueOrThrow({
+              where: { id: first.id },
+            }),
+          ).toMatchObject({ status: "READY" });
+        } finally {
+          vi.stubEnv("MEDIA_MAINTENANCE_ENABLED", pauseSetting);
+        }
+        await tick(mediaCleanupCron);
+        expect(
+          await db.mediaAssetVersion.findUniqueOrThrow({
+            where: { id: first.id },
+          }),
+        ).toMatchObject({ status: "DELETED" });
+        expect(
+          await db.mediaVariant.count({ where: { versionId: first.id } }),
+        ).toBe(0);
+
+        await select("interrupted-replacement");
+        const interrupted = await latest();
+        await db.mediaAssetVersion.update({
+          where: { id: interrupted.id },
+          data: { updatedAt: new Date(0) },
+        });
+        await tick(mediaCleanupCron);
+        expect(await latest()).toMatchObject({ status: "PENDING" });
+        await db.mediaAssetVersion.update({
+          where: { id: interrupted.id },
+          data: {
+            status: "PROCESSING",
+            claimExpiresAt: new Date(0),
+            claimToken: randomUUID(),
+            dispatchAfter: null,
+          },
+        });
+        const deleting = await db.mediaAssetVersion.create({
+          data: {
+            mediaAssetId: slot.id,
+            processingProfile: "poster",
+            processingVersion: "v1",
+            providerSourceUrl: interrupted.providerSourceUrl,
+            status: "DELETING",
+          },
+        });
+        const processingSetting = process.env.MEDIA_PROCESSING_ENABLED;
+        vi.stubEnv("MEDIA_PROCESSING_ENABLED", "false");
+        try {
+          await tick(mediaReconciliationCron);
+          expect(await latest()).toMatchObject({
+            status: "PROCESSING",
+            dispatchAfter: null,
+          });
+          expect(
+            await db.mediaAssetVersion.findUniqueOrThrow({
+              where: { id: deleting.id },
+            }),
+          ).toMatchObject({ status: "DELETED" });
+        } finally {
+          vi.stubEnv("MEDIA_PROCESSING_ENABLED", processingSetting);
+        }
+        await Promise.all([
+          tick(mediaReconciliationCron),
+          tick(mediaReconciliationCron),
+        ]);
+        expect((await latest()).dispatchAfter).not.toBeNull();
+        await tick(mediaReconciliationCron);
+        await tick(mediaDispatchCron);
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.mediaAsset.findUniqueOrThrow({
+                  where: { id: slot.id },
+                })
+              ).currentVersionId,
+            { timeout: 10_000 },
+          )
+          .toBe(interrupted.id);
+      } finally {
+        onUpload = undefined;
+        release();
+      }
+    }, 60_000);
+    it("dead-letters unsupported media messages without executing them", async () => {
+      const runtime = await harness
+        .getWorker<Env & { DLQ_RECEIPTS: KVNamespace }>()
+        .getEnv();
+      const unsupported = { version: 2, operationId: randomUUID() };
+      const queue: Queue<unknown> = runtime.CATALOGUE_MEDIA_QUEUE;
+      await queue.send(unsupported);
+      await expect
+        .poll(() => runtime.DLQ_RECEIPTS.get("last-media", "json"), {
+          timeout: 10_000,
+        })
+        .toEqual(unsupported);
+    });
     it("consumes concurrent native queue messages, commits one receipt/proposal and reuses scoped clients across invocations", async () => {
       const queue = (await harness.getWorker<Env>().getEnv())
         .AI_ENRICHMENT_QUEUE;

@@ -91,6 +91,7 @@ export async function prepareCatalogueMedia(
   db: MediaDb,
   request: CatalogueMediaRequest,
   storage?: Parameters<typeof processAndStoreImageFromUrl>[1],
+  existingAssetId?: string,
 ): Promise<CatalogueMediaPreparationResult> {
   const started = performance.now();
   const {
@@ -150,7 +151,12 @@ export async function prepareCatalogueMedia(
 
   let reservation: Awaited<ReturnType<typeof reserveAndClaimMediaVersion>>;
   try {
-    reservation = await reserveAndClaimMediaVersion(db, request, source);
+    reservation = await reserveAndClaimMediaVersion(
+      db,
+      request,
+      source,
+      existingAssetId,
+    );
   } catch (error) {
     return failed(databaseFailure(error));
   }
@@ -273,7 +279,10 @@ export async function prepareCatalogueMedia(
       ...(failure && { failure }),
       ...(execution &&
         "source" in execution &&
-        execution.source && { sourceByteSize: execution.source.byteSize }),
+        execution.source && {
+          sourceByteSize: execution.source.byteSize,
+          sourceDimensions: execution.source,
+        }),
     });
     if (failure) return failed(failure, snapshot(updated), execution);
     const state = snapshot(updated);

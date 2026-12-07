@@ -85,6 +85,8 @@ model MediaAssetVersion {
   sourceHash        String?               @map("source_hash")
   providerSourceUrl String?               @map("provider_source_url")
   sourceByteSize    BigInt?               @map("source_byte_size")
+  sourceWidth       Int?                  @map("source_width")
+  sourceHeight      Int?                  @map("source_height")
   claimToken        String?               @map("claim_token")
   claimExpiresAt    DateTime?             @map("claim_expires_at")
   cleanupBlocked    Boolean               @default(false) @map("cleanup_blocked")
@@ -92,6 +94,8 @@ model MediaAssetVersion {
   failureStage      String?               @map("failure_stage")
   failureMessage    String?               @map("failure_message")
   failureRetryable  Boolean?              @map("failure_retryable")
+  selectionRevision Int?                  @map("selection_revision")
+  dispatchAfter     DateTime?             @map("dispatch_after")
   activatedAt       DateTime?             @map("activated_at")
   replacedAt        DateTime?             @map("replaced_at")
   deleteAfter       DateTime?             @map("delete_after")
@@ -104,6 +108,7 @@ model MediaAssetVersion {
   @@unique([id, mediaAssetId])
   @@index([mediaAssetId, createdAt])
   @@index([deleteAfter])
+  @@index([dispatchAfter])
   @@map("media_asset_versions")
 }
 

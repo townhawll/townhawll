@@ -4,6 +4,8 @@ import { z } from "zod";
 
 const consumer = createWorker({
   fetch: (_url, init) => {
+    const url = new URL(_url instanceof Request ? _url.url : _url);
+    if (url.pathname.startsWith("/internal/media/")) return fetch(_url, init);
     let output: unknown = { ok: true };
     try {
       const request = z
@@ -79,9 +81,16 @@ export default {
     batch: MessageBatch<unknown>,
     env: Env & { DLQ_RECEIPTS: KVNamespace },
   ) {
-    if (batch.queue === "ai-queue-test-dlq") {
+    if (
+      ["ai-queue-test-dlq", "townhawll-media-development-dlq"].includes(
+        batch.queue,
+      )
+    ) {
       for (const message of batch.messages) {
-        await env.DLQ_RECEIPTS.put("last", JSON.stringify(message.body));
+        await env.DLQ_RECEIPTS.put(
+          batch.queue === "ai-queue-test-dlq" ? "last" : "last-media",
+          JSON.stringify(message.body),
+        );
         message.ack();
       }
     } else await consumer.queue(batch, env);

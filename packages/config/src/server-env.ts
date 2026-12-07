@@ -143,8 +143,32 @@ const serverEnvironmentSchema = dbEnvironmentSchema.extend(
   redisEnvironmentSchema.shape,
 );
 
+const mediaProcessorEnvironmentSchema = z.object({
+  MEDIA_PROCESSOR_INVOCATION_SECRET: z
+    .string()
+    .regex(
+      /^[a-zA-Z0-9_-]{32,256}$/,
+      "Use a dedicated base64url or hex secret of at least 32 characters.",
+    ),
+  MEDIA_PROCESSOR_HOST: z.string().trim().min(1).default("0.0.0.0"),
+  PORT: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(65535))
+    .prefault("8080"),
+});
+
 function invalidEnvironment(error: z.ZodError): Error {
   return new Error(`Invalid server environment:\n${z.prettifyError(error)}`);
+}
+
+export function loadMediaProcessorEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  const result = mediaProcessorEnvironmentSchema.safeParse(environment);
+  if (!result.success) throw invalidEnvironment(result.error);
+  return result.data;
 }
 
 export function loadDbEnvironment(

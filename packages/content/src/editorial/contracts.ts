@@ -398,7 +398,39 @@ export const draftSaveSchema = z.strictObject({
   currentStep: z.number().int().min(1).max(7),
   edits: editorialEditsSchema,
 });
+const catalogueId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+export const replaceArtworkRequest = z.strictObject({
+  action: z.literal("replaceMedia"),
+  id: draftIdSchema,
+  key: z.string().min(1).max(4096),
+  purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE"]),
+  assetId: catalogueId.nullable(),
+  revision: z.int().nonnegative().nullable(),
+  selectionId: catalogueId.nullable(),
+});
+export const rollbackArtworkRequest = z.strictObject({
+  action: z.literal("rollbackMedia"),
+  id: draftIdSchema,
+  assetId: catalogueId,
+  versionId: catalogueId,
+  currentVersionId: catalogueId,
+  revision: z.int().nonnegative(),
+  confirmed: z.literal(true),
+});
 export const editorialRequestSchema = z.discriminatedUnion("action", [
+  replaceArtworkRequest,
+  rollbackArtworkRequest,
+  z.strictObject({
+    action: z.literal("mediaHistory"),
+    id: draftIdSchema,
+    assetId: catalogueId,
+  }),
+  z.strictObject({ action: z.literal("mediaStatus"), id: draftIdSchema }),
+  z.strictObject({
+    action: z.literal("retryMedia"),
+    id: draftIdSchema,
+    operationId: z.uuid({ version: "v4" }),
+  }),
   z.strictObject({
     action: z.literal("biographies"),
     id: draftIdSchema,
@@ -447,6 +479,16 @@ export const editorialRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export const EDITORIAL_ERRORS = {
+  MEDIA_SELECTION_CONFLICT:
+    "Artwork changed since this panel was loaded. Refresh and try again.",
+  MEDIA_ROLLBACK_UNAVAILABLE:
+    "This version could not be restored. It may have expired or its stored image may be unavailable.",
+  MEDIA_PROCESSOR_UNAVAILABLE:
+    "The media processor could not be reached. Check artwork status before trying again.",
+  MEDIA_INGESTION_PAUSED:
+    "Artwork ingestion is paused. Your saved draft is still available.",
+  MEDIA_RETRY_UNAVAILABLE:
+    "This artwork operation is no longer eligible for retry.",
   PERSON_UNAVAILABLE:
     "Person details could not be loaded. Your saved draft is safe. Try again.",
   INVALID_INPUT: "Check the highlighted fields. The draft was not changed.",

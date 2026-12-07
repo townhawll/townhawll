@@ -4,6 +4,7 @@ import {
   requireLocalDevelopmentDatabase,
   startLocalRecovery,
 } from "./local-recovery.ts";
+import { aiRecoveryCron, mediaDispatchCron } from "../src/schedules.ts";
 
 const logger = createLogger("workers.dev");
 async function main() {
@@ -21,11 +22,17 @@ async function main() {
   });
   const stopRecovery = startLocalRecovery(
     async () => {
-      const response = await worker.fetch(
-        "/cdn-cgi/local/scheduled?cron=*/2%20*%20*%20*%20*",
+      const results = await Promise.allSettled(
+        [aiRecoveryCron, mediaDispatchCron].map(async (cron) => {
+          const response = await worker.fetch(
+            `/cdn-cgi/local/scheduled?cron=${encodeURIComponent(cron)}`,
+          );
+          await response.arrayBuffer();
+          if (!response.ok) throw new Error("Local recovery failed.");
+        }),
       );
-      if (!response.ok) throw new Error("Local recovery failed.");
-      await response.arrayBuffer();
+      if (results.some(({ status }) => status === "rejected"))
+        throw new Error("Local recovery failed.");
     },
     () =>
       logger.warn(

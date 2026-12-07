@@ -13,7 +13,7 @@ import {
 import { processingProfiles, type ProcessingProfiles } from "./profiles.js";
 import { sharpTimeoutSeconds, validateSourceImage } from "./source-image.js";
 
-const maxConcurrentImages = 2;
+export const maxConcurrentImages = 2;
 const waiters: (() => void)[] = [];
 let activeImages = 0;
 

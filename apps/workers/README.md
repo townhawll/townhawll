@@ -1,4 +1,4 @@
-# AI background Worker
+# Background Worker
 
 Consumes versioned `{ version: 1, operationId }` messages from the AI enrichment
 queue. PostgreSQL owns operation state, attempts and reviewable proposals; queue
@@ -61,7 +61,66 @@ every five seconds, which publishes pending PostgreSQL operations into the local
 native queue. No hosted queue token is needed for this local path. Both database
 URLs must match and use a loopback host; the launcher refuses hosted databases.
 Production continues using the external Queue HTTP producer and Cloudflare Cron
-without this launcher.
+for AI without this launcher.
+
+## Catalogue artwork
+
+Saving approved artwork to the catalogue records a pending media version and its
+dispatch time in PostgreSQL. The existing recovery tick sends due versions
+through the native `CATALOGUE_MEDIA_QUEUE` binding. The admin app needs no media
+queue token. The consumer sends the version UUID to the Node.js processor over
+HTTP and acknowledges only after the result is known. Retryable deliveries use
+bounded backoff and the configured media DLQ. Inspect exhausted deliveries in
+the DLQ and use the editor's retry action after resolving the cause.
+
+Use the `townhawll-media-development`, `townhawll-media-staging` or
+`townhawll-media` queue and the corresponding `-dlq` queue. Provision the hosted
+queues in the same jurisdiction. Set `MEDIA_PROCESSOR_ORIGIN` to the processor's
+HTTPS origin and set `MEDIA_PROCESSOR_INVOCATION_SECRET` as a Worker secret with
+the same value configured on the processor. Loopback HTTP is available for local
+testing. Both the Worker and processor must use the same database as the admin
+app.
+
+Locally, apply the committed migrations to the local development database. In a
+second shell, start the processor from the repository root.
+
+```powershell
+$env:MEDIA_PROCESSOR_HOST = '127.0.0.1'
+node --env-file=.env node_modules/turbo/bin/turbo run dev --filter=@townhawll/media-processor
+```
+
+Set the invocation secret in that shell or the ignored root `.env` and put the
+same value in the ignored Worker `.dev.vars` with
+`MEDIA_PROCESSOR_ORIGIN=http://127.0.0.1:8080`. Start `pnpm dev:workers` and
+`pnpm dev` as usual. The editor shows persistent artwork progress after **Save
+to catalogue**.
+
+For version history and rollback, the admin server also needs
+`MEDIA_PROCESSOR_ORIGIN` and the matching `MEDIA_PROCESSOR_INVOCATION_SECRET`.
+The browser requests these actions through the authenticated editorial API.
+
+Set `MEDIA_INGESTION_ENABLED=false` in admin to pause new media approvals and
+manual retries. Set `MEDIA_PROCESSING_ENABLED=false` on the Worker and processor
+to pause delivery and execution while retaining pending work.
+`MEDIA_MAINTENANCE_ENABLED=false` pauses cleanup and reconciliation
+independently. Set it on the Worker to pause scheduled maintenance and on the
+processor to pause maintenance execution.
+
+Each Worker environment uses the following Cloudflare Cron schedules (UTC):
+
+| Schedule      | Catalogue media action                                                                                                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*/5 * * * *` | Publish due PostgreSQL media dispatch intents through this environment's native queue.                                                                                                       |
+| `0 * * * *`   | Inspect up to 10 interrupted operations. Resume eligible cleanup using its existing claim and restore the dispatch intent for currently selected processing versions that can safely resume. |
+| `15 3 * * *`  | Clean up to 20 eligible inactive versions under the existing 30-day retention and failed-media rules.                                                                                        |
+
+The hourly and daily runs call the processor using the same origin and Bearer
+secret as queue delivery. When processing is paused, the hourly job can still
+resume cleanup, and pending processing remains in PostgreSQL. The local launcher
+ticks AI and media dispatch every five seconds. To run hourly reconciliation or
+daily cleanup manually, send a GET request to Wrangler's
+`/cdn-cgi/local/scheduled?cron=<URL-encoded expression>` using an isolated local
+test database and development storage.
 
 For database-backed tests, use an isolated local database ending in `_test`,
 apply committed migrations and set `DATABASE_URL`, `REDIS_URL`,

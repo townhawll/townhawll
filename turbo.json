@@ -1,6 +1,10 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
+  "globalPassThroughEnv": [
+    "MEDIA_PROCESSOR_ORIGIN",
+    "MEDIA_PROCESSOR_INVOCATION_SECRET"
+  ],
   "globalEnv": [
     "APP_URL",
     "AUTH_GOOGLE_ID",
@@ -9,6 +13,9 @@
     "DATABASE_URL",
     "EMAIL_FROM",
     "LOG_LEVEL",
+    "MEDIA_INGESTION_ENABLED",
+    "MEDIA_PROCESSING_ENABLED",
+    "MEDIA_MAINTENANCE_ENABLED",
     "NODE_ENV",
     "OWNER_BOOTSTRAP_ENABLED",
     "REDIS_URL",
@@ -104,6 +111,15 @@
     "@townhawll/web#dev": {
       "cache": false,
       "env": ["NEXT_PUBLIC_SENTRY_DSN_WEB"],
+      "persistent": true
+    },
+    "@townhawll/media-processor#dev": {
+      "cache": false,
+      "env": [
+        "MEDIA_PROCESSOR_INVOCATION_SECRET",
+        "MEDIA_PROCESSOR_HOST",
+        "PORT"
+      ],
       "persistent": true
     },
     "@townhawll/admin#dev": {

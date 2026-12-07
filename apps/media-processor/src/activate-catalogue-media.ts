@@ -42,6 +42,7 @@ type RejectionCode =
   | "VERSION_RETIRED"
   | "VERSION_SCHEDULED_FOR_DELETION"
   | "CURRENT_VERSION_CHANGED"
+  | "SELECTION_SUPERSEDED"
   | "CURRENT_VERSION_INCONSISTENT"
   | "ACTIVATION_DB_FAILED"
   | "ROLLBACK_DB_FAILED"
@@ -79,6 +80,7 @@ const ownerFields = {
   seasonId: true,
   personId: true,
   currentVersionId: true,
+  visibility: true,
   lifecycleRevision: true,
   purpose: true,
   title: { select: { deletedAt: true } },
@@ -118,6 +120,7 @@ function ownerRejection(asset: Asset, { ownerType, ownerId }: Owner) {
         ? asset.seasonId
         : asset.personId;
   if (ownerId !== actualOwnerId) return "OWNER_MISMATCH";
+  if (asset.visibility !== "PUBLIC") return "OWNER_UNAVAILABLE";
   if (asset.title?.deletedAt || asset.season?.series.deletedAt)
     return "OWNER_UNAVAILABLE";
   return null;
@@ -139,6 +142,7 @@ function reject(
   } = details;
   const outcome =
     code === "CURRENT_VERSION_CHANGED" ||
+    code === "SELECTION_SUPERSEDED" ||
     code === "VERSION_RETIRED" ||
     code === "ROLLBACK_TARGET_CHANGED"
       ? "CONFLICT"
@@ -207,6 +211,7 @@ async function readLifecycleTarget(
   tx: Tx,
   request: CatalogueMediaActivationRequest,
   operation: "activation" | "rollback",
+  requireSelection = false,
 ) {
   const { mediaAssetId, mediaAssetVersionId } = request;
   const resolved = (result: CatalogueMediaActivationResult) => ({
@@ -237,6 +242,12 @@ async function readLifecycleTarget(
     where: { id: mediaAssetVersionId },
     include: includeVariants,
   });
+  if (
+    requireSelection &&
+    (asset.visibility !== "PUBLIC" ||
+      version.selectionRevision !== request.expectedLifecycleRevision)
+  )
+    return resolved(reject(request, "SELECTION_SUPERSEDED", details));
   if (version.status !== "READY")
     return resolved(reject(request, "VERSION_NOT_READY", details));
   if (currentVersionId === version.id) {
@@ -299,8 +310,21 @@ async function switchCurrentVersion(
   });
   await tx.mediaAssetVersion.update({
     where: { id: version.id },
-    data: { activatedAt, replacedAt: null, deleteAfter: null },
+    data: {
+      activatedAt,
+      replacedAt: null,
+      deleteAfter: null,
+      dispatchAfter: null,
+    },
   });
+  if (operation === "rollback")
+    await tx.mediaAssetVersion.updateMany({
+      where: {
+        mediaAssetId: request.mediaAssetId,
+        selectionRevision: { not: null },
+      },
+      data: { selectionRevision: null, dispatchAfter: null },
+    });
   if (current !== null) {
     const previous = await tx.mediaAssetVersion.updateMany({
       where: {
@@ -382,6 +406,7 @@ async function runLifecycleOperation(
   input: CatalogueMediaActivationRequest,
   operation: "activation" | "rollback",
   storage?: Inspection,
+  requireSelection = false,
 ): Promise<CatalogueMediaActivationResult> {
   const startedAt = performance.now();
   const {
@@ -418,7 +443,12 @@ async function runLifecycleOperation(
   try {
     if (operation === "activation") {
       result = await transaction(async (tx) => {
-        const target = await readLifecycleTarget(tx, request, operation);
+        const target = await readLifecycleTarget(
+          tx,
+          request,
+          operation,
+          requireSelection,
+        );
         return target.kind === "resolved"
           ? target.result
           : switchCurrentVersion(tx, request, target, operation);
@@ -486,6 +516,13 @@ export function activateCatalogueMedia(
   request: CatalogueMediaActivationRequest,
 ) {
   return runLifecycleOperation(db, request, "activation");
+}
+
+export function activateSelectedCatalogueMedia(
+  db: MediaDb,
+  request: CatalogueMediaActivationRequest,
+) {
+  return runLifecycleOperation(db, request, "activation", undefined, true);
 }
 
 /** Restore a retained version only after checking its existing objects. */

@@ -26,3 +26,31 @@ export const aiWorkerSettingsSchema = z.strictObject({
     .default(45000),
   recoveryBatchSize: z.coerce.number().int().min(1).max(25).default(10),
 });
+
+export const catalogueMediaMessageSchema = z.strictObject({
+  version: z.literal(1),
+  operationId: z.uuid({ version: "v4" }),
+});
+export type CatalogueMediaMessage = z.infer<typeof catalogueMediaMessageSchema>;
+
+export function mediaSwitchEnabled(value: string | undefined) {
+  return value === undefined || value === "true";
+}
+
+export const mediaProcessorWorkerSchema = z.strictObject({
+  origin: z.string().refine((value) => {
+    const url = URL.parse(value);
+    return (
+      url !== null &&
+      !url.username &&
+      !url.password &&
+      url.pathname === "/" &&
+      !url.search &&
+      !url.hash &&
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+    );
+  }),
+  secret: z.string().regex(/^[a-zA-Z0-9_-]{32,256}$/),
+});

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 
 import {
   catalogueObjectKey,
@@ -15,6 +16,8 @@ import {
   rollbackCatalogueMedia,
 } from "../src/activate-catalogue-media.js";
 import { mediaRetentionDeadline } from "../src/media-retention.js";
+import { createMediaExecutionServices } from "../src/execute-catalogue-media.js";
+import { createMediaHttpServer } from "../src/http-server.js";
 import { downloadSourceImage } from "../src/download-source.js";
 import {
   cleanupCatalogueMedia,
@@ -267,6 +270,228 @@ describe.skipIf(!enabled)("catalogue media with PostgreSQL", () => {
     if (personId) await db.person.delete({ where: { id: personId } });
     await db.title.deleteMany({ where: { id: { in: activationTitles } } });
     await db.$disconnect();
+  });
+
+  it("runs a persisted operation over HTTP, claims it once and leaves it ready for separate activation", async () => {
+    const input = await activationPoster();
+    const asset = await db.mediaAsset.create({
+      data: { titleId: input.ownerId, purpose: "POSTER", sourceType: "POSTER" },
+    });
+    await db.mediaAssetVersion.create({
+      data: {
+        id: input.operationId,
+        mediaAssetId: asset.id,
+        processingProfile: input.profile,
+        processingVersion: input.profileVersion,
+        providerSourceUrl: input.sourceUrl,
+      },
+    });
+    const enteredUpload = barrier();
+    const releaseUpload = barrier();
+    const storage = fakeStorage(async () => {
+      enteredUpload.resolve();
+      await releaseUpload.promise;
+    });
+    const secret = "isolated-http-smoke-secret-00000000000";
+    const { server, close } = createMediaHttpServer({
+      secret,
+      services: createMediaExecutionServices(db, storage),
+    });
+    server.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing test listener.");
+      const origin = `http://127.0.0.1:${address.port}`;
+      const health = await fetch(origin + "/health");
+      expect(health.status).toBe(200);
+      await health.text();
+      async function post(
+        endpoint: string,
+        input: object,
+        authenticated = true,
+      ) {
+        const response = await fetch(origin + "/internal/media/" + endpoint, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(authenticated && { authorization: `Bearer ${secret}` }),
+          },
+          body: JSON.stringify(input),
+        });
+        return {
+          status: response.status,
+          body: (await response.json()) as unknown,
+        };
+      }
+      const request = { operationId: input.operationId };
+      expect(await post("process", request, false)).toMatchObject({
+        status: 401,
+      });
+      expect(
+        await post("process", { operationId: randomUUID() }),
+      ).toMatchObject({
+        status: 404,
+        body: { code: "OPERATION_NOT_FOUND" },
+      });
+      const first = post("process", request);
+      await Promise.race([
+        enteredUpload.promise,
+        first.then((result) => {
+          throw new Error(JSON.stringify(result));
+        }),
+      ]);
+      try {
+        expect(await post("process", request)).toMatchObject({
+          status: 409,
+          body: { outcome: "PROCESSING_IN_PROGRESS", retryable: true },
+        });
+      } finally {
+        releaseUpload.resolve();
+      }
+      expect(await first).toMatchObject({
+        status: 200,
+        body: { outcome: "PREPARED" },
+      });
+      expect(await post("process", request)).toMatchObject({
+        status: 200,
+        body: { outcome: "ALREADY_COMPLETED" },
+      });
+      expect(storage.uploadObject).toHaveBeenCalledTimes(2);
+      expect(
+        await db.mediaAssetVersion.count({ where: { mediaAssetId: asset.id } }),
+      ).toBe(1);
+      const version = await storedVersion(input.operationId);
+      expect(version).toMatchObject({
+        status: "READY",
+        activatedAt: null,
+        asset: { currentVersionId: null },
+      });
+      expect(version.variants).toHaveLength(2);
+      expect(
+        await post("reconcile", {
+          mediaAssetId: asset.id,
+          mediaAssetVersionId: version.id,
+        }),
+      ).toMatchObject({
+        status: 200,
+        body: { outcome: "HEALTHY" },
+      });
+      expect(await post("cleanup", { limit: 1, dryRun: true })).toMatchObject({
+        status: 200,
+        body: { outcome: "DRY_RUN" },
+      });
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+    } finally {
+      releaseUpload.resolve();
+      expect(await close(500, 500)).toBe(true);
+    }
+  });
+
+  it("serves retained previews and verifies rollback through authenticated HTTP", async () => {
+    const { first, second, storage, rollback } = await retainedPoster();
+    const initial = await storedVersion(first.mediaAssetVersionId);
+    expect(initial.sourceWidth).toBeGreaterThan(0);
+    expect(initial.sourceHeight).toBeGreaterThan(0);
+    expect(initial.sourceByteSize).toBeGreaterThan(0n);
+    const queued = await db.mediaAssetVersion.create({
+      data: {
+        mediaAssetId: first.mediaAssetId,
+        processingProfile: "poster",
+        processingVersion: "v1",
+        selectionRevision: rollback.expectedLifecycleRevision,
+        dispatchAfter: new Date(),
+      },
+    });
+    const secret = "isolated-history-test-secret-0000000";
+    const { server, close } = createMediaHttpServer({
+      secret,
+      services: createMediaExecutionServices(db, storage),
+    });
+    server.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing media server address.");
+      const origin = `http://127.0.0.1:${address.port}`;
+      async function post(action: string, body: unknown, authorized = true) {
+        const response = await fetch(`${origin}/internal/media/${action}`, {
+          method: "POST",
+          body: JSON.stringify(body),
+          headers: {
+            "content-type": "application/json",
+            ...(authorized && { authorization: `Bearer ${secret}` }),
+          },
+        });
+        return {
+          status: response.status,
+          payload: (await response.json()) as unknown,
+        };
+      }
+      const target = {
+        mediaAssetId: first.mediaAssetId,
+        ownerId: first.ownerId,
+        ownerType: first.ownerType,
+      };
+      expect(await post("history", target, false)).toMatchObject({
+        status: 401,
+      });
+      expect(await post("history", target)).toMatchObject({
+        status: 200,
+        payload: {
+          history: [
+            {
+              id: first.mediaAssetVersionId,
+              state: "RETAINED",
+              canRollback: true,
+              expiresAt: initial.deleteAfter!.toISOString(),
+              variants: [{ type: "CARD" }, { type: "MASTER" }],
+            },
+          ],
+        },
+      });
+      expect(
+        await post("rollback", { ...rollback, expectedLifecycleRevision: 0 }),
+      ).toMatchObject({ status: 409 });
+      expect(await post("rollback", rollback)).toMatchObject({
+        status: 200,
+        payload: { outcome: "ROLLED_BACK" },
+      });
+      expect(await storedVersion(second.mediaAssetVersionId)).toMatchObject({
+        asset: { currentVersionId: first.mediaAssetVersionId },
+      });
+      expect(await storedVersion(queued.id)).toMatchObject({
+        selectionRevision: null,
+        dispatchAfter: null,
+      });
+    } finally {
+      expect(await close(500, 500)).toBe(true);
+    }
+  });
+
+  it("rejects private artwork before reserving a version or writing public objects", async () => {
+    const input = await activationPoster();
+    const asset = await db.mediaAsset.create({
+      data: {
+        titleId: input.ownerId,
+        purpose: "POSTER",
+        sourceType: "POSTER",
+        visibility: "PRIVATE",
+      },
+    });
+    const storage = fakeStorage();
+    const downloadsBefore = download.mock.calls.length;
+    expect(await prepareCatalogueMedia(db, input, storage)).toMatchObject({
+      ok: false,
+      failure: { code: "PRIVATE_MEDIA_NOT_SUPPORTED", retryable: false },
+    });
+    expect(download).toHaveBeenCalledTimes(downloadsBefore);
+    expect(storage.uploadObject).not.toHaveBeenCalled();
+    expect(
+      await db.mediaAssetVersion.count({ where: { mediaAssetId: asset.id } }),
+    ).toBe(0);
   });
 
   it("protects retained artwork, previews expiry, and cleans only the retired poster", async () => {

@@ -38,6 +38,8 @@ import {
   draftIdSchema,
   draftSaveSchema,
   editorialRequestSchema,
+  replaceArtworkRequest,
+  rollbackArtworkRequest,
   EditorialDraftError,
   type EditorialDocument,
   type EditorialDraft,
@@ -467,6 +469,28 @@ export function createEditorialService(dependencies: Dependencies) {
           reviewEditorialDocument,
         );
       }),
+    mediaStatus: (id: string, requestId: string) =>
+      run("mediaStatus", requestId, (staff, r) => r.mediaStatus(staff, id)),
+    mediaHistory: (id: string, assetId: string, requestId: string) =>
+      run("mediaHistory", requestId, (staff, r) =>
+        r.mediaHistory(staff, id, assetId, requestId),
+      ),
+    replaceMedia: (input: unknown, requestId: string) =>
+      run("replaceMedia", requestId, (staff, r) => {
+        const parsed = replaceArtworkRequest.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        return r.replaceMedia(staff, parsed.data, requestId);
+      }),
+    rollbackMedia: (input: unknown, requestId: string) =>
+      run("rollbackMedia", requestId, (staff, r) => {
+        const parsed = rollbackArtworkRequest.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        return r.rollbackMedia(staff, parsed.data, requestId);
+      }),
+    retryMedia: (id: string, operationId: string, requestId: string) =>
+      run("retryMedia", requestId, (staff, r) =>
+        r.retryMedia(staff, id, operationId, requestId),
+      ),
     discard: (input: unknown, requestId: string) =>
       run("discard", requestId, async (staff, r) => {
         const value = editorialRequestSchema.safeParse(input);

@@ -7,6 +7,7 @@ import { staffFixture } from "../fixtures.ts";
 import { createEditorialService } from "./service.ts";
 import { createEditorialRepository } from "./repository.ts";
 import { contributorHandoff } from "./contributors.fixtures.ts";
+import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { handoff } from "./fixtures.ts";
 import {
   editPersonBiography,
@@ -49,6 +50,71 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("reserves hero, season and shared-person profiles without replacing an existing portrait", async () => {
+    const title = await db.title.create({
+      data: {
+        title: "Artwork profile fixture",
+        slug: randomUUID(),
+        type: "SERIES",
+        series: { create: {} },
+      },
+    });
+    const season = await db.season.create({
+      data: { seriesTitleId: title.id, seasonNumber: 1, name: "Season 1" },
+    });
+    const person = await db.person.create({
+      data: { name: "Shared artwork fixture" },
+    });
+    const base = "https://image.tmdb.org/t/p/original/";
+    await db.$transaction(async (tx) => {
+      await reserveSelectedArtwork(tx, {
+        titleId: title.id,
+        purpose: "HERO_ART",
+        sourceType: "BACKDROP",
+        providerSourceUrl: base + "hero.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        seasonId: season.id,
+        purpose: "POSTER",
+        sourceType: "POSTER",
+        providerSourceUrl: base + "season.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerSourceUrl: base + "portrait.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerSourceUrl: base + "different-portrait.jpg",
+      });
+    });
+    const rows = await db.mediaAssetVersion.findMany({
+      where: {
+        asset: {
+          OR: [
+            { titleId: title.id },
+            { seasonId: season.id },
+            { personId: person.id },
+          ],
+        },
+      },
+      orderBy: { processingProfile: "asc" },
+      select: { processingProfile: true, providerSourceUrl: true },
+    });
+    expect(rows).toEqual([
+      { processingProfile: "hero", providerSourceUrl: base + "hero.jpg" },
+      {
+        processingProfile: "portrait",
+        providerSourceUrl: base + "portrait.jpg",
+      },
+      { processingProfile: "poster", providerSourceUrl: base + "season.jpg" },
+    ]);
   });
 
   it("rejects a provider identity that enters the catalogue after final review", async () => {
@@ -464,7 +530,14 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       {
         purpose: "POSTER",
         providerAssetId: selectedPoster.providerAssetId,
-        versions: [],
+        versions: [
+          {
+            status: "PENDING",
+            processingProfile: "poster",
+            selectionRevision: 0,
+            dispatchAfter: expect.any(Date) as Date,
+          },
+        ],
       },
     ]);
     expect(
@@ -484,6 +557,82 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     expect((await service.get(draft.id, randomUUID())).importedTitle).toEqual(
       first,
     );
+    expect(await service.mediaStatus(draft.id, randomUUID())).toMatchObject({
+      posterReady: false,
+      items: [{ purpose: "POSTER", state: "QUEUED", canRetry: false }],
+    });
+    const artwork = await db.mediaAssetVersion.findFirstOrThrow({
+      where: { asset: { titleId: first.id, purpose: "POSTER" } },
+    });
+    await db.mediaAssetVersion.update({
+      where: { id: artwork.id },
+      data: {
+        dispatchAfter: null,
+        status: "FAILED",
+        failureStage: "storage",
+        failureMessage: "UPLOAD_FAILED",
+        failureRetryable: true,
+      },
+    });
+    await expect(
+      other.service.retryMedia(draft.id, artwork.id, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(
+      await service.retryMedia(draft.id, artwork.id, randomUUID()),
+    ).toMatchObject({
+      items: [{ operationId: artwork.id, state: "QUEUED" }],
+    });
+    await expect(
+      service.retryMedia(draft.id, artwork.id, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_RETRY_UNAVAILABLE" });
+    expect(
+      await db.adminAuditEvent.count({
+        where: { action: "catalogue.media.retry", targetId: artwork.id },
+      }),
+    ).toBe(1);
+    const replacement = {
+      action: "replaceMedia",
+      id: draft.id,
+      key: mediaCandidateKey(image("unselected")),
+      purpose: "POSTER",
+      assetId: artwork.mediaAssetId,
+      revision: 0,
+      selectionId: artwork.id,
+    };
+    await expect(
+      other.service.replaceMedia(replacement, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      service.replaceMedia({ ...replacement, revision: 1 }, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
+    const changed = await service.replaceMedia(replacement, randomUUID());
+    expect(changed.items[0]).toMatchObject({
+      state: "QUEUED",
+      selectedPreviewUrl: expect.stringContaining("unselected.jpg") as string,
+    });
+    expect(changed.items[0]?.operationId).not.toBe(artwork.id);
+    expect(
+      await db.mediaAssetVersion.findUniqueOrThrow({
+        where: { id: artwork.id },
+      }),
+    ).toMatchObject({ selectionRevision: null, dispatchAfter: null });
+    await expect(
+      service.replaceMedia(replacement, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
+    await expect(
+      other.service.rollbackMedia(
+        {
+          action: "rollbackMedia",
+          id: draft.id,
+          assetId: artwork.mediaAssetId,
+          versionId: artwork.id,
+          currentVersionId: artwork.id,
+          revision: 0,
+          confirmed: true,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(
       service.save(
         {

@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import {
+  mediaSwitchEnabled,
+  type CatalogueMediaMessage,
+} from "@townhawll/config/queue-env";
+import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+
+type MediaDatabase = Pick<PrismaClient, "mediaAssetVersion">;
+type ArtworkSelection = Prisma.MediaAssetCreateManyInput & {
+  purpose: "POSTER" | "HERO_ART" | "PERSON_IMAGE";
+  providerSourceUrl: string;
+};
+
+/** Persist an editorial selection while holding the same slot lock as activation. */
+export async function reserveSelectedArtwork(
+  tx: Prisma.TransactionClient,
+  data: ArtworkSelection,
+  expected?: {
+    assetId: string | null;
+    revision: number | null;
+    selectionId: string | null;
+  },
+) {
+  const slot = {
+    titleId: data.titleId ?? null,
+    seasonId: data.seasonId ?? null,
+    personId: data.personId ?? null,
+    purpose: data.purpose,
+  };
+  const created = await tx.mediaAsset.createMany({
+    data,
+    skipDuplicates: true,
+  });
+  const { id } = await tx.mediaAsset.findFirstOrThrow({
+    where: slot,
+    select: { id: true },
+  });
+  await tx.$queryRaw`SELECT id FROM media_assets WHERE id = ${id} FOR UPDATE`;
+  const asset = await tx.mediaAsset.findUniqueOrThrow({
+    where: { id },
+    select: {
+      visibility: true,
+      lifecycleRevision: true,
+      currentVersionId: true,
+      providerSourceUrl: true,
+      currentVersion: { select: { providerSourceUrl: true } },
+      versions: {
+        where: { selectionRevision: { not: null } },
+        select: {
+          id: true,
+          providerSourceUrl: true,
+          status: true,
+          activatedAt: true,
+        },
+        take: 1,
+      },
+    },
+  });
+  if (asset.visibility !== "PUBLIC") return { outcome: "UNAVAILABLE" as const };
+  const selected = asset.versions[0];
+  if (
+    expected &&
+    (expected.assetId
+      ? expected.assetId !== id ||
+        expected.revision !== asset.lifecycleRevision ||
+        expected.selectionId !== (selected?.id ?? null)
+      : !created.count ||
+        expected.revision !== null ||
+        expected.selectionId !== null)
+  )
+    return { outcome: "CONFLICT" as const };
+  // A title import may adopt a shared portrait, but cannot replace its existing selection.
+  if (
+    !expected &&
+    slot.personId &&
+    (asset.currentVersionId ||
+      selected ||
+      (asset.providerSourceUrl &&
+        asset.providerSourceUrl !== data.providerSourceUrl))
+  )
+    return;
+  if (
+    selected?.providerSourceUrl === data.providerSourceUrl &&
+    selected.status !== "DELETED" &&
+    selected.status !== "DELETING" &&
+    (!selected.activatedAt || selected.id === asset.currentVersionId)
+  )
+    return { outcome: "UNCHANGED" as const };
+  if (selected)
+    await tx.mediaAssetVersion.update({
+      where: { id: selected.id },
+      data: { selectionRevision: null, dispatchAfter: null },
+    });
+  if (asset.currentVersion?.providerSourceUrl === data.providerSourceUrl)
+    return;
+  const version = await tx.mediaAssetVersion.create({
+    data: {
+      id: randomUUID(),
+      mediaAssetId: id,
+      processingVersion: "v1",
+      processingProfile:
+        data.purpose === "POSTER"
+          ? "poster"
+          : data.purpose === "HERO_ART"
+            ? "hero"
+            : "portrait",
+      providerSourceUrl: data.providerSourceUrl,
+      selectionRevision: asset.lifecycleRevision,
+      dispatchAfter: new Date(),
+    },
+    select: { id: true },
+  });
+  return { outcome: "QUEUED" as const, operationId: version.id };
+}
+
+/** Claim due rows before publishing. A crash or ambiguous send leaves the row due again. */
+export async function dispatchCatalogueMedia(
+  db: MediaDatabase,
+  publish: (message: CatalogueMediaMessage) => Promise<void>,
+) {
+  const now = new Date();
+  const candidates = await db.mediaAssetVersion.findMany({
+    where: { dispatchAfter: { lte: now } },
+    orderBy: [{ dispatchAfter: "asc" }, { id: "asc" }],
+    select: { id: true, dispatchAfter: true },
+    take: 10,
+  });
+  let published = 0,
+    deferred = 0;
+  for (const candidate of candidates) {
+    const lease = new Date(Date.now() + 60_000);
+    const claimed = await db.mediaAssetVersion.updateMany({
+      where: { id: candidate.id, dispatchAfter: candidate.dispatchAfter },
+      data: { dispatchAfter: lease },
+    });
+    if (!claimed.count) continue;
+    try {
+      await publish({ version: 1, operationId: candidate.id });
+      await db.mediaAssetVersion.updateMany({
+        where: { id: candidate.id, dispatchAfter: lease },
+        data: { dispatchAfter: null },
+      });
+      published++;
+    } catch {
+      // The publish may have succeeded. The processor's existing claim fences duplicates.
+      deferred++;
+    }
+  }
+  return { published, deferred };
+}
+
+export function catalogueArtworkForTitle(
+  titleId: string,
+): Prisma.MediaAssetWhereInput {
+  return {
+    visibility: "PUBLIC",
+    OR: [
+      { titleId, purpose: { in: ["POSTER", "HERO_ART"] } },
+      { season: { seriesTitleId: titleId }, purpose: "POSTER" },
+      { person: { credits: { some: { titleId } } }, purpose: "PERSON_IMAGE" },
+    ],
+  };
+}
+
+export async function readCatalogueArtwork(
+  db: Pick<PrismaClient, "mediaAsset">,
+  titleId: string,
+) {
+  const slots = await db.mediaAsset.findMany({
+    where: catalogueArtworkForTitle(titleId),
+    orderBy: [{ purpose: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      titleId: true,
+      purpose: true,
+      lifecycleRevision: true,
+      providerSourceUrl: true,
+      currentVersionId: true,
+      person: {
+        select: {
+          name: true,
+          mappings: { select: { provider: true, providerPersonId: true } },
+        },
+      },
+      season: {
+        select: {
+          seasonNumber: true,
+          providerMappings: { select: { provider: true, providerId: true } },
+        },
+      },
+      currentVersion: {
+        select: {
+          status: true,
+          failureStage: true,
+          providerSourceUrl: true,
+          sourceWidth: true,
+          sourceHeight: true,
+          sourceByteSize: true,
+          variants: {
+            orderBy: { type: "asc" },
+            select: {
+              type: true,
+              objectKey: true,
+              width: true,
+              height: true,
+              byteSize: true,
+            },
+          },
+        },
+      },
+      versions: {
+        where: { selectionRevision: { not: null } },
+        select: {
+          id: true,
+          status: true,
+          claimExpiresAt: true,
+          activatedAt: true,
+          updatedAt: true,
+          dispatchAfter: true,
+          failureMessage: true,
+          failureRetryable: true,
+          providerSourceUrl: true,
+        },
+        take: 1,
+      },
+    },
+  });
+  const now = new Date();
+  const abandonedBy = new Date(now.getTime() - 15 * 60_000);
+  return {
+    posterReady: slots.some(
+      (slot) =>
+        slot.purpose === "POSTER" &&
+        slot.titleId === titleId &&
+        slot.currentVersion?.status === "READY" &&
+        slot.currentVersion.failureStage !== "storage-integrity" &&
+        ["CARD", "MASTER"].every((type) =>
+          slot.currentVersion?.variants.some((row) => row.type === type),
+        ),
+    ),
+    items: slots.map((slot) => {
+      const version = slot.versions[0];
+      const active = slot.currentVersionId !== null;
+      const expired =
+        version?.status === "PROCESSING" &&
+        !!version.claimExpiresAt &&
+        version.claimExpiresAt <= now;
+      const abandoned =
+        !!version &&
+        !version.failureMessage &&
+        !version.dispatchAfter &&
+        !version.activatedAt &&
+        ["PENDING", "READY"].includes(version.status) &&
+        version.updatedAt <= abandonedBy;
+      const canRetry =
+        !!version &&
+        !version.dispatchAfter &&
+        !version.activatedAt &&
+        (version.failureRetryable === true || expired || abandoned);
+      const state = !version
+        ? active
+          ? "ACTIVE"
+          : "NOT_QUEUED"
+        : slot.currentVersionId === version.id
+          ? "ACTIVE"
+          : version.activatedAt
+            ? "SUPERSEDED"
+            : version.dispatchAfter
+              ? "QUEUED"
+              : version.failureMessage || expired || abandoned
+                ? "FAILED"
+                : version.status === "READY"
+                  ? "ACTIVATING"
+                  : version.status;
+      return {
+        id: slot.id,
+        operationId: version?.id,
+        purpose: slot.purpose,
+        lifecycleRevision: slot.lifecycleRevision,
+        currentVersionId: slot.currentVersionId,
+        sourceUrl:
+          version?.providerSourceUrl ??
+          slot.currentVersion?.providerSourceUrl ??
+          slot.providerSourceUrl,
+        activeVersion: slot.currentVersion && {
+          providerSourceUrl: slot.currentVersion.providerSourceUrl,
+          sourceWidth: slot.currentVersion.sourceWidth,
+          sourceHeight: slot.currentVersion.sourceHeight,
+          sourceByteSize:
+            slot.currentVersion.sourceByteSize === null
+              ? null
+              : Number(slot.currentVersion.sourceByteSize),
+          variants: slot.currentVersion.variants.map((variant) => ({
+            ...variant,
+            byteSize: Number(variant.byteSize),
+          })),
+        },
+        ownerReferences:
+          slot.person?.mappings.map(
+            ({ provider, providerPersonId }) =>
+              `${provider}:person:${providerPersonId}`,
+          ) ??
+          slot.season?.providerMappings.map(
+            ({ provider, providerId }) => `${provider}:${providerId}`,
+          ) ??
+          null,
+        personName: slot.person?.name,
+        seasonNumber: slot.season?.seasonNumber,
+        active,
+        state,
+        canRetry,
+        failureCode:
+          state === "FAILED"
+            ? (version?.failureMessage ??
+              (abandoned
+                ? "DELIVERY_NOT_CONFIRMED"
+                : "PROCESSING_LEASE_EXPIRED"))
+            : undefined,
+      };
+    }),
+  };
+}
+
+export type CatalogueArtworkStatus = Awaited<
+  ReturnType<typeof readCatalogueArtwork>
+>;
+
+export function retryCatalogueArtwork(
+  tx: MediaDatabase,
+  titleId: string,
+  operationId: string,
+) {
+  if (!mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED)) return null;
+  const now = new Date();
+  return tx.mediaAssetVersion.updateMany({
+    where: {
+      id: operationId,
+      asset: catalogueArtworkForTitle(titleId),
+      selectionRevision: { not: null },
+      activatedAt: null,
+      dispatchAfter: null,
+      OR: [
+        {
+          status: { in: ["PENDING", "READY", "FAILED"] },
+          failureRetryable: true,
+        },
+        { status: "PROCESSING", claimExpiresAt: { lte: now } },
+        {
+          status: { in: ["PENDING", "READY"] },
+          failureStage: null,
+          updatedAt: { lte: new Date(now.getTime() - 15 * 60_000) },
+        },
+      ],
+    },
+    data: { dispatchAfter: now },
+  });
+}

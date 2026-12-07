@@ -37,6 +37,7 @@ import {
 } from "@townhawll/content/editorial";
 import { BasicSection } from "./basic-section";
 import { MediaSection } from "./media-section";
+import { MediaProcessingStatus } from "./media-processing-status";
 import { TaxonomySection } from "./taxonomy-section";
 import { AvailabilitySection } from "./availability-section";
 import { RelationshipsSection } from "./relationships-section";
@@ -623,6 +624,7 @@ export function EditorialWizard({
         <p className="text-sm text-foreground-muted">
           Catalogue slug <code>{draft.importedTitle.slug}</code>
         </p>
+        <MediaProcessingStatus draftId={draft.id} request={mutate} />
         <Button variant="secondary" onClick={() => router.push("/content/new")}>
           Back to Import Content
         </Button>

@@ -12,6 +12,14 @@ import {
   taxonomySelectionIssues,
 } from "../taxonomy/index.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
+import { mediaSwitchEnabled } from "@townhawll/config/queue-env";
+import { retryCatalogueArtwork } from "../catalogue-media.ts";
+import {
+  readEditorialArtwork,
+  readEditorialArtworkHistory,
+  replaceEditorialArtwork,
+  rollbackEditorialArtwork,
+} from "./media.ts";
 import { createLogger } from "@townhawll/observability/logger";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -779,6 +787,11 @@ export function createEditorialRepository(database: Database) {
           );
           if (!validated.valid) throw new EditorialDraftError("NOT_READY");
           const submission = validated.data;
+          if (
+            submission.selectedMedia.length &&
+            !mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED)
+          )
+            throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
           const titleId = randomUUID();
           const slug = await allocateTitleSlug(tx, {
             titleId,
@@ -1236,6 +1249,97 @@ export function createEditorialRepository(database: Database) {
     save,
     transition,
     submit,
+    mediaStatus: async (staff: StaffContext, id: string) => {
+      const row = await load(staff, id, true);
+      if (!row.importedTitleId) throw new EditorialDraftError("NOT_FOUND");
+      return readEditorialArtwork(
+        database,
+        staff,
+        row.importedTitleId,
+        view(row).document,
+      );
+    },
+    mediaHistory: async (
+      staff: StaffContext,
+      id: string,
+      assetId: string,
+      requestId: string,
+    ) => {
+      const row = await load(staff, id, true);
+      if (!row.importedTitleId) throw new EditorialDraftError("NOT_FOUND");
+      return readEditorialArtworkHistory(
+        database,
+        staff,
+        row.importedTitleId,
+        assetId,
+        requestId,
+      );
+    },
+    replaceMedia: async (
+      staff: StaffContext,
+      input: Parameters<typeof replaceEditorialArtwork>[4],
+      requestId: string,
+    ) => {
+      const row = await load(staff, input.id, true);
+      if (!row.importedTitleId) throw new EditorialDraftError("NOT_FOUND");
+      return replaceEditorialArtwork(
+        database,
+        staff,
+        row.importedTitleId,
+        view(row).document,
+        input,
+        requestId,
+      );
+    },
+    rollbackMedia: async (
+      staff: StaffContext,
+      input: Parameters<typeof rollbackEditorialArtwork>[3],
+      requestId: string,
+    ) => {
+      const row = await load(staff, input.id, true);
+      if (!row.importedTitleId) throw new EditorialDraftError("NOT_FOUND");
+      await rollbackEditorialArtwork(
+        database,
+        staff,
+        row.importedTitleId,
+        input,
+        requestId,
+      );
+      return readEditorialArtwork(
+        database,
+        staff,
+        row.importedTitleId,
+        view(row).document,
+      );
+    },
+    retryMedia: async (
+      staff: StaffContext,
+      id: string,
+      operationId: string,
+      requestId: string,
+    ) => {
+      if (!hasPermission(staff.roles, PERMISSION.CONTENT_UPDATE))
+        throw new EditorialDraftError("FORBIDDEN");
+      const row = await load(staff, id, true);
+      const titleId = row.importedTitleId;
+      if (!titleId) throw new EditorialDraftError("NOT_FOUND");
+      await database.$transaction(async (tx) => {
+        const updated = await retryCatalogueArtwork(tx, titleId, operationId);
+        if (!updated) throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
+        if (!updated.count)
+          throw new EditorialDraftError("MEDIA_RETRY_UNAVAILABLE");
+        await appendAuditEvent(tx, {
+          actorId: staff.userId,
+          actorRoles: [...staff.roles],
+          action: "catalogue.media.retry",
+          targetType: "mediaAssetVersion",
+          targetId: operationId,
+          result: "SUCCESS",
+          requestId,
+        });
+      });
+      return readEditorialArtwork(database, staff, titleId, view(row).document);
+    },
     list,
     get: async (staff: StaffContext, id: string) => {
       const row = await load(staff, id, true);

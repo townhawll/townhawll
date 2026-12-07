@@ -129,6 +129,7 @@ export const auditChangesSchema = z.strictObject({
     z.number().int().nonnegative().max(2_147_483_647),
   ).optional(),
   resultTitleId: change(id).optional(),
+  mediaVersionId: change(id).optional(),
   failureCode: change(z.string().regex(/^[A-Z][A-Z_]{1,63}$/)).optional(),
   publicationStatus: change(
     z.enum(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]),

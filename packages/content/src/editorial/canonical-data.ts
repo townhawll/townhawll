@@ -14,6 +14,7 @@ import {
 import type { z } from "zod";
 import type { ValidatedImportSubmission } from "../validation.ts";
 import type { TaxonomySnapshot } from "../taxonomy/index.ts";
+import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { originalReleaseYear, normalizeTitleSlugName } from "../title-slugs.ts";
 import { EditorialDraftError, type EditorialDocument } from "./contracts.ts";
 import {
@@ -638,12 +639,7 @@ async function persistMedia(
       sourceHeight: image.height,
       selectionReason: "Editorial selection",
     };
-    if (image.owner.kind === "PERSON") {
-      // Shared people can already have a portrait from another title import.
-      await tx.mediaAsset.createMany({ data: [data], skipDuplicates: true });
-    } else {
-      await tx.mediaAsset.create({ data });
-    }
+    await reserveSelectedArtwork(tx, data);
   }
   const videos = values(candidate.title.videos);
   if (videos.length)

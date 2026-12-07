@@ -18,6 +18,11 @@ export function createEditorialHandler(
     | "person"
     | "biographies"
     | "biography"
+    | "mediaStatus"
+    | "mediaHistory"
+    | "replaceMedia"
+    | "rollbackMedia"
+    | "retryMedia"
   >,
 ) {
   return async function POST(request: Request) {
@@ -67,7 +72,25 @@ export function createEditorialHandler(
         biographyReviews: draft.document.biographyReviews,
       });
       let data: unknown;
-      if (value.action === "save")
+      if (value.action === "mediaStatus") {
+        const status = await service.mediaStatus(value.id, requestId);
+        return Response.json({ ok: true, data: status }, { headers });
+      }
+      if (value.action === "mediaHistory") {
+        const history = await service.mediaHistory(
+          value.id,
+          value.assetId,
+          requestId,
+        );
+        return Response.json({ ok: true, data: history }, { headers });
+      }
+      if (value.action === "retryMedia")
+        data = await service.retryMedia(value.id, value.operationId, requestId);
+      else if (value.action === "replaceMedia")
+        data = await service.replaceMedia(value, requestId);
+      else if (value.action === "rollbackMedia")
+        data = await service.rollbackMedia(value, requestId);
+      else if (value.action === "save")
         data = receipt(
           await service.save(
             {
@@ -120,6 +143,9 @@ export function createEditorialHandler(
                         "IMPORTED",
                         "IMPORT_DUPLICATE",
                         "IMPORT_RELATION_CONFLICT",
+                        "MEDIA_RETRY_UNAVAILABLE",
+                        "MEDIA_SELECTION_CONFLICT",
+                        "MEDIA_ROLLBACK_UNAVAILABLE",
                       ].includes(safe.code)
                     ? 409
                     : safe.code === "RATE_LIMITED"

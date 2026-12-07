@@ -21,6 +21,15 @@ export function isCatalogueMediaIdentifier(value: unknown): value is string {
   );
 }
 
+export function isMediaOperationId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      value,
+    )
+  );
+}
+
 export function isCatalogueMediaProfile(
   ownerType: string,
   purpose: string,
@@ -51,10 +60,7 @@ export function validateCatalogueMediaRequest(input: CatalogueMediaRequest) {
     !isCatalogueMediaProfile(ownerType, purpose, profile) ||
     profileVersion !== processingProfiles[profile].version ||
     !isCatalogueMediaIdentifier(ownerId) ||
-    typeof operationId !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-      operationId,
-    )
+    !isMediaOperationId(operationId)
   )
     return { ok: false as const, code: "INVALID_REQUEST" };
   const url =

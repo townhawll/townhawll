@@ -31,6 +31,8 @@ export type MediaFailure = Readonly<{
 export class MediaPersistenceError extends Error {
   readonly code:
     | "OWNER_NOT_FOUND"
+    | "OPERATION_NOT_FOUND"
+    | "PRIVATE_MEDIA_NOT_SUPPORTED"
     | "OPERATION_CONFLICT"
     | "VARIANT_CONFLICT"
     | "CLAIM_LOST";
@@ -54,6 +56,7 @@ export function reserveAndClaimMediaVersion(
   db: MediaDb,
   request: CatalogueMediaRequest,
   source: Source,
+  existingAssetId?: string,
 ) {
   const {
     ownerId,
@@ -88,43 +91,53 @@ export function reserveAndClaimMediaVersion(
         : ownerType === "SEASON"
           ? { seasonId: ownerId }
           : { personId: ownerId };
-    await tx.mediaAsset.createMany({
-      data: [
-        {
-          ...slot,
-          purpose,
-          provider: source.provider,
-          sourceType: source.sourceType,
-          providerSourceUrl: sourceUrl,
-        },
-      ],
-      skipDuplicates: true,
+    if (!existingAssetId)
+      await tx.mediaAsset.createMany({
+        data: [
+          {
+            ...slot,
+            purpose,
+            provider: source.provider,
+            sourceType: source.sourceType,
+            providerSourceUrl: sourceUrl,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    const asset = await tx.mediaAsset.findFirst({
+      where: {
+        ...slot,
+        purpose,
+        ...(existingAssetId && { id: existingAssetId }),
+      },
+      select: { id: true, visibility: true },
     });
-    const asset = await tx.mediaAsset.findFirstOrThrow({
-      where: { ...slot, purpose },
-      select: { id: true },
-    });
+    if (!asset) throw new MediaPersistenceError("OPERATION_NOT_FOUND");
+    if (asset.visibility !== "PUBLIC")
+      throw new MediaPersistenceError("PRIVATE_MEDIA_NOT_SUPPORTED");
     // The operation UUID doubles as the version primary key. The source and slot
     // check below prevents an operation ID from being reused for different work.
-    await tx.mediaAssetVersion.createMany({
-      data: [
-        {
-          id: operationId,
-          mediaAssetId: asset.id,
-          processingProfile: profile,
-          processingVersion: profileVersion,
-          providerSourceUrl: sourceUrl,
-        },
-      ],
-      skipDuplicates: true,
-    });
+    if (!existingAssetId)
+      await tx.mediaAssetVersion.createMany({
+        data: [
+          {
+            id: operationId,
+            mediaAssetId: asset.id,
+            processingProfile: profile,
+            processingVersion: profileVersion,
+            providerSourceUrl: sourceUrl,
+          },
+        ],
+        skipDuplicates: true,
+      });
     function readVersion() {
-      return tx.mediaAssetVersion.findUniqueOrThrow({
+      return tx.mediaAssetVersion.findUnique({
         where: { id: operationId },
         include: withVariants,
       });
     }
     const version = await readVersion();
+    if (!version) throw new MediaPersistenceError("OPERATION_NOT_FOUND");
     if (
       version.mediaAssetId !== asset.id ||
       version.processingProfile !== profile ||
@@ -151,9 +164,10 @@ export function reserveAndClaimMediaVersion(
         ...(version.status === "PROCESSING" && { cleanupBlocked: true }),
       },
     });
-    return claimed.count === 1
-      ? { version, token }
-      : { version: await readVersion(), token: null };
+    if (claimed.count === 1) return { version, token };
+    const latest = await readVersion();
+    if (!latest) throw new MediaPersistenceError("OPERATION_NOT_FOUND");
+    return { version: latest, token: null };
   });
 }
 
@@ -165,6 +179,7 @@ export function finalizeMediaVersion(
     profile: CatalogueMediaRequest["profile"];
     variants: readonly VariantMetadata[];
     sourceByteSize?: number;
+    sourceDimensions?: { width: number; height: number };
     failure?: MediaFailure;
     cleanupBlocked?: boolean;
   },
@@ -191,6 +206,10 @@ export function finalizeMediaVersion(
         ...(input.cleanupBlocked && { cleanupBlocked: true }),
         ...(sourceByteSize !== undefined && {
           sourceByteSize: BigInt(sourceByteSize),
+        }),
+        ...(input.sourceDimensions && {
+          sourceWidth: input.sourceDimensions.width,
+          sourceHeight: input.sourceDimensions.height,
         }),
       },
     });
