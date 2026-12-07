@@ -43,7 +43,7 @@ export class MediaPersistenceError extends Error {
 const claimDurationMs = 5 * 60_000;
 const withVariants = { variants: { orderBy: { type: "asc" } } } as const;
 
-async function databaseTime(tx: Tx) {
+export async function databaseTime(tx: Tx) {
   const [row] = await tx.$queryRaw<
     { now: Date }[]
   >`SELECT clock_timestamp() AS now`;
@@ -148,6 +148,7 @@ export function reserveAndClaimMediaVersion(
         status: "PROCESSING",
         claimToken: token,
         claimExpiresAt: new Date(now.getTime() + claimDurationMs),
+        ...(version.status === "PROCESSING" && { cleanupBlocked: true }),
       },
     });
     return claimed.count === 1
@@ -165,6 +166,7 @@ export function finalizeMediaVersion(
     variants: readonly VariantMetadata[];
     sourceByteSize?: number;
     failure?: MediaFailure;
+    cleanupBlocked?: boolean;
   },
 ) {
   return db.$transaction(async (tx) => {
@@ -186,6 +188,7 @@ export function finalizeMediaVersion(
         failureStage: failure?.stage ?? null,
         failureMessage: failure?.code ?? null,
         failureRetryable: failure?.retryable ?? null,
+        ...(input.cleanupBlocked && { cleanupBlocked: true }),
         ...(sourceByteSize !== undefined && {
           sourceByteSize: BigInt(sourceByteSize),
         }),

@@ -27,6 +27,8 @@ enum MediaProcessingStatus {
   PROCESSING
   READY
   FAILED
+  DELETING
+  DELETED
 }
 
 enum MediaVariantType {
@@ -58,6 +60,7 @@ model MediaAsset {
   selectionReason   String?             @map("selection_reason")
   visibility        MediaVisibility     @default(PUBLIC)
   currentVersionId  String?             @map("current_version_id")
+  lifecycleRevision Int                 @default(0) @map("lifecycle_revision")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
   title             Title?              @relation(fields: [titleId], references: [id], onDelete: Restrict)
@@ -84,6 +87,8 @@ model MediaAssetVersion {
   sourceByteSize    BigInt?               @map("source_byte_size")
   claimToken        String?               @map("claim_token")
   claimExpiresAt    DateTime?             @map("claim_expires_at")
+  cleanupBlocked    Boolean               @default(false) @map("cleanup_blocked")
+  deletedAt         DateTime?             @map("deleted_at")
   failureStage      String?               @map("failure_stage")
   failureMessage    String?               @map("failure_message")
   failureRetryable  Boolean?              @map("failure_retryable")

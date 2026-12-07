@@ -157,6 +157,24 @@ export async function prepareCatalogueMedia(
 
   const { version, token } = reservation;
   if (!token) {
+    if (version.status === "DELETING" || version.status === "DELETED")
+      return failed(
+        {
+          stage: "database",
+          code: "VERSION_REMOVED_FROM_PROCESSING",
+          retryable: false,
+        },
+        snapshot(version),
+      );
+    if (version.failureStage === "storage-integrity")
+      return failed(
+        {
+          stage: "storage-integrity",
+          code: version.failureMessage ?? "MEDIA_INTEGRITY_FAILED",
+          retryable: false,
+        },
+        snapshot(version),
+      );
     if (version.status === "READY")
       return { ...context(), ...snapshot(version), ok: true, reused: true };
     return failed(
@@ -205,6 +223,17 @@ export async function prepareCatalogueMedia(
   }
   const receipts =
     execution && "storedVariants" in execution ? execution.storedVariants : [];
+  const cleanupBlocked =
+    failure?.code === "PROCESSING_INTERRUPTED" ||
+    (execution &&
+      "failedVariants" in execution &&
+      execution.failedVariants.some(
+        (variant) =>
+          variant.code === "CONTENT_CONFLICT" ||
+          (variant.code === "VERIFY_FAILED" && !variant.retryable) ||
+          (variant.stage === "upload" &&
+            (variant.retryable || variant.code === "CANCELLED")),
+      ));
   try {
     const variants: VariantMetadata[] = receipts.map(
       ({
@@ -240,6 +269,7 @@ export async function prepareCatalogueMedia(
     const updated = await finalizeMediaVersion(db, {
       ...finish,
       variants,
+      ...(cleanupBlocked && { cleanupBlocked }),
       ...(failure && { failure }),
       ...(execution &&
         "source" in execution &&
@@ -279,6 +309,10 @@ export async function prepareCatalogueMedia(
           ...finish,
           variants: [],
           failure: persistenceFailure,
+          ...((cleanupBlocked ||
+            persistenceFailure.code === "VARIANT_CONFLICT") && {
+            cleanupBlocked: true,
+          }),
         });
         return failed(persistenceFailure, snapshot(updated), execution);
       } catch {
