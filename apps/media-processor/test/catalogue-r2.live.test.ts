@@ -10,13 +10,10 @@ import { processingProfiles } from "../src/profiles.js";
 it.skipIf(process.env.TOWNHAWLL_R2_SMOKE !== "1")(
   "round trips optimized provider artwork through a dedicated R2 test bucket",
   async () => {
-    const bucket = process.env.R2_CATALOGUE_BUCKET_NAME?.trim();
-    if (
-      !bucket?.endsWith("-test") ||
-      bucket === process.env.R2_BUCKET_NAME?.trim()
-    )
+    const bucket = process.env.R2_BUCKET_NAME?.trim();
+    if (!bucket?.endsWith("-test") || process.env.NODE_ENV === "production")
       throw new Error(
-        "Set the name of a dedicated catalogue R2 bucket ending in -test.",
+        "Use a non-production environment and set R2_BUCKET_NAME to a dedicated R2 test bucket ending in -test.",
       );
     const storage = createCatalogueR2Storage();
     const created = new Set<string>();

@@ -14,12 +14,14 @@ import {
   catalogueObjectKey,
   createCatalogueR2Storage,
 } from "./catalogue-r2.ts";
+import { createStorage } from "./config.ts";
 
 const env = {
-  R2_CATALOGUE_ACCOUNT_ID: "a".repeat(32),
-  R2_CATALOGUE_ACCESS_KEY_ID: "test-key",
-  R2_CATALOGUE_SECRET_ACCESS_KEY: "test-secret",
-  R2_CATALOGUE_BUCKET_NAME: "catalogue-test",
+  R2_ACCOUNT_ID: "a".repeat(32),
+  R2_ACCESS_KEY_ID: "test-key",
+  R2_SECRET_ACCESS_KEY: "test-secret",
+  R2_BUCKET_NAME: "catalogue-test",
+  R2_PUBLIC_URL: "https://media.example",
 };
 const identity = {
   ownerType: "TITLE",
@@ -105,17 +107,31 @@ function fakeR2(environment: NodeJS.ProcessEnv = env) {
 describe("catalogue R2 storage", () => {
   it.each([
     {},
-    { ...env, R2_CATALOGUE_ACCOUNT_ID: "bad" },
-    { ...env, R2_CATALOGUE_BUCKET_NAME: "../avatar" },
-    { ...env, R2_CATALOGUE_PUBLIC_URL: "http://media.example" },
+    { ...env, STORAGE_DRIVER: "local" },
+    { ...env, R2_SECRET_ACCESS_KEY: "" },
+    { ...env, R2_PUBLIC_URL: "" },
+    { ...env, R2_ACCOUNT_ID: "bad" },
+    { ...env, R2_BUCKET_NAME: "../avatar" },
+    { ...env, R2_PUBLIC_URL: "http://media.example" },
     {
       ...env,
-      R2_CATALOGUE_PUBLIC_URL: "https://user:pass@media.example/?secret=x",
+      R2_PUBLIC_URL: "https://user:pass@media.example/?secret=x",
     },
   ])("rejects invalid configuration with a safe error", (environment) => {
     expect(() => createCatalogueR2Storage(environment)).toThrow(
       "INVALID_CONFIGURATION",
     );
+  });
+
+  it("resolves avatar and catalogue URLs from the same storage settings", async () => {
+    const shared = { ...env, STORAGE_DRIVER: "r2" };
+    const avatars = await createStorage(shared);
+    const catalogue = fakeR2(shared).storage;
+    expect(avatars.driver).toBe("r2");
+    expect(avatars.getPublicUrl("users/avatar.webp")).toBe(
+      `${shared.R2_PUBLIC_URL}/users/avatar.webp`,
+    );
+    expect(catalogue.getPublicUrl(key)).toBe(`${shared.R2_PUBLIC_URL}/${key}`);
   });
 
   it("derives stable, distinct keys for owners, assets, versions and variants", () => {
@@ -154,7 +170,7 @@ describe("catalogue R2 storage", () => {
   it("issues a conditional PUT with transport integrity and verifies HEAD without re-downloading", async () => {
     const { storage, send, puts } = fakeR2({
       ...env,
-      R2_CATALOGUE_PUBLIC_URL: "https://media.example/art/",
+      R2_PUBLIC_URL: "https://media.example/art/",
     });
     const input = payload();
     await expect(storage.uploadObject(input)).resolves.toMatchObject({
@@ -230,7 +246,7 @@ describe("catalogue R2 storage", () => {
       disposition: "reused",
       verification: "DOWNLOADED_SHA256",
       attempts: 1,
-      publicUrl: null,
+      publicUrl: `${env.R2_PUBLIC_URL}/${key}`,
     });
     expect(puts()).toHaveLength(1);
   });

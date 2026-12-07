@@ -6,6 +6,11 @@ use the typed storage contract rather than provider SDK responses.
 - `local` persists development objects in the ignored `.tmp/storage/` directory.
 - `r2` uses Cloudflare R2 through its S3-compatible API.
 
+Avatars and catalogue artwork share one public R2 bucket per environment. Both
+use `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+`R2_BUCKET_NAME` and `R2_PUBLIC_URL` through the same environment loader.
+Catalogue R2 operations require the R2 driver and an HTTPS public URL.
+
 Use `createMediaObjectKey({ category, extension })` for public media. It creates
 `<category>/<random-uuid>.<extension>` keys for `titles`, `seasons`, `people`,
 `users` and `collections`, without a `media/` prefix or embedded owner ID. The
@@ -63,3 +68,25 @@ helpers.
 Catalogue assets/versions/variants, provider downloads, upload verification,
 30-day rollback retention and scheduled cleanup belong to the catalogue media
 pipeline. They are not added to the avatar schema.
+
+## Live catalogue smoke test
+
+Run from the repository root in a non-production shell with `STORAGE_DRIVER=r2`
+and the shared R2 variables exported for a dedicated test bucket whose name ends
+in `-test`. The suite uploads and deletes its own test objects. It refuses
+regular development and production buckets.
+
+```powershell
+$env:TOWNHAWLL_R2_SMOKE = '1'
+pnpm --filter @townhawll/media-processor exec vitest run test/catalogue-r2.live.test.ts
+```
+
+For the shared `townhawll-media-dev` bucket, use the separate opt-in lifecycle
+test with the shared R2 settings and a migrated local PostgreSQL database named
+with a `_test` suffix. It uses fresh catalogue IDs and deletes only the exact
+keys it verified as created during the test.
+
+```powershell
+$env:TOWNHAWLL_R2_SHARED_DEV_SMOKE = '1'
+pnpm --filter @townhawll/media-processor exec vitest run test/catalogue-r2-shared.live.test.ts
+```

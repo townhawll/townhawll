@@ -9,7 +9,7 @@ import {
   PutObjectCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
-import { loadCatalogueR2Environment } from "@townhawll/config/server-env";
+import { loadStorageEnvironment } from "@townhawll/config/server-env";
 
 import { isCatalogueObjectKey } from "./catalogue-key.ts";
 import { buildPublicObjectUrl } from "./keys.ts";
@@ -167,13 +167,20 @@ export function createCatalogueR2Storage(
   environment: NodeJS.ProcessEnv = process.env,
   clientOverride?: Pick<S3Client, "send">,
 ) {
-  let config: ReturnType<typeof loadCatalogueR2Environment>;
+  let config: ReturnType<typeof loadStorageEnvironment>;
   try {
-    config = loadCatalogueR2Environment(environment);
+    config = loadStorageEnvironment(environment);
   } catch {
     throw new CatalogueStorageError("configuration", "INVALID_CONFIGURATION");
   }
-  const client =
+  if (
+    config.driver !== "r2" ||
+    !/^[a-f0-9]{32}$/i.test(config.accountId) ||
+    !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(config.bucketName) ||
+    new URL(config.publicUrl).protocol !== "https:"
+  )
+    throw new CatalogueStorageError("configuration", "INVALID_CONFIGURATION");
+  const client: Pick<S3Client, "send"> & Partial<Pick<S3Client, "destroy">> =
     clientOverride ??
     createR2Client(config, {
       maxAttempts: 1,
@@ -184,13 +191,11 @@ export function createCatalogueR2Storage(
         httpsAgent: { maxSockets: 2 },
       },
     });
-  const bucket = config.bucketName;
+  const { bucketName: bucket, publicUrl } = config;
 
-  function getPublicUrl(key: string): string | null {
+  function getPublicUrl(key: string): string {
     assertCatalogueKey(key, "configuration");
-    return config.publicUrl
-      ? buildPublicObjectUrl(config.publicUrl, key)
-      : null;
+    return buildPublicObjectUrl(publicUrl, key);
   }
 
   async function inspectObject(key: string, signal?: AbortSignal) {
@@ -378,6 +383,9 @@ export function createCatalogueR2Storage(
     readObject,
     deleteObject,
     getPublicUrl,
+    close() {
+      if (!clientOverride) client.destroy?.();
+    },
   };
 }
 
