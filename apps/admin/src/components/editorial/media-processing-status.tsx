@@ -91,53 +91,82 @@ function ArtworkPicker({
   busy,
   hero,
   save,
+  saveUrl,
   label,
 }: {
   choices: Choice[];
   busy: boolean;
   hero: boolean;
   save: (key: string) => void;
+  saveUrl?: ((url: string) => void) | undefined;
   label: string;
 }) {
   const [key, setKey] = useState("");
+  const [source, setSource] = useState("");
   const choice = choices.find((option) => option.key === key);
-  if (choices.length === 0) return null;
+  if (choices.length === 0 && !saveUrl) return null;
   return (
     <details className="space-y-2 text-sm">
       <summary className="cursor-pointer">{label}</summary>
-      <label className="flex max-w-sm flex-col gap-1 text-xs">
-        Provider image
-        <select
-          value={key}
-          onChange={(event) => setKey(event.target.value)}
-          className="rounded-md border border-border-default bg-surface-1 p-2"
-        >
-          <option value="">Choose an image</option>
-          {choices.map((option, index) => (
-            <option key={option.key} value={option.key}>
-              {option.provider} · Image {index + 1} ·{" "}
-              {dimensions(option.width, option.height)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {choice && (
-        <PreviewImage
-          src={choice.previewUrl}
-          hero={hero}
-          title="Replacement provider preview"
-          className={hero ? "max-w-36" : "w-16"}
-        />
+      {choices.length > 0 && (
+        <>
+          <label className="flex max-w-sm flex-col gap-1 text-xs">
+            Provider image
+            <select
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+              className="rounded-md border border-border-default bg-surface-1 p-2"
+            >
+              <option value="">Choose an image</option>
+              {choices.map((option, index) => (
+                <option key={option.key} value={option.key}>
+                  {option.provider} · Image {index + 1} ·{" "}
+                  {dimensions(option.width, option.height)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {choice && (
+            <PreviewImage
+              src={choice.previewUrl}
+              hero={hero}
+              title="Replacement provider preview"
+              className={hero ? "max-w-36" : "w-16"}
+            />
+          )}
+          <EditorButton
+            variant="secondary"
+            disabled={!choice || busy}
+            onClick={() => {
+              if (choice) save(choice.key);
+            }}
+          >
+            {busy ? "Saving selection…" : "Queue selected image"}
+          </EditorButton>
+        </>
       )}
-      <EditorButton
-        variant="secondary"
-        disabled={!choice || busy}
-        onClick={() => {
-          if (choice) save(choice.key);
-        }}
-      >
-        {busy ? "Saving selection…" : "Queue selected image"}
-      </EditorButton>
+      {saveUrl && (
+        <div className="flex max-w-lg flex-wrap items-end gap-2">
+          <label className="grid min-w-52 flex-1 gap-1 text-xs">
+            Provider image URL
+            <input
+              type="url"
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+              placeholder="https://…"
+              maxLength={4096}
+              className="rounded-md border border-border-default bg-surface-1 p-2"
+            />
+          </label>
+          <EditorButton
+            variant="secondary"
+            disabled={!source.trim() || busy}
+            onClick={() => saveUrl(source.trim())}
+          >
+            Queue provider URL
+          </EditorButton>
+        </div>
+      )}
     </details>
   );
 }
@@ -145,9 +174,13 @@ function ArtworkPicker({
 export function MediaProcessingStatus({
   draftId,
   request,
+  allowProviderUrl = false,
+  onPosterReady,
 }: {
   draftId: string;
   request: <T>(body: object) => Promise<T>;
+  allowProviderUrl?: boolean;
+  onPosterReady?: ((ready: boolean) => void) | undefined;
 }) {
   const [result, setResult] = useState<EditorialArtwork>();
   const [comparison, setComparison] = useState<{
@@ -175,6 +208,7 @@ export function MediaProcessingStatus({
         });
         if (!active) return;
         setResult(status);
+        onPosterReady?.(status.posterReady);
         setError((current) =>
           current === "Artwork status could not be refreshed."
             ? undefined
@@ -192,7 +226,7 @@ export function MediaProcessingStatus({
       active = false;
       clearTimeout(timer);
     };
-  }, [draftId, refresh, request]);
+  }, [draftId, refresh, request, onPosterReady]);
 
   async function change(assetId: string, body: object) {
     setWorking(assetId);
@@ -396,6 +430,19 @@ export function MediaProcessingStatus({
                       hero={hero}
                       busy={!!working}
                       label="Replace artwork"
+                      saveUrl={
+                        allowProviderUrl
+                          ? (url) =>
+                              void change(item.id, {
+                                action: "manualMedia",
+                                url,
+                                purpose: item.purpose,
+                                assetId: item.id,
+                                revision: item.lifecycleRevision,
+                                selectionId: item.operationId ?? null,
+                              })
+                          : undefined
+                      }
                       save={(key) =>
                         void change(item.id, {
                           action: "replaceMedia",
@@ -481,6 +528,19 @@ export function MediaProcessingStatus({
                   ? "Add title poster"
                   : "Add hero image"
               }
+              saveUrl={
+                allowProviderUrl
+                  ? (url) =>
+                      void change(item.purpose, {
+                        action: "manualMedia",
+                        url,
+                        purpose: item.purpose,
+                        assetId: null,
+                        revision: null,
+                        selectionId: null,
+                      })
+                  : undefined
+              }
               save={(key) =>
                 void change(item.purpose, {
                   action: "replaceMedia",
@@ -493,6 +553,40 @@ export function MediaProcessingStatus({
               }
             />
           ))}
+          {allowProviderUrl && !!result.missingArtwork?.length && (
+            <details className="space-y-2 text-sm">
+              <summary className="cursor-pointer">
+                Add missing season or contributor artwork
+              </summary>
+              {result.missingArtwork.map(({ id, purpose, label }) => (
+                <ArtworkPicker
+                  key={id}
+                  choices={[]}
+                  hero={false}
+                  busy={!!working}
+                  label={
+                    purpose === "POSTER"
+                      ? `Add poster · ${label}`
+                      : `Add portrait · ${label}`
+                  }
+                  save={() => undefined}
+                  saveUrl={(url) =>
+                    void change(id, {
+                      action: "manualMedia",
+                      purpose,
+                      url,
+                      assetId: null,
+                      revision: null,
+                      selectionId: null,
+                      ...(purpose === "POSTER"
+                        ? { seasonId: id }
+                        : { personId: id }),
+                    })
+                  }
+                />
+              ))}
+            </details>
+          )}
         </>
       )}
       {comparison && (

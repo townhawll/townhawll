@@ -12,12 +12,14 @@ import {
 } from "@townhawll/integrations/identity";
 import { catalogueImageProvider } from "@townhawll/integrations/media-source";
 import { providerPreviewImageUrl } from "@townhawll/integrations/media-urls";
-import { getCatalogueR2Storage } from "@townhawll/storage/catalogue-r2";
 import { z } from "zod";
+import { catalogueTitleId } from "../catalogue-edit-contracts.ts";
+import { catalogueArtworkUrl } from "../catalogue-library.ts";
 import {
   catalogueArtworkForTitle,
   readCatalogueArtwork,
   reserveSelectedArtwork,
+  retryCatalogueArtwork,
 } from "../catalogue-media.ts";
 import {
   EditorialDraftError,
@@ -30,7 +32,8 @@ import { editorialMediaOptions, materializeEditorial } from "./document.ts";
 type ReplaceRequest = z.infer<typeof replaceArtworkRequest>;
 type RollbackRequest = z.infer<typeof rollbackArtworkRequest>;
 
-function approvedOptions(document: EditorialDocument) {
+function approvedOptions(document: EditorialDocument | null) {
+  if (!document) return [];
   return editorialMediaOptions(materializeEditorial(document)).filter(
     ({ eligible, image }) => {
       const url = image.sourceUrl && URL.parse(image.sourceUrl);
@@ -46,13 +49,20 @@ function canManageArtwork(staff: StaffContext, person: boolean) {
   );
 }
 
-function publicArtworkUrl(key?: string) {
-  if (!key) return null;
-  try {
-    return getCatalogueR2Storage().getPublicUrl(key);
-  } catch {
-    return null;
-  }
+async function hasMultipleCatalogueSeasons(
+  db: Pick<PrismaClient, "seriesMetadata" | "season">,
+  titleId: string,
+) {
+  const metadata = await db.seriesMetadata.findUnique({
+    where: { titleId },
+    select: { numberOfSeasons: true },
+  });
+  return (
+    (metadata?.numberOfSeasons ?? 0) > 1 ||
+    (await db.season.count({
+      where: { seriesTitleId: titleId, seasonNumber: { gt: 0 } },
+    })) > 1
+  );
 }
 
 function sourcePreview(sourceUrl: string | null) {
@@ -74,10 +84,36 @@ export async function readEditorialArtwork(
   db: PrismaClient,
   staff: StaffContext,
   titleId: string,
-  document: EditorialDocument,
+  document: EditorialDocument | null,
+  manual = false,
 ) {
   const { posterReady, items } = await readCatalogueArtwork(db, titleId);
   const options = approvedOptions(document);
+  const missing =
+    manual && canManageArtwork(staff, false)
+      ? await Promise.all([
+          (await hasMultipleCatalogueSeasons(db, titleId))
+            ? db.season.findMany({
+                where: {
+                  seriesTitleId: titleId,
+                  media: { none: { purpose: "POSTER" } },
+                },
+                select: { id: true, seasonNumber: true, name: true },
+                orderBy: { seasonNumber: "asc" },
+              })
+            : [],
+          canManageArtwork(staff, true)
+            ? db.person.findMany({
+                where: {
+                  credits: { some: { titleId, featuredOrder: { not: null } } },
+                  media: { none: { purpose: "PERSON_IMAGE" } },
+                },
+                select: { id: true, name: true },
+                orderBy: [{ name: "asc" }, { id: "asc" }],
+              })
+            : [],
+        ])
+      : null;
   function choices(purpose: string, ownerReferences: string[] | null) {
     return options
       .filter(
@@ -99,6 +135,20 @@ export async function readEditorialArtwork(
   }
   return {
     posterReady,
+    ...(missing && {
+      missingArtwork: [
+        ...missing[0].map(({ id, seasonNumber, name }) => ({
+          id,
+          purpose: "POSTER" as const,
+          label: name || `Season ${seasonNumber}`,
+        })),
+        ...missing[1].map(({ id, name }) => ({
+          id,
+          purpose: "PERSON_IMAGE" as const,
+          label: name,
+        })),
+      ],
+    }),
     items: items.map(
       ({ sourceUrl, activeVersion, ownerReferences, ...item }) => {
         const manage = canManageArtwork(staff, item.purpose === "PERSON_IMAGE");
@@ -112,18 +162,16 @@ export async function readEditorialArtwork(
         return {
           ...item,
           canManage: manage,
-          canRetry:
-            item.canRetry &&
-            hasPermission(staff.roles, PERMISSION.CONTENT_UPDATE),
+          canRetry: item.canRetry && manage,
           selectedPreviewUrl: selectedPreview(sourceUrl, options),
           activeImage: activeVersion
             ? {
                 ...source,
                 originalUrl: sourcePreview(providerSourceUrl ?? null),
-                previewUrl: publicArtworkUrl(preferred?.objectKey),
+                previewUrl: catalogueArtworkUrl(preferred?.objectKey),
                 variants: variants.map(({ objectKey, ...variant }) => ({
                   ...variant,
-                  url: publicArtworkUrl(objectKey),
+                  url: catalogueArtworkUrl(objectKey),
                 })),
               }
             : null,
@@ -141,12 +189,175 @@ export async function readEditorialArtwork(
               ),
           )
           .map((purpose) => ({ purpose, choices: choices(purpose, null) }))
-          .filter((item) => item.choices.length)
+          .filter((item) => manual || item.choices.length)
       : [],
   };
 }
 
 export type EditorialArtwork = Awaited<ReturnType<typeof readEditorialArtwork>>;
+
+export const manualArtworkRequest = z.strictObject({
+  action: z.literal("manualMedia"),
+  purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE"]),
+  url: z.string().max(4096),
+  assetId: catalogueTitleId.nullable(),
+  revision: z.int().nonnegative().nullable(),
+  selectionId: catalogueTitleId.nullable(),
+  seasonId: catalogueTitleId.optional(),
+  personId: catalogueTitleId.optional(),
+});
+
+export async function replaceCatalogueArtworkFromUrl(
+  db: PrismaClient,
+  staff: StaffContext,
+  titleId: string,
+  input: z.infer<typeof manualArtworkRequest>,
+  requestId: string,
+) {
+  if (!mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED))
+    throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
+  const providerSourceUrl = sourcePreview(input.url);
+  const provider =
+    providerSourceUrl && catalogueImageProvider(new URL(providerSourceUrl));
+  if (!providerSourceUrl || !provider)
+    throw new EditorialDraftError("INVALID_INPUT");
+  if (!canManageArtwork(staff, input.purpose === "PERSON_IMAGE"))
+    throw new EditorialDraftError("FORBIDDEN");
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
+    const title = await tx.title.findFirst({
+      where: { id: titleId, deletedAt: null },
+      select: { type: true },
+    });
+    if (!title) throw new EditorialDraftError("NOT_FOUND");
+    if (
+      input.purpose !== "PERSON_IMAGE" &&
+      (title.type === "GAME" ? provider === "TMDB" : provider !== "TMDB")
+    )
+      throw new EditorialDraftError("INVALID_INPUT");
+    const current = input.assetId
+      ? await tx.mediaAsset.findFirst({
+          where: {
+            ...catalogueArtworkForTitle(titleId),
+            id: input.assetId,
+            purpose: input.purpose,
+          },
+          select: { titleId: true, seasonId: true, personId: true },
+        })
+      : null;
+    if (input.assetId && !current) throw new EditorialDraftError("NOT_FOUND");
+    const personId = current?.personId ?? input.personId;
+    const seasonId = current?.seasonId ?? input.seasonId;
+    let owner:
+      { titleId: string } | { seasonId: string } | { personId: string };
+    if (personId) {
+      if (
+        seasonId ||
+        input.purpose !== "PERSON_IMAGE" ||
+        provider !== "TMDB" ||
+        !(await tx.credit.count({
+          where: {
+            personId,
+            titleId,
+            ...(!current && { featuredOrder: { not: null } }),
+          },
+        }))
+      )
+        throw new EditorialDraftError("INVALID_INPUT");
+      owner = { personId };
+    } else if (seasonId) {
+      if (
+        input.purpose !== "POSTER" ||
+        provider !== "TMDB" ||
+        (!current && !(await hasMultipleCatalogueSeasons(tx, titleId))) ||
+        !(await tx.season.count({
+          where: { id: seasonId, seriesTitleId: titleId },
+        }))
+      )
+        throw new EditorialDraftError("INVALID_INPUT");
+      owner = { seasonId };
+    } else {
+      if (input.purpose === "PERSON_IMAGE")
+        throw new EditorialDraftError("INVALID_INPUT");
+      owner = { titleId };
+    }
+    const sourceType =
+      input.purpose === "PERSON_IMAGE"
+        ? "PROFILE"
+        : input.purpose === "POSTER"
+          ? provider === "TMDB"
+            ? "POSTER"
+            : "COVER"
+          : provider === "TMDB"
+            ? "BACKDROP"
+            : "ARTWORK";
+    const result = await reserveSelectedArtwork(
+      tx,
+      {
+        ...owner,
+        purpose: input.purpose,
+        provider,
+        sourceType,
+        providerSourceUrl,
+        selectionReason: "Editorial replacement",
+      },
+      input,
+    );
+    if (result?.outcome === "CONFLICT")
+      throw new EditorialDraftError("MEDIA_SELECTION_CONFLICT");
+    if (result?.outcome === "UNAVAILABLE")
+      throw new EditorialDraftError("NOT_FOUND");
+    if (result?.outcome !== "QUEUED") return;
+    await appendAuditEvent(tx, {
+      actorId: staff.userId,
+      actorRoles: [...staff.roles],
+      action: "catalogue.media.selection_changed",
+      targetType: "title",
+      targetId: titleId,
+      result: "SUCCESS",
+      requestId,
+      changes: {
+        mediaVersionId: {
+          before: input.selectionId,
+          after: result.operationId,
+        },
+      },
+    });
+  });
+}
+
+export async function requestCatalogueArtworkRetry(
+  db: PrismaClient,
+  staff: StaffContext,
+  titleId: string,
+  operationId: string,
+  requestId: string,
+) {
+  if (!hasPermission(staff.roles, PERMISSION.CONTENT_UPDATE))
+    throw new EditorialDraftError("FORBIDDEN");
+  await db.$transaction(async (tx) => {
+    const version = await tx.mediaAssetVersion.findFirst({
+      where: { id: operationId, asset: catalogueArtworkForTitle(titleId) },
+      select: { asset: { select: { personId: true } } },
+    });
+    if (!version) throw new EditorialDraftError("NOT_FOUND");
+    if (!canManageArtwork(staff, !!version.asset.personId))
+      throw new EditorialDraftError("FORBIDDEN");
+    const updated = await retryCatalogueArtwork(tx, titleId, operationId);
+    if (!updated) throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
+    if (!updated.count)
+      throw new EditorialDraftError("MEDIA_RETRY_UNAVAILABLE");
+    await appendAuditEvent(tx, {
+      actorId: staff.userId,
+      actorRoles: [...staff.roles],
+      action: "catalogue.media.retry",
+      targetType: "mediaAssetVersion",
+      targetId: operationId,
+      result: "SUCCESS",
+      requestId,
+    });
+  });
+}
 
 export async function replaceEditorialArtwork(
   db: PrismaClient,
@@ -350,7 +561,7 @@ export async function readEditorialArtworkHistory(
     canRollback:
       version.canRollback &&
       canManageArtwork(staff, target.ownerType === "PERSON"),
-    previewUrl: publicArtworkUrl(
+    previewUrl: catalogueArtworkUrl(
       (variants.find(({ type }) => type === "CARD") ?? variants[0])?.objectKey,
     ),
   }));

@@ -1,0 +1,105 @@
+import { PERMISSION, requirePermission } from "@townhawll/auth/permissions";
+import type { StaffContext } from "@townhawll/auth/staff-context";
+import type { PrismaClient } from "@townhawll/db/runtime-client";
+import { z } from "zod";
+import { catalogueTitleId } from "./catalogue-edit-contracts.ts";
+import {
+  EditorialDraftError,
+  readSavedEditorialDocument,
+  replaceArtworkRequest,
+  rollbackArtworkRequest,
+} from "./editorial/contracts.ts";
+import {
+  manualArtworkRequest,
+  readEditorialArtwork,
+  readEditorialArtworkHistory,
+  replaceCatalogueArtworkFromUrl,
+  replaceEditorialArtwork,
+  requestCatalogueArtworkRetry,
+  rollbackEditorialArtwork,
+} from "./editorial/media.ts";
+
+export const catalogueMediaMutation = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("mediaStatus") }),
+  z.strictObject({
+    action: z.literal("mediaHistory"),
+    assetId: catalogueTitleId,
+  }),
+  z.strictObject({
+    action: z.literal("retryMedia"),
+    operationId: z.uuid({ version: "v4" }),
+  }),
+  replaceArtworkRequest.omit({ id: true }),
+  rollbackArtworkRequest.omit({ id: true }),
+  manualArtworkRequest,
+]);
+
+export async function executeCatalogueMediaAction(
+  db: PrismaClient,
+  staff: StaffContext,
+  id: string,
+  input: z.infer<typeof catalogueMediaMutation>,
+  requestId: string,
+) {
+  requirePermission(
+    staff.roles,
+    ["mediaStatus", "mediaHistory"].includes(input.action)
+      ? PERMISSION.CONTENT_READ
+      : PERMISSION.CONTENT_UPDATE,
+  );
+  const title = await db.title.findFirst({
+    where: { id: catalogueTitleId.parse(id), deletedAt: null },
+    select: { editorialImport: { select: { data: true } } },
+  });
+  if (!title) throw new EditorialDraftError("NOT_FOUND");
+  if (input.action === "mediaHistory")
+    return readEditorialArtworkHistory(db, staff, id, input.assetId, requestId);
+  let document = null;
+  if (title.editorialImport) {
+    try {
+      document = readSavedEditorialDocument(title.editorialImport.data);
+    } catch (error) {
+      if (!(
+        error instanceof EditorialDraftError && error.code === "UNAVAILABLE"
+      ))
+        throw error;
+    }
+  }
+  switch (input.action) {
+    case "mediaStatus":
+      break;
+    case "retryMedia":
+      await requestCatalogueArtworkRetry(
+        db,
+        staff,
+        id,
+        input.operationId,
+        requestId,
+      );
+      break;
+    case "replaceMedia":
+      if (!document) throw new EditorialDraftError("INVALID_INPUT");
+      await replaceEditorialArtwork(
+        db,
+        staff,
+        id,
+        document,
+        { ...input, id },
+        requestId,
+      );
+      break;
+    case "manualMedia":
+      await replaceCatalogueArtworkFromUrl(db, staff, id, input, requestId);
+      break;
+    case "rollbackMedia":
+      await rollbackEditorialArtwork(
+        db,
+        staff,
+        id,
+        { ...input, id },
+        requestId,
+      );
+      break;
+  }
+  return readEditorialArtwork(db, staff, id, document, true);
+}

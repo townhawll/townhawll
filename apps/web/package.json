@@ -16,6 +16,8 @@
     "@townhawll/auth": "workspace:*",
     "@townhawll/cache": "workspace:*",
     "@townhawll/config": "workspace:*",
+    "@townhawll/content": "workspace:*",
+    "@townhawll/db": "workspace:*",
     "@townhawll/email": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "@townhawll/profile": "workspace:*",

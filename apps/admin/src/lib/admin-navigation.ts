@@ -1,5 +1,11 @@
 import { PERMISSION, type Permission } from "@townhawll/auth/permissions";
-import { LayoutDashboard, ListPlus, Tags, type LucideIcon } from "lucide-react";
+import {
+  Library,
+  LayoutDashboard,
+  ListPlus,
+  Tags,
+  type LucideIcon,
+} from "lucide-react";
 
 export type AdminNavigationRequirement =
   | { mode: "all"; permissions: readonly Permission[] }
@@ -19,6 +25,13 @@ export const ADMIN_NAVIGATION = [
     href: "/dashboard",
     icon: LayoutDashboard,
     label: "Dashboard",
+  },
+  {
+    group: "Catalogue",
+    href: "/content/catalogue",
+    icon: Library,
+    label: "Catalogue Library",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
   },
   {
     group: "Content",

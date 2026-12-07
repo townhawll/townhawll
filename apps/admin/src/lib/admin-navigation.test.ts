@@ -45,6 +45,12 @@ test("the current admin navigation exposes only implemented routes", () => {
   ]);
 });
 
+test("staff with catalogue read access can open the library", () => {
+  expect(
+    labels(getVisibleAdminNavigation(getEffectivePermissions(["MODERATOR"]))),
+  ).toContain("Catalogue Library");
+});
+
 test("navigation excludes links without the required permission", () => {
   const moderatorPermissions = getEffectivePermissions(["MODERATOR"]);
 

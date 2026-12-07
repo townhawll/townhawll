@@ -134,6 +134,16 @@ export const auditChangesSchema = z.strictObject({
   publicationStatus: change(
     z.enum(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]),
   ).optional(),
+  catalogueFields: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-z][a-zA-Z]+$/)
+        .max(32),
+    )
+    .min(1)
+    .max(25)
+    .optional(),
   reviewStatus: change(
     z.enum(["NEEDS_REVIEW", "APPROVED", "REJECTED"]),
   ).optional(),

@@ -321,6 +321,21 @@ claim that their approval history is known. Corrections and accepted suggestions
 remain in the draft until catalogue save. That transaction initializes approved
 biographies for new people and preserves existing canonical Person records.
 
+## Editing existing catalogue titles
+
+Catalogue Library lists stored titles by canonical ID. The catalogue editor
+saves individual sections under a title row lock and checks the last saved
+revision before changing the title or its associations. Import drafts retain
+their original evidence. The editor can use that evidence for artwork choices,
+and managed artwork still follows the queue, activation and rollback lifecycle.
+
+Editorial approval and publication are separate actions. Publication requires an
+approved review, title, overview, original release date or year, the applicable
+type metadata and an active verified poster with CARD and MASTER variants. Hero
+artwork and other optional media can finish later. Unpublishing returns a title
+to draft and removes public page access. Previously public R2 objects remain
+governed by the existing artwork retention policy.
+
 ## Verification
 
 Run normal format, lint, typecheck, Vitest and app-build checks. Database-backed

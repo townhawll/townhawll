@@ -1,0 +1,684 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { catalogueObjectKey } from "@townhawll/storage/catalogue-r2";
+import {
+  listCatalogueTitles,
+  parseCatalogueFilters,
+} from "./catalogue-library.ts";
+import {
+  findPublishedCatalogueTitle,
+  mutateCatalogueTitle,
+  readCatalogueEditor,
+} from "./catalogue-editor.ts";
+import { executeCatalogueMediaAction } from "./catalogue-editor-media.ts";
+import { staffFixture } from "./fixtures.ts";
+
+const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
+if (enabled) {
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  if (
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    !url.pathname.endsWith("_test")
+  )
+    throw new Error("Use a disposable local PostgreSQL test database.");
+}
+let db: typeof import("@townhawll/db").db;
+const requestId = () => randomUUID();
+const source = "https://image.tmdb.org/t/p/original/editor-fixture.jpg";
+
+async function fixture() {
+  const marker = randomUUID();
+  const user = await db.user.create({
+    data: { email: `editor-${marker}@example.test`, emailVerified: new Date() },
+  });
+  const staff = staffFixture(user.id, ["ADMIN"]);
+  const reader = staffFixture(user.id, ["MODERATOR"]);
+  const title = await db.title.create({
+    data: {
+      title: `Catalogue fixture ${marker}`,
+      slug: `fixture-${marker}-2001`,
+      type: "MOVIE",
+      overview: "An old film with a catalogue entry.",
+      primaryReleaseDate: new Date("2001-08-09"),
+      reviewStatus: "APPROVED",
+      movie: { create: { runtimeMinutes: 95 } },
+      aliases: { create: { name: `Alias ${marker}`, normalizedKey: marker } },
+      providerMappings: {
+        create: { provider: "TMDB", providerId: `movie:${marker}` },
+      },
+    },
+  });
+  return { title, staff, reader, marker };
+}
+
+async function poster(titleId: string) {
+  const asset = await db.mediaAsset.create({
+    data: {
+      titleId,
+      purpose: "POSTER",
+      sourceType: "POSTER",
+      provider: "TMDB",
+      providerSourceUrl: source,
+    },
+  });
+  const version = await db.mediaAssetVersion.create({
+    data: {
+      id: randomUUID(),
+      mediaAssetId: asset.id,
+      providerSourceUrl: source,
+      processingProfile: "poster",
+      processingVersion: "v1",
+      status: "READY",
+      activatedAt: new Date(),
+    },
+  });
+  await db.mediaAsset.update({
+    where: { id: asset.id },
+    data: { currentVersionId: version.id },
+  });
+  return { asset, version };
+}
+
+async function variant(
+  titleId: string,
+  assetId: string,
+  versionId: string,
+  type: "CARD" | "MASTER",
+) {
+  await db.mediaVariant.create({
+    data: {
+      versionId,
+      type,
+      width: 320,
+      height: 480,
+      byteSize: BigInt(100),
+      mimeType: "image/webp",
+      contentHash: "a".repeat(64),
+      objectKey: catalogueObjectKey(
+        {
+          ownerId: titleId,
+          ownerType: "TITLE",
+          mediaAssetId: assetId,
+          mediaAssetVersionId: versionId,
+        },
+        type,
+        "webp",
+      ),
+    },
+  });
+}
+
+describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
+  beforeAll(async () => {
+    ({ db } = await import("@townhawll/db"));
+    await db.$connect();
+  });
+  afterAll(async () => {
+    await db?.$disconnect();
+  });
+
+  it("searches aliases and filters by type, provider, franchise, release year and status", async () => {
+    const { title, reader, marker } = await fixture();
+    await db.titleFranchise.create({
+      data: {
+        title: { connect: { id: title.id } },
+        franchise: { create: { name: `Franchise ${marker}` } },
+      },
+    });
+    const filters = parseCatalogueFilters({
+      q: `Alias ${marker}`,
+      provider: "TMDB",
+      type: "MOVIE",
+      franchise: marker,
+      year: "2001",
+      status: "DRAFT",
+      page: "100",
+    });
+    await expect(
+      listCatalogueTitles(db, reader, filters),
+    ).resolves.toMatchObject({ page: 1, total: 1, titles: [{ id: title.id }] });
+    await expect(
+      listCatalogueTitles(db, reader, { ...filters, status: "PUBLISHED" }),
+    ).resolves.toMatchObject({ total: 0 });
+    await expect(
+      listCatalogueTitles(db, staffFixture(reader.userId, []), filters),
+    ).rejects.toThrow();
+  });
+
+  it("edits requested fields, adds credits and a directed relationship, preserves existing data and rejects stale saves", async () => {
+    const { title, staff, reader, marker } = await fixture();
+    const key = randomUUID();
+    const [person, target, fitted] = await Promise.all([
+      db.person.create({
+        data: {
+          name: "Canonical credit fixture",
+          biography: "Shared biography",
+        },
+      }),
+      db.title.create({
+        data: {
+          title: "Sequel fixture",
+          slug: `sequel-${key}-2002`,
+          type: "MOVIE",
+        },
+      }),
+      poster(title.id),
+    ]);
+    const original = await readCatalogueEditor(db, staff, title.id);
+    const request = {
+      action: "save",
+      revision: original.revision,
+      changes: {
+        details: { overview: "A corrected overview for this movie." },
+        movie: { runtimeMinutes: 110 },
+        credits: [
+          {
+            personId: person.id,
+            type: "CAST",
+            characterName: "Lead",
+            job: null,
+            department: null,
+            featuredOrder: 1,
+            displayOrder: 1,
+          },
+        ],
+        relations: [{ targetTitleId: target.id, type: "SEQUEL" }],
+      },
+    };
+    await expect(
+      mutateCatalogueTitle(db, reader, title.id, request, requestId()),
+    ).rejects.toThrow();
+    const updates = await Promise.allSettled([
+      mutateCatalogueTitle(db, staff, title.id, request, requestId()),
+      mutateCatalogueTitle(db, staff, title.id, request, requestId()),
+    ]);
+    expect(
+      updates.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      updates.find((result) => result.status === "rejected"),
+    ).toMatchObject({ reason: { code: "STALE" } });
+    expect(await readCatalogueEditor(db, staff, title.id)).toMatchObject({
+      slug: title.slug,
+      details: {
+        title: title.title,
+        release: { precision: "DAY", date: "2001-08-09" },
+      },
+      movie: { runtimeMinutes: 110 },
+      credits: [{ personId: person.id }],
+      aliases: [{ name: `Alias ${marker}` }],
+      relations: [{ targetTitleId: target.id, type: "SEQUEL" }],
+    });
+    expect(await readCatalogueEditor(db, staff, target.id)).toMatchObject({
+      incomingRelations: [{ type: "SEQUEL", source: { id: title.id } }],
+    });
+    expect(
+      await db.mediaAsset.findUniqueOrThrow({ where: { id: fitted.asset.id } }),
+    ).toMatchObject({ currentVersionId: fitted.version.id });
+    expect(
+      await db.person.findUniqueOrThrow({ where: { id: person.id } }),
+    ).toMatchObject({ biography: "Shared biography" });
+    expect(
+      await db.adminAuditEvent.count({
+        where: { action: "catalogue.title.edited", targetId: title.id },
+      }),
+    ).toBe(1);
+  });
+
+  it("requires verified active poster variants and approval before publishing, then removes public access upon unpublishing", async () => {
+    const { title, staff, reader } = await fixture();
+    const initial = await readCatalogueEditor(db, staff, title.id);
+    const publish = {
+      action: "publish",
+      confirmed: true,
+      revision: initial.revision,
+    };
+    await expect(
+      findPublishedCatalogueTitle(db, title.slug),
+    ).resolves.toBeNull();
+    await expect(
+      mutateCatalogueTitle(db, reader, title.id, publish, requestId()),
+    ).rejects.toThrow();
+    await expect(
+      mutateCatalogueTitle(db, staff, title.id, publish, requestId()),
+    ).rejects.toMatchObject({ blockers: ["POSTER_REQUIRED"] });
+    const { asset, version } = await poster(title.id);
+    await variant(title.id, asset.id, version.id, "CARD");
+    await expect(
+      mutateCatalogueTitle(db, staff, title.id, publish, requestId()),
+    ).rejects.toMatchObject({ code: "NOT_READY" });
+    await variant(title.id, asset.id, version.id, "MASTER");
+    const master = await db.mediaVariant.findFirstOrThrow({
+      where: { versionId: version.id, type: "MASTER" },
+    });
+    const foreignKey = catalogueObjectKey(
+      {
+        ownerType: "TITLE",
+        ownerId: randomUUID(),
+        mediaAssetId: asset.id,
+        mediaAssetVersionId: version.id,
+      },
+      "MASTER",
+      "webp",
+    );
+    for (const data of [
+      { objectKey: foreignKey },
+      { contentHash: "unverified" },
+    ]) {
+      await db.mediaVariant.update({ where: { id: master.id }, data });
+      await expect(
+        mutateCatalogueTitle(db, staff, title.id, publish, requestId()),
+      ).rejects.toMatchObject({ blockers: ["POSTER_REQUIRED"] });
+      await db.mediaVariant.update({
+        where: { id: master.id },
+        data: { objectKey: master.objectKey, contentHash: master.contentHash },
+      });
+    }
+    await db.mediaAssetVersion.update({
+      where: { id: version.id },
+      data: { failureStage: "storage-integrity" },
+    });
+    await expect(
+      mutateCatalogueTitle(db, staff, title.id, publish, requestId()),
+    ).rejects.toMatchObject({ code: "NOT_READY" });
+    await db.mediaAssetVersion.update({
+      where: { id: version.id },
+      data: { failureStage: null },
+    });
+    const published = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      publish,
+      requestId(),
+    );
+    expect(published.publicationStatus).toBe("PUBLISHED");
+    await expect(
+      findPublishedCatalogueTitle(db, title.slug),
+    ).resolves.toMatchObject({ title: title.title });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        title.id,
+        {
+          action: "save",
+          revision: published.revision,
+          changes: { details: { overview: null } },
+        },
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ blockers: ["OVERVIEW_REQUIRED"] });
+    await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      { action: "unpublish", confirmed: true, revision: published.revision },
+      requestId(),
+    );
+    await expect(
+      findPublishedCatalogueTitle(db, title.slug),
+    ).resolves.toBeNull();
+    const events = await db.adminAuditEvent.findMany({
+      where: { targetId: title.id },
+      orderBy: { createdAt: "asc" },
+      select: { action: true },
+    });
+    expect(events.map((event) => event.action)).toEqual([
+      "catalogue.title.published",
+      "catalogue.title.unpublished",
+    ]);
+  });
+
+  it("queues canonical artwork replacement without changing the active artwork and rejects foreign assets", async () => {
+    const { title, staff, reader } = await fixture();
+    const other = await fixture();
+    const { asset, version } = await poster(title.id);
+    const input = {
+      action: "manualMedia",
+      purpose: "POSTER",
+      url: "https://image.tmdb.org/t/p/original/new-fixture.jpg",
+      assetId: asset.id,
+      revision: 0,
+      selectionId: null,
+    } as const;
+    await expect(
+      executeCatalogueMediaAction(db, reader, title.id, input, requestId()),
+    ).rejects.toThrow();
+    await expect(
+      executeCatalogueMediaAction(
+        db,
+        staff,
+        title.id,
+        {
+          ...input,
+          url: "https://images.igdb.com/igdb/image/upload/t_original/mismatched.jpg",
+        },
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(
+      executeCatalogueMediaAction(
+        db,
+        staff,
+        other.title.id,
+        input,
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      executeCatalogueMediaAction(db, staff, title.id, input, requestId()),
+    ).resolves.toMatchObject({
+      items: [{ state: "QUEUED", currentVersionId: version.id }],
+    });
+    await expect(
+      executeCatalogueMediaAction(db, staff, title.id, input, requestId()),
+    ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
+    expect(
+      await db.mediaAsset.findUniqueOrThrow({ where: { id: asset.id } }),
+    ).toMatchObject({ currentVersionId: version.id });
+  });
+
+  it("enforces type, season artwork, chronology and featured-credit rules on canonical writes", async () => {
+    const { staff, marker } = await fixture();
+    const [series, game, person, secondPerson, provider] = await Promise.all([
+      db.title.create({
+        data: {
+          title: "Series audit fixture",
+          slug: `series-audit-${marker}-2010`,
+          type: "SERIES",
+          primaryReleaseDate: new Date("2010-08-20"),
+          series: { create: { numberOfSeasons: 1 } },
+          seasons: { create: [{ seasonNumber: 0 }, { seasonNumber: 1 }] },
+        },
+        include: { seasons: true },
+      }),
+      db.title.create({
+        data: {
+          title: "Game audit fixture",
+          slug: `game-audit-${marker}-2010`,
+          type: "GAME",
+          game: { create: {} },
+        },
+      }),
+      db.person.create({ data: { name: "Featured fixture one" } }),
+      db.person.create({ data: { name: "Featured fixture two" } }),
+      db.watchProvider.create({
+        data: { name: "Netflix", provider: "TMDB", providerId: marker },
+      }),
+    ]);
+    const credit = {
+      personId: person.id,
+      type: "CREW",
+      characterName: null,
+      job: "Director",
+      department: null,
+      displayOrder: null,
+      featuredOrder: 0,
+    };
+    for (const changes of [
+      { series: { lastAirDate: "2010-08-19" } },
+      {
+        videos: [
+          {
+            platform: "YouTube",
+            externalKey: "123456789ab",
+            type: "GAMEPLAY",
+            name: "Gameplay",
+            official: null,
+            languageCode: null,
+            selected: true,
+            isPrimary: false,
+          },
+        ],
+      },
+      { credits: [credit, { ...credit, personId: secondPerson.id }] },
+      {
+        credits: [
+          credit,
+          { ...credit, type: "CREATOR", job: "Creator", featuredOrder: 1 },
+        ],
+      },
+    ]) {
+      await expect(
+        mutateCatalogueTitle(
+          db,
+          staff,
+          series.id,
+          {
+            action: "save",
+            revision: series.updatedAt.toISOString(),
+            changes,
+          },
+          requestId(),
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    }
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        game.id,
+        {
+          action: "save",
+          revision: game.updatedAt.toISOString(),
+          changes: {
+            availability: [
+              {
+                watchProviderId: provider.id,
+                regionCode: "IN",
+                accessType: "SUBSCRIPTION",
+                watchUrl: null,
+              },
+            ],
+          },
+        },
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    const seasonId = series.seasons.find(
+      (season) => season.seasonNumber === 1,
+    )!.id;
+    const artwork = {
+      action: "manualMedia",
+      purpose: "POSTER",
+      url: source,
+      assetId: null,
+      revision: null,
+      selectionId: null,
+      seasonId,
+    } as const;
+    await expect(
+      executeCatalogueMediaAction(db, staff, series.id, artwork, requestId()),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(
+      await executeCatalogueMediaAction(
+        db,
+        staff,
+        series.id,
+        { action: "mediaStatus" },
+        requestId(),
+      ),
+    ).toMatchObject({ missingArtwork: [] });
+    await db.season.create({
+      data: { seriesTitleId: series.id, seasonNumber: 2 },
+    });
+    await expect(
+      executeCatalogueMediaAction(db, staff, series.id, artwork, requestId()),
+    ).resolves.toMatchObject({ items: [{ state: "QUEUED" }] });
+    expect(await db.credit.count({ where: { titleId: series.id } })).toBe(0);
+  });
+
+  it("paginates a stable library result and keeps a partial release year searchable", async () => {
+    const { reader, marker } = await fixture();
+    await db.title.createMany({
+      data: Array.from({ length: 25 }, (_, index) => ({
+        title: `Page fixture ${marker} ${String(index).padStart(2, "0")}`,
+        slug: `page-${marker}-${index}-2014`,
+        type: "GAME",
+        partialReleaseDate: { precision: "YEAR", year: 2014 },
+      })),
+    });
+    const query = {
+      q: `Page fixture ${marker}`,
+      type: "GAME",
+      year: 2014,
+      sort: "title",
+    } as const;
+    const first = await listCatalogueTitles(db, reader, query);
+    const second = await listCatalogueTitles(db, reader, { ...query, page: 2 });
+    expect(first).toMatchObject({ total: 25, pages: 2, page: 1 });
+    expect(first.titles).toHaveLength(24);
+    expect(second.titles.map(({ title }) => title)).toEqual([
+      `Page fixture ${marker} 24`,
+    ]);
+  });
+
+  it("switches primary videos in either input order while preserving provider identity", async () => {
+    const { title, staff } = await fixture();
+    const base = {
+      titleId: title.id,
+      platform: "YouTube",
+      type: "TRAILER",
+      selected: true,
+      provider: "TMDB",
+    } as const;
+    await db.videoAsset.createMany({
+      data: [
+        {
+          ...base,
+          externalKey: "123456789ab",
+          providerVideoId: "existing-a",
+          isPrimary: true,
+        },
+        { ...base, externalKey: "123456789cd", providerVideoId: "existing-b" },
+      ],
+    });
+    const current = await readCatalogueEditor(db, staff, title.id);
+    const videos = [...current.videos].sort(
+      (left, right) => Number(left.isPrimary) - Number(right.isPrimary),
+    );
+    const updated = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      {
+        action: "save",
+        revision: current.revision,
+        changes: {
+          videos: videos.map((video) => ({
+            ...video,
+            isPrimary: !video.isPrimary,
+          })),
+        },
+      },
+      requestId(),
+    );
+    expect(updated.videos.find((video) => video.isPrimary)?.externalKey).toBe(
+      "123456789cd",
+    );
+    expect(
+      await db.videoAsset.findFirst({
+        where: { titleId: title.id, isPrimary: true },
+      }),
+    ).toMatchObject({ providerVideoId: "existing-b" });
+  });
+
+  it("saves game platform release precision and approves a series review independently of artwork", async () => {
+    const { staff, marker } = await fixture();
+    const [game, series, platform] = await Promise.all([
+      db.title.create({
+        data: {
+          type: "GAME",
+          slug: `game-${marker}-2001`,
+          title: "Game fixture",
+          game: { create: {} },
+        },
+      }),
+      db.title.create({
+        data: {
+          type: "SERIES",
+          slug: `series-${marker}-2001`,
+          title: "Series fixture",
+          overview: "Series overview.",
+          primaryReleaseDate: new Date("2001-02-04"),
+          series: { create: {} },
+        },
+      }),
+      db.platform.create({
+        data: { name: "Platform fixture", slug: `platform-${marker}` },
+      }),
+    ]);
+    const gameResult = await mutateCatalogueTitle(
+      db,
+      staff,
+      game.id,
+      {
+        action: "save",
+        revision: game.updatedAt.toISOString(),
+        changes: {
+          game: { modes: ["CO_OP"], releaseStatus: "RELEASED" },
+          platforms: [
+            {
+              platformId: platform.id,
+              releaseStatus: "RELEASED",
+              release: { precision: "QUARTER", year: 2001, quarter: 3 },
+            },
+          ],
+        },
+      },
+      requestId(),
+    );
+    expect(gameResult).toMatchObject({
+      game: { modes: ["CO_OP"] },
+      platforms: [
+        {
+          platformId: platform.id,
+          release: { precision: "QUARTER", year: 2001, quarter: 3 },
+        },
+      ],
+    });
+    const seriesResult = await mutateCatalogueTitle(
+      db,
+      staff,
+      series.id,
+      {
+        action: "save",
+        revision: series.updatedAt.toISOString(),
+        changes: {
+          series: { averageEpisodeRuntime: 47, numberOfSeasons: 1 },
+          seasons: [
+            {
+              seasonNumber: 1,
+              name: "First season",
+              airDate: "2001-02-04",
+              episodeCount: 8,
+            },
+          ],
+        },
+      },
+      requestId(),
+    );
+    expect(seriesResult).toMatchObject({
+      series: { averageEpisodeRuntime: 47 },
+      seasons: [{ seasonNumber: 1, airDate: "2001-02-04", episodeCount: 8 }],
+    });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        series.id,
+        {
+          action: "approve",
+          revision: seriesResult.revision,
+          confirmed: true,
+        },
+        requestId(),
+      ),
+    ).resolves.toMatchObject({
+      reviewStatus: "APPROVED",
+      publicationStatus: "DRAFT",
+      blockers: ["POSTER_REQUIRED"],
+    });
+  });
+});

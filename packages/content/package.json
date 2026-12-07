@@ -10,6 +10,23 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./catalogue-admin": {
+      "browser": null,
+      "default": "./src/catalogue-admin.ts"
+    },
+    "./catalogue-library": {
+      "browser": null,
+      "default": "./src/catalogue-library.ts"
+    },
+    "./catalogue-edit-contracts": "./src/catalogue-edit-contracts.ts",
+    "./catalogue-editor": {
+      "browser": null,
+      "default": "./src/catalogue-editor.ts"
+    },
+    "./catalogue-editor-media": {
+      "browser": null,
+      "default": "./src/catalogue-editor-media.ts"
+    },
     "./catalogue-media": {
       "workerd": "./src/catalogue-media.ts",
       "browser": null,

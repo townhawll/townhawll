@@ -313,6 +313,12 @@ importers:
       '@townhawll/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@townhawll/content':
+        specifier: workspace:*
+        version: link:../../packages/content
+      '@townhawll/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@townhawll/email':
         specifier: workspace:*
         version: link:../../packages/email

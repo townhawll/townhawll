@@ -4,6 +4,7 @@ import {
   type CatalogueMediaMessage,
 } from "@townhawll/config/queue-env";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { catalogueObjectKey } from "@townhawll/storage/catalogue-key";
 
 type MediaDatabase = Pick<PrismaClient, "mediaAssetVersion">;
 type ArtworkSelection = Prisma.MediaAssetCreateManyInput & {
@@ -162,82 +163,156 @@ export function catalogueArtworkForTitle(
   };
 }
 
+export async function titlePosterReady(
+  db: Pick<PrismaClient, "mediaAsset">,
+  titleId: string,
+) {
+  const asset = await db.mediaAsset.findFirst({
+    where: {
+      titleId,
+      purpose: "POSTER",
+      visibility: "PUBLIC",
+    },
+    select: titlePosterSelect,
+  });
+  return completeTitlePoster(titleId, asset);
+}
+
+export const titlePosterSelect = {
+  id: true,
+  currentVersion: {
+    select: {
+      id: true,
+      status: true,
+      processingProfile: true,
+      activatedAt: true,
+      deletedAt: true,
+      failureStage: true,
+      variants: {
+        select: {
+          type: true,
+          objectKey: true,
+          byteSize: true,
+          mimeType: true,
+          width: true,
+          height: true,
+          contentHash: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.MediaAssetSelect;
+
+export function completeTitlePoster(
+  titleId: string,
+  asset:
+    | Prisma.MediaAssetGetPayload<{ select: typeof titlePosterSelect }>
+    | null
+    | undefined,
+) {
+  const version = asset?.currentVersion;
+  if (
+    !asset ||
+    !version ||
+    version.processingProfile !== "poster" ||
+    version.status !== "READY" ||
+    !version.activatedAt ||
+    version.deletedAt ||
+    version.failureStage !== null ||
+    version.variants.length !== 2
+  )
+    return false;
+  const identity = {
+    ownerType: "TITLE" as const,
+    ownerId: titleId,
+    mediaAssetId: asset.id,
+    mediaAssetVersionId: version.id,
+  };
+  return (["CARD", "MASTER"] as const).every((type) =>
+    version.variants.some(
+      (variant) =>
+        variant.type === type &&
+        variant.objectKey === catalogueObjectKey(identity, type, "webp") &&
+        variant.mimeType === "image/webp" &&
+        variant.byteSize > 0n &&
+        variant.width > 0 &&
+        variant.height > 0 &&
+        variant.contentHash !== null &&
+        /^[a-f0-9]{64}$/.test(variant.contentHash),
+    ),
+  );
+}
+
 export async function readCatalogueArtwork(
   db: Pick<PrismaClient, "mediaAsset">,
   titleId: string,
 ) {
-  const slots = await db.mediaAsset.findMany({
-    where: catalogueArtworkForTitle(titleId),
-    orderBy: [{ purpose: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      titleId: true,
-      purpose: true,
-      lifecycleRevision: true,
-      providerSourceUrl: true,
-      currentVersionId: true,
-      person: {
-        select: {
-          name: true,
-          mappings: { select: { provider: true, providerPersonId: true } },
+  const [posterReady, slots] = await Promise.all([
+    titlePosterReady(db, titleId),
+    db.mediaAsset.findMany({
+      where: catalogueArtworkForTitle(titleId),
+      orderBy: [{ purpose: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        titleId: true,
+        purpose: true,
+        lifecycleRevision: true,
+        providerSourceUrl: true,
+        currentVersionId: true,
+        person: {
+          select: {
+            name: true,
+            mappings: { select: { provider: true, providerPersonId: true } },
+          },
         },
-      },
-      season: {
-        select: {
-          seasonNumber: true,
-          providerMappings: { select: { provider: true, providerId: true } },
+        season: {
+          select: {
+            seasonNumber: true,
+            providerMappings: { select: { provider: true, providerId: true } },
+          },
         },
-      },
-      currentVersion: {
-        select: {
-          status: true,
-          failureStage: true,
-          providerSourceUrl: true,
-          sourceWidth: true,
-          sourceHeight: true,
-          sourceByteSize: true,
-          variants: {
-            orderBy: { type: "asc" },
-            select: {
-              type: true,
-              objectKey: true,
-              width: true,
-              height: true,
-              byteSize: true,
+        currentVersion: {
+          select: {
+            status: true,
+            failureStage: true,
+            providerSourceUrl: true,
+            sourceWidth: true,
+            sourceHeight: true,
+            sourceByteSize: true,
+            variants: {
+              orderBy: { type: "asc" },
+              select: {
+                type: true,
+                objectKey: true,
+                width: true,
+                height: true,
+                byteSize: true,
+              },
             },
           },
         },
-      },
-      versions: {
-        where: { selectionRevision: { not: null } },
-        select: {
-          id: true,
-          status: true,
-          claimExpiresAt: true,
-          activatedAt: true,
-          updatedAt: true,
-          dispatchAfter: true,
-          failureMessage: true,
-          failureRetryable: true,
-          providerSourceUrl: true,
+        versions: {
+          where: { selectionRevision: { not: null } },
+          select: {
+            id: true,
+            status: true,
+            claimExpiresAt: true,
+            activatedAt: true,
+            updatedAt: true,
+            dispatchAfter: true,
+            failureMessage: true,
+            failureRetryable: true,
+            providerSourceUrl: true,
+          },
+          take: 1,
         },
-        take: 1,
       },
-    },
-  });
+    }),
+  ]);
   const now = new Date();
   const abandonedBy = new Date(now.getTime() - 15 * 60_000);
   return {
-    posterReady: slots.some(
-      (slot) =>
-        slot.purpose === "POSTER" &&
-        slot.titleId === titleId &&
-        slot.currentVersion?.status === "READY" &&
-        slot.currentVersion.failureStage !== "storage-integrity" &&
-        ["CARD", "MASTER"].every((type) =>
-          slot.currentVersion?.variants.some((row) => row.type === type),
-        ),
-    ),
+    posterReady,
     items: slots.map((slot) => {
       const version = slot.versions[0];
       const active = slot.currentVersionId !== null;

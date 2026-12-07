@@ -13,10 +13,10 @@ import {
 } from "../taxonomy/index.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { mediaSwitchEnabled } from "@townhawll/config/queue-env";
-import { retryCatalogueArtwork } from "../catalogue-media.ts";
 import {
   readEditorialArtwork,
   readEditorialArtworkHistory,
+  requestCatalogueArtworkRetry,
   replaceEditorialArtwork,
   rollbackEditorialArtwork,
 } from "./media.ts";
@@ -1323,21 +1323,13 @@ export function createEditorialRepository(database: Database) {
       const row = await load(staff, id, true);
       const titleId = row.importedTitleId;
       if (!titleId) throw new EditorialDraftError("NOT_FOUND");
-      await database.$transaction(async (tx) => {
-        const updated = await retryCatalogueArtwork(tx, titleId, operationId);
-        if (!updated) throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
-        if (!updated.count)
-          throw new EditorialDraftError("MEDIA_RETRY_UNAVAILABLE");
-        await appendAuditEvent(tx, {
-          actorId: staff.userId,
-          actorRoles: [...staff.roles],
-          action: "catalogue.media.retry",
-          targetType: "mediaAssetVersion",
-          targetId: operationId,
-          result: "SUCCESS",
-          requestId,
-        });
-      });
+      await requestCatalogueArtworkRetry(
+        database,
+        staff,
+        titleId,
+        operationId,
+        requestId,
+      );
       return readEditorialArtwork(database, staff, titleId, view(row).document);
     },
     list,
