@@ -6,6 +6,7 @@ import {
   Tags,
   ScrollText,
   Activity,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -55,6 +56,13 @@ export const ADMIN_NAVIGATION = [
     icon: Activity,
     label: "Catalogue operations",
     requirement: { mode: "all", permissions: [PERMISSION.OPERATIONS_READ] },
+  },
+  {
+    group: "System",
+    href: "/system/staff",
+    icon: UsersRound,
+    label: "Staff & roles",
+    requirement: { mode: "all", permissions: [PERMISSION.STAFF_READ] },
   },
   {
     group: "System",

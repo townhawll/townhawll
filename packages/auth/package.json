@@ -26,6 +26,10 @@
     "./staff": "./src/staff.ts",
     "./staff-context": "./src/staff-context.ts",
     "./staff-management": "./src/staff-management.ts",
+    "./staff-administration": {
+      "browser": null,
+      "default": "./src/staff-administration.ts"
+    },
     "./session": "./src/session.ts",
     "./tokens": "./src/tokens.ts"
   },

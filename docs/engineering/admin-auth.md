@@ -82,9 +82,14 @@ valid normalized email for an existing verified active user. It runs only with
 production, and does not create users. Repeating it for the selected owner is
 safe; selecting a different account after an owner exists is rejected.
 
-The current bootstrap establishes one initial owner. Future staff-management
-mutations may support multiple owners, but they must never remove the final
-`OWNER` assignment.
+The bootstrap establishes the first local owner. In **Staff & roles**
+(`/system/staff`), Admins assign Content Editor and Moderator to eligible users.
+Owners also manage privileged roles. Both use the same role assignment rules,
+and each change requires confirmation. Grants, edits and revocations record
+audit details automatically. PostgreSQL serializes role changes and protects the
+last active, verified Owner. Removing all roles revokes admin access on the next
+protected request. The user's TownHawll account and session remain available for
+ordinary use.
 
 ## Current deferred permission surface
 

@@ -92,3 +92,20 @@ test.each(["TECHNICAL_ADMIN", "MODERATOR"] as const)(
     ).not.toContain("Import Content");
   },
 );
+
+test("staff management navigation requires staff read access", () => {
+  for (const role of ["ADMIN", "OWNER"] as const) {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).toContain("Staff & roles");
+  }
+  for (const role of [
+    "CONTENT_EDITOR",
+    "MODERATOR",
+    "TECHNICAL_ADMIN",
+  ] as const) {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).not.toContain("Staff & roles");
+  }
+});

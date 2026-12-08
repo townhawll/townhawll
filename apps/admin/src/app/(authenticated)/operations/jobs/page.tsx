@@ -7,6 +7,7 @@ import {
 } from "@townhawll/content/catalogue-operations";
 import { Badge, Button } from "@townhawll/ui";
 import { requireCurrentPermission } from "@/lib/current-staff";
+import { FilterSelect } from "@/components/filter-select";
 import { retryMedia } from "./actions";
 
 const path = "/operations/jobs";
@@ -130,20 +131,18 @@ export default async function OperationsPage({
       </nav>
       <form className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value={result.view} />
-        <label className="grid gap-1.5 text-sm">
-          Status
-          <select
-            name="status"
-            defaultValue={result.filters.status ?? ""}
-            className="h-9 rounded-md border border-border-default bg-surface-1 px-2"
-          >
-            <option value="">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="running">Running</option>
-            <option value="failed">Failed</option>
-            <option value="finished">Completed</option>
-          </select>
-        </label>
+        <FilterSelect
+          name="status"
+          label="Status"
+          defaultValue={result.filters.status}
+          options={[
+            { value: "", label: "All statuses" },
+            { value: "pending", label: "Pending" },
+            { value: "running", label: "Running" },
+            { value: "failed", label: "Failed" },
+            { value: "finished", label: "Completed" },
+          ]}
+        />
         <Button type="submit">Apply filter</Button>
       </form>
       <ul className="divide-y divide-border-default rounded-lg border border-border-default">

@@ -3,6 +3,7 @@ import { auditResults, listActivity } from "@townhawll/audit/activity";
 import { PERMISSION } from "@townhawll/auth/permissions";
 import { Badge, Button, Input } from "@townhawll/ui";
 import { requireCurrentPermission } from "@/lib/current-staff";
+import { FilterSelect } from "@/components/filter-select";
 
 const path = "/system/audit";
 export const metadata = { title: "Activity & audit | TownHawll Admin" };
@@ -26,6 +27,7 @@ export default async function AuditPage({
     if (filters.q) params.set("q", filters.q);
     if (filters.result) params.set("result", filters.result);
     if (filters.targetType) params.set("targetType", filters.targetType);
+    if (filters.targetId) params.set("targetId", filters.targetId);
     return `${path}?${params}`;
   }
 
@@ -40,6 +42,9 @@ export default async function AuditPage({
         </p>
       </div>
       <form className="grid items-end gap-3 rounded-lg border border-border-default bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-5">
+        {filters.targetId && (
+          <input type="hidden" name="targetId" value={filters.targetId} />
+        )}
         <label className="grid gap-1.5 text-sm sm:col-span-2">
           Search activity
           <Input
@@ -59,33 +64,27 @@ export default async function AuditPage({
             placeholder="All entity types"
           />
         </label>
-        <label className="grid gap-1.5 text-sm">
-          Outcome
-          <select
-            name="result"
-            defaultValue={filters.result ?? ""}
-            className="h-9 rounded-md border border-border-default bg-surface-1 px-2"
-          >
-            <option value="">All outcomes</option>
-            {auditResults.map((value) => (
-              <option key={value} value={value}>
-                {value[0]}
-                {value.slice(1).toLowerCase()}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-sm">
-          Sort by
-          <select
-            name="sort"
-            defaultValue={filters.sort}
-            className="h-9 rounded-md border border-border-default bg-surface-1 px-2"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
-        </label>
+        <FilterSelect
+          name="result"
+          label="Outcome"
+          defaultValue={filters.result}
+          options={[
+            { value: "", label: "All outcomes" },
+            ...auditResults.map((value) => ({
+              value,
+              label: value[0] + value.slice(1).toLowerCase(),
+            })),
+          ]}
+        />
+        <FilterSelect
+          name="sort"
+          label="Sort by"
+          defaultValue={filters.sort}
+          options={[
+            { value: "newest", label: "Newest first" },
+            { value: "oldest", label: "Oldest first" },
+          ]}
+        />
         <div className="flex items-center gap-3">
           <Button type="submit">Apply filters</Button>
           <Link

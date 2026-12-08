@@ -12,6 +12,11 @@ const auditFilters = z.object({
     .regex(/^[a-z][a-zA-Z0-9_.-]{1,99}$/)
     .optional()
     .catch(undefined),
+  targetId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional()
+    .catch(undefined),
   result: z.enum(auditResults).optional().catch(undefined),
   sort: z.enum(["newest", "oldest"]).catch("newest"),
   page: z.coerce.number().int().min(1).max(10_000).catch(1),
@@ -46,6 +51,7 @@ export async function listActivity(
   const where: Prisma.AdminAuditEventWhereInput = {
     ...(filters.result && { result: filters.result }),
     ...(filters.targetType && { targetType: filters.targetType }),
+    ...(filters.targetId && { targetId: filters.targetId }),
     ...(filters.q && {
       OR: [
         { action: contains },
