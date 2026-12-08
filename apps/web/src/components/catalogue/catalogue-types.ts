@@ -13,6 +13,7 @@ export interface CatalogueTitleItem {
   artworkUrl?: string | null;
   id: string;
   kind: CatalogueMediaKind;
+  releaseDateLabel?: string | null;
   releaseYear?: number | null;
   slug: string;
   title: string;
