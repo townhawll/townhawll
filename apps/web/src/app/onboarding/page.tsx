@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requireCurrentVerifiedUser } from "@/lib/current-user";
+import { TownHawllLogo } from "@/components/brand/townhawll-logo";
 import { OnboardingForm } from "./onboarding-form";
 
 export const metadata: Metadata = { title: "Get started | TownHawll" };
@@ -33,9 +34,9 @@ export default async function OnboardingPage({
 
   return (
     <main className="mx-auto flex min-h-screen w-[min(100%-2rem,32rem)] flex-col justify-center py-12">
-      <p className="mb-8 text-sm font-semibold tracking-wide text-accent">
-        TownHawll
-      </p>
+      <div className="mb-8">
+        <TownHawllLogo className="h-6 w-auto" priority variant="full" />
+      </div>
       <section className="rounded-xl border border-border-default bg-surface-1 p-6 sm:p-8">
         <OnboardingForm
           avatarUrl={avatarUrl}

@@ -59,61 +59,52 @@ export default async function PublicProfilePage({
   const avatarUrl = getProfileAvatarUrl(profile.avatarUrl);
 
   return (
-    <main className="min-h-screen">
-      <div className="mx-auto w-[min(100%-2rem,64rem)] py-6 sm:py-10">
-        <Link
-          className="inline-flex rounded-sm text-sm font-semibold tracking-wide text-accent hover:text-accent-hover focus-visible:outline-none"
-          href="/"
-        >
-          TownHawll
-        </Link>
+    <div className="mx-auto w-full max-w-5xl py-2 sm:py-4">
+      <article>
+        <header className="flex flex-col gap-6 border-b border-border-subtle pb-8 sm:flex-row sm:items-start">
+          <Avatar
+            alt={`${profile.displayName}'s avatar`}
+            className="size-24 rounded-xl border border-border-default text-8xl sm:size-28"
+            fallback={profile.displayName}
+            src={avatarUrl}
+          />
 
-        <article className="mt-10">
-          <header className="flex flex-col gap-6 border-b border-border-subtle pb-8 sm:flex-row sm:items-start">
-            <Avatar
-              alt={`${profile.displayName}'s avatar`}
-              className="size-24 rounded-xl border border-border-default text-8xl sm:size-28"
-              fallback={profile.displayName}
-              src={avatarUrl}
-            />
-
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <h1 className="break-words text-3xl font-semibold tracking-tight">
-                    {profile.displayName}
-                  </h1>
-                  <p className="mt-1 break-all text-sm text-foreground-muted">
-                    @{profile.username}
-                  </p>
-                </div>
-
-                {owner ? (
-                  <div className="shrink-0">
-                    <Link
-                      className={buttonVariants({ variant: "secondary" })}
-                      href="/settings/profile"
-                    >
-                      Edit profile
-                    </Link>
-                  </div>
-                ) : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h1 className="break-words text-3xl font-semibold tracking-tight">
+                  {profile.displayName}
+                </h1>
+                <p className="mt-1 break-all text-sm text-foreground-muted">
+                  @{profile.username}
+                </p>
               </div>
 
-              {profile.bio ? (
-                <p className="mt-5 max-w-2xl whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary sm:text-base">
-                  {profile.bio}
-                </p>
+              {owner ? (
+                <div className="shrink-0">
+                  <Link
+                    className={buttonVariants({ variant: "secondary" })}
+                    href="/settings/profile"
+                  >
+                    Edit profile
+                  </Link>
+                </div>
               ) : null}
-
-              <p className="mt-5 text-sm text-foreground-muted">
-                Joined {formatJoinedDate(profile.joinedAt)}
-              </p>
             </div>
-          </header>
-        </article>
-      </div>
-    </main>
+
+            {profile.bio ? (
+              <p className="mt-5 max-w-2xl whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary sm:text-base">
+                {profile.bio}
+              </p>
+            ) : null}
+
+            <p className="mt-5 text-sm text-foreground-muted">
+              Joined {formatJoinedDate(profile.joinedAt)}
+            </p>
+          </div>
+        </header>
+      </article>
+    </div>
   );
 }
 

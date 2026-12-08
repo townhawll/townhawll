@@ -1,13 +1,13 @@
 import { Badge, Button, Separator } from "@townhawll/ui";
 
 import { auth } from "@/auth";
-import { logoutAction } from "./(authenticated)/_actions/logout";
+import { logoutAction } from "../(authenticated)/_actions/logout";
 
 export default async function HomePage() {
   const session = await auth();
 
   return (
-    <main className="mx-auto grid min-h-screen w-[min(100%-2rem,48rem)] content-center gap-5 py-12">
+    <section className="mx-auto grid min-h-[calc(100dvh-10rem)] w-full max-w-3xl content-center gap-5 py-8">
       <Badge variant="accent">TownHawll</Badge>
       <h1 className="max-w-[18ch] text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
         Your entertainment community is taking shape.
@@ -24,6 +24,6 @@ export default async function HomePage() {
           </Button>
         </form>
       ) : null}
-    </main>
+    </section>
   );
 }

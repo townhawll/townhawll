@@ -1,1 +1,33 @@
 @import "@townhawll/ui/styles.css";
+
+/* Public web uses a black-first monochrome palette while admin retains shared defaults. */
+:root {
+  --background: #050505;
+  --surface-1: #0b0b0b;
+  --surface-2: #111111;
+  --surface-3: #161616;
+  --surface-hover: #1c1c1c;
+
+  --foreground: #f5f5f5;
+  --foreground-secondary: #b3b3b3;
+  --foreground-muted: #7a7a7a;
+  --foreground-disabled: #525252;
+
+  --border-subtle: #1b1b1b;
+  --border-default: #232323;
+  --border-strong: #353535;
+
+  --accent: #ffffff;
+  --accent-hover: #e5e5e5;
+  --accent-foreground: #050505;
+  --accent-muted: rgb(255 255 255 / 10%);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

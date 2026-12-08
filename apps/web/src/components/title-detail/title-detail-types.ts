@@ -1,0 +1,54 @@
+import type {
+  CatalogueMediaKind,
+  CatalogueTitleItem,
+} from "@/components/catalogue";
+
+export interface TitleDetailPerson {
+  id: string;
+  imageUrl?: string | null | undefined;
+  name: string;
+  role?: string | null | undefined;
+}
+
+export interface TitleDetailCompany {
+  id: string;
+  name: string;
+  roleLabel?: string | null | undefined;
+}
+
+export interface TitleDetailFact {
+  label: string;
+  value: string;
+}
+
+export interface TitleDetailData {
+  ageRating?: string | null | undefined;
+  backdropUrl?: string | null | undefined;
+  cast?: readonly TitleDetailPerson[] | undefined;
+  country?: string | null | undefined;
+  crew?: readonly TitleDetailPerson[] | undefined;
+  developers?: readonly TitleDetailCompany[] | undefined;
+  director?: string | null | undefined;
+  franchise?: string | null | undefined;
+  gameModes?: readonly string[] | undefined;
+  genres?: readonly string[] | undefined;
+  hasTrailer?: boolean | undefined;
+  id: string;
+  kind: CatalogueMediaKind;
+  language?: string | null | undefined;
+  originalTitle?: string | null | undefined;
+  overview?: string | null | undefined;
+  platforms?: readonly string[] | undefined;
+  posterUrl?: string | null | undefined;
+  productionCompanies?: readonly TitleDetailCompany[] | undefined;
+  publishers?: readonly TitleDetailCompany[] | undefined;
+  relatedTitles?: readonly CatalogueTitleItem[] | undefined;
+  releaseDateLabel?: string | null | undefined;
+  releaseYear?: number | null | undefined;
+  runtimeMinutes?: number | null | undefined;
+  seasonsCount?: number | null | undefined;
+  slug: string;
+  statusLabel?: string | null | undefined;
+  themes?: readonly string[] | undefined;
+  title: string;
+}

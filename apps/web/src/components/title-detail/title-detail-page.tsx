@@ -1,0 +1,90 @@
+import { cn } from "@townhawll/ui";
+
+import { CatalogueRow } from "@/components/catalogue";
+import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
+import { CastCrewRow } from "./cast-crew-row";
+import type { TitleDetailData } from "./title-detail-types";
+import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
+import { TitleHero } from "./title-hero";
+import { TitleOverviewSection } from "./title-overview-section";
+
+export function TitleDetailPage({ data }: { data: TitleDetailData }) {
+  const developers = data.developers ?? [];
+  const publishers = data.publishers ?? [];
+  const productionCompanies = data.productionCompanies ?? [];
+  const cast = data.cast ?? [];
+  const crew = data.crew ?? [];
+  const relatedTitles = data.relatedTitles ?? [];
+
+  return (
+    <div className="w-full">
+      <TitleHero data={data} />
+
+      <div className={cn("pt-8 lg:pt-10", PUBLIC_CONTAINER_CLASS)}>
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-9">
+            <TitleOverviewSection
+              genres={data.genres}
+              overview={data.overview}
+              themes={data.themes}
+            />
+
+            {cast.length > 0 ? (
+              <div className="border-t border-border-subtle pt-8">
+                <CastCrewRow
+                  heading="Cast"
+                  headingId="title-cast-heading"
+                  people={cast}
+                />
+              </div>
+            ) : null}
+
+            {crew.length > 0 ? (
+              <div className="border-t border-border-subtle pt-8">
+                <CastCrewRow
+                  heading="Crew"
+                  headingId="title-crew-heading"
+                  people={crew}
+                />
+              </div>
+            ) : null}
+
+            {relatedTitles.length > 0 ? (
+              <div className="border-t border-border-subtle pt-8">
+                <CatalogueRow heading="Related Titles" items={relatedTitles} />
+              </div>
+            ) : null}
+          </div>
+
+          <aside
+            aria-label="Title information"
+            className="min-w-0 space-y-8 border-t border-border-subtle pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+          >
+            <TitleFactsPanel data={data} />
+
+            {data.kind === "GAME" ? (
+              <>
+                <CompanyTagList
+                  companies={developers}
+                  heading="Developers"
+                  headingId="title-developers-heading"
+                />
+                <CompanyTagList
+                  companies={publishers}
+                  heading="Publishers"
+                  headingId="title-publishers-heading"
+                />
+              </>
+            ) : (
+              <CompanyTagList
+                companies={productionCompanies}
+                heading="Production Companies"
+                headingId="title-production-heading"
+              />
+            )}
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}
