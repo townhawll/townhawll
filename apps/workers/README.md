@@ -106,6 +106,13 @@ to pause delivery and execution while retaining pending work.
 independently. Set it on the Worker to pause scheduled maintenance and on the
 processor to pause maintenance execution.
 
+Technical admins can also pause these catalogue-media functions from
+`/system/kill-switches`. The controls are scoped to the current PostgreSQL
+environment. An environment variable set to `false` takes precedence over an
+admin resume. The processing control gates outbox recovery and processor
+execution. The maintenance control gates processor maintenance. Pauses do not
+cancel work already executing.
+
 Each Worker environment uses the following Cloudflare Cron schedules (UTC):
 
 | Schedule      | Catalogue media action                                                                                                                                                                       |

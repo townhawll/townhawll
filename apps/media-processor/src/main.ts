@@ -1,4 +1,5 @@
 import { loadMediaProcessorEnvironment } from "@townhawll/config/server-env";
+import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import { createLogger } from "@townhawll/observability/logger";
 import { createCatalogueR2Storage } from "@townhawll/storage/catalogue-r2";
 
@@ -15,6 +16,7 @@ async function start() {
   const { server, close } = createMediaHttpServer({
     secret: environment.MEDIA_PROCESSOR_INVOCATION_SECRET,
     services: createMediaExecutionServices(db, storage),
+    mediaEnabled: (key) => catalogueMediaEnabled(db, key),
   });
 
   let stopping = false;

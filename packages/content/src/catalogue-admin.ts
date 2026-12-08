@@ -10,11 +10,17 @@ import {
   readCatalogueEditor,
   searchCatalogueEntities,
 } from "./catalogue-editor.ts";
-import { listCatalogueTitles } from "./catalogue-library.ts";
+import {
+  countCatalogueTitlesByStatus,
+  listCatalogueTitles,
+} from "./catalogue-library.ts";
 
 const database = async () => (await import("@townhawll/db")).db;
 
 export const catalogueAdmin = {
+  async counts(staff: StaffContext) {
+    return countCatalogueTitlesByStatus(await database(), staff);
+  },
   async list(
     staff: StaffContext,
     filters: Parameters<typeof listCatalogueTitles>[2],

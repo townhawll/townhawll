@@ -12,7 +12,7 @@ import {
   taxonomySelectionIssues,
 } from "../taxonomy/index.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
-import { mediaSwitchEnabled } from "@townhawll/config/queue-env";
+import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import {
   readEditorialArtwork,
   readEditorialArtworkHistory,
@@ -789,7 +789,7 @@ export function createEditorialRepository(database: Database) {
           const submission = validated.data;
           if (
             submission.selectedMedia.length &&
-            !mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED)
+            !(await catalogueMediaEnabled(tx, "INGESTION"))
           )
             throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
           const titleId = randomUUID();

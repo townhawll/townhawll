@@ -52,7 +52,10 @@ afterEach(async () => {
   await Promise.all(closeServers.splice(0).map((close) => close()));
 });
 
-async function start(executionTimeoutMs?: number) {
+async function start(
+  executionTimeoutMs?: number,
+  mediaEnabled?: Parameters<typeof createMediaHttpServer>[0]["mediaEnabled"],
+) {
   const services = {
     reconcileInterrupted:
       vi.fn<MediaExecutionServices["reconcileInterrupted"]>(),
@@ -95,6 +98,7 @@ async function start(executionTimeoutMs?: number) {
   const { server, close } = createMediaHttpServer({
     services,
     secret,
+    ...(mediaEnabled && { mediaEnabled }),
     ...(executionTimeoutMs !== undefined && { executionTimeoutMs }),
   });
   closeServers.push(() => close(50, 50));
@@ -130,6 +134,23 @@ async function start(executionTimeoutMs?: number) {
 }
 
 describe("media processor execution HTTP", () => {
+  it("checks the local pause after authentication and before delegated work", async () => {
+    const mediaEnabled = vi.fn(() => Promise.resolve(false));
+    const { send, services } = await start(undefined, mediaEnabled);
+    expect((await send(processPath, "{}", null)).status).toBe(401);
+    expect(mediaEnabled).not.toHaveBeenCalled();
+    expect(await send(processPath, "{}")).toMatchObject({
+      status: 503,
+      json: { code: "PROCESSING_PAUSED", retryable: true },
+    });
+    expect(await send(cleanupPath, "{}")).toMatchObject({
+      status: 503,
+      json: { code: "MAINTENANCE_PAUSED", retryable: true },
+    });
+    expect(mediaEnabled.mock.calls).toEqual([["PROCESSING"], ["MAINTENANCE"]]);
+    expect(services.process).not.toHaveBeenCalled();
+    expect(services.cleanup).not.toHaveBeenCalled();
+  });
   it("requires dedicated valid configuration and supports platform PORT", () => {
     expect(() => loadMediaProcessorEnvironment({})).toThrow(
       "MEDIA_PROCESSOR_INVOCATION_SECRET",

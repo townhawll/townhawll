@@ -4,6 +4,8 @@ import {
   LayoutDashboard,
   ListPlus,
   Tags,
+  ScrollText,
+  Activity,
   type LucideIcon,
 } from "lucide-react";
 
@@ -46,6 +48,20 @@ export const ADMIN_NAVIGATION = [
     icon: Tags,
     label: "Taxonomy Management",
     requirement: { mode: "all", permissions: [PERMISSION.TAXONOMY_READ] },
+  },
+  {
+    group: "Operations",
+    href: "/operations/jobs",
+    icon: Activity,
+    label: "Catalogue operations",
+    requirement: { mode: "all", permissions: [PERMISSION.OPERATIONS_READ] },
+  },
+  {
+    group: "System",
+    href: "/system/audit",
+    icon: ScrollText,
+    label: "Activity & audit",
+    requirement: { mode: "all", permissions: [PERMISSION.AUDIT_READ] },
   },
 ] as const satisfies readonly AdminNavigationItem[];
 

@@ -16,6 +16,11 @@
   },
   "exports": {
     ".": "./src/client.ts",
+    "./media-controls": {
+      "workerd": "./src/media-controls.ts",
+      "browser": null,
+      "default": "./src/media-controls.ts"
+    },
     "./runtime-client": {
       "types": "./generated/prisma/client.ts",
       "workerd": "./generated/prisma-worker/client.ts",

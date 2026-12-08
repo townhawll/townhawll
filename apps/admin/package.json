@@ -15,6 +15,7 @@
   "dependencies": {
     "@sentry/nextjs": "catalog:",
     "@townhawll/ai": "workspace:*",
+    "@townhawll/audit": "workspace:*",
     "@townhawll/auth": "workspace:*",
     "@townhawll/config": "workspace:*",
     "@townhawll/content": "workspace:*",

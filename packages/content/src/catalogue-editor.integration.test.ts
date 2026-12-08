@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-r2";
 import {
+  countCatalogueTitlesByStatus,
   listCatalogueTitles,
   parseCatalogueFilters,
 } from "./catalogue-library.ts";
@@ -109,6 +110,55 @@ async function variant(
 }
 
 describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
+  it("groups dashboard counts by type and publication status and excludes deleted titles", async () => {
+    const { staff } = await fixture();
+    const before = await countCatalogueTitlesByStatus(db, staff);
+    const marker = randomUUID();
+    await db.title.createMany({
+      data: [
+        {
+          title: "Dashboard movie",
+          slug: `movie-${marker}`,
+          type: "MOVIE",
+          publicationStatus: "DRAFT",
+        },
+        {
+          title: "Dashboard show",
+          slug: `show-${marker}`,
+          type: "SERIES",
+          publicationStatus: "ARCHIVED",
+        },
+        {
+          title: "Dashboard game",
+          slug: `game-${marker}`,
+          type: "GAME",
+          publicationStatus: "HIDDEN",
+        },
+        {
+          title: "Dashboard deleted",
+          slug: `deleted-${marker}`,
+          type: "GAME",
+          publicationStatus: "HIDDEN",
+          deletedAt: new Date(),
+        },
+      ],
+    });
+    const counts = await countCatalogueTitlesByStatus(db, staff);
+    for (const [type, status] of [
+      ["MOVIE", "DRAFT"],
+      ["SERIES", "ARCHIVED"],
+      ["GAME", "HIDDEN"],
+    ] as const) {
+      const matches = (entry: (typeof counts)[number]) =>
+        entry.type === type && entry.publicationStatus === status;
+      expect(counts.find(matches)?.count).toBe(
+        (before.find(matches)?.count ?? 0) + 1,
+      );
+    }
+    await expect(
+      countCatalogueTitlesByStatus(db, staffFixture(staff.userId, [])),
+    ).rejects.toThrow();
+  });
   beforeAll(async () => {
     ({ db } = await import("@townhawll/db"));
     await db.$connect();

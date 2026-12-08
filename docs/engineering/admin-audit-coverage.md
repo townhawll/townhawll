@@ -18,11 +18,12 @@ Persistent admin activity is stored in the existing append-only
 | Admin login/logout                                                               | Not currently persistent business-audit coverage; some diagnostic error logs exist                        |
 | Owner bootstrap/staff role mutation workflows                                    | No new coverage in this change; extend their own authorized mutation boundaries when implemented/hardened |
 | Canonical title editing, approval, publication and unpublication                 | Atomic events include changed section names or before/after lifecycle statuses                            |
+| Catalogue media retries and local switch changes                                 | Atomic events identify the retried version or record the previous and new pause state with a reason       |
 | Future standalone franchise, person, settings, moderation and awards management  | Require audited domain mutations as those workflows are implemented                                       |
 
-Taxonomy reads/history previews do not create activity. Reading event details
-requires the existing `audit.read` permission in addition to taxonomy access. No
-Admin Activity dashboard/search/feed has been introduced.
+Taxonomy reads and history previews do not create activity. The central audit
+list and direct event details at `/system/audit` require `audit.read`.
+Taxonomy-specific audit history also requires taxonomy access.
 
 ## Adding an audited action
 

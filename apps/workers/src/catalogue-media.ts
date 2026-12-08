@@ -6,6 +6,7 @@ import {
 } from "@townhawll/config/queue-env";
 import { dispatchCatalogueMedia } from "@townhawll/content/catalogue-media";
 import { createWorkerDatabase } from "@townhawll/db/worker";
+import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import { createLogger } from "@townhawll/observability/logger";
 import { z } from "zod";
 
@@ -276,12 +277,15 @@ export async function consumeCatalogueMedia(
 }
 
 export async function publishDueCatalogueMedia(
-  db: MediaDb,
+  db: MediaDb &
+    Pick<ReturnType<typeof createWorkerDatabase>, "catalogueMediaControl">,
   env: MediaWorkerEnv,
 ) {
   if (
     !env.CATALOGUE_MEDIA_QUEUE ||
-    !mediaSwitchEnabled(env.MEDIA_PROCESSING_ENABLED)
+    !(await catalogueMediaEnabled(db, "PROCESSING", {
+      MEDIA_PROCESSING_ENABLED: env.MEDIA_PROCESSING_ENABLED,
+    }))
   )
     return;
   const result = await dispatchCatalogueMedia(db, async (message) => {

@@ -188,6 +188,9 @@ importers:
       '@townhawll/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@townhawll/audit':
+        specifier: workspace:*
+        version: link:../../packages/audit
       '@townhawll/auth':
         specifier: workspace:*
         version: link:../../packages/auth

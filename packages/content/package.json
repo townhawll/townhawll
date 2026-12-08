@@ -10,6 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./catalogue-operations": {
+      "browser": null,
+      "default": "./src/catalogue-operations.ts"
+    },
     "./catalogue-admin": {
       "browser": null,
       "default": "./src/catalogue-admin.ts"

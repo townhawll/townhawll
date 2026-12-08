@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-  mediaSwitchEnabled,
-  type CatalogueMediaMessage,
-} from "@townhawll/config/queue-env";
+import type { CatalogueMediaMessage } from "@townhawll/config/queue-env";
+import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-key";
 
@@ -400,33 +398,37 @@ export type CatalogueArtworkStatus = Awaited<
   ReturnType<typeof readCatalogueArtwork>
 >;
 
-export function retryCatalogueArtwork(
-  tx: MediaDatabase,
-  titleId: string,
+export function catalogueArtworkRetryWhere(
+  now: Date,
+): Prisma.MediaAssetVersionWhereInput {
+  return {
+    selectionRevision: { not: null },
+    activatedAt: null,
+    dispatchAfter: null,
+    OR: [
+      {
+        status: { in: ["PENDING", "READY", "FAILED"] },
+        failureRetryable: true,
+      },
+      { status: "PROCESSING", claimExpiresAt: { lte: now } },
+      {
+        status: { in: ["PENDING", "READY"] },
+        failureStage: null,
+        updatedAt: { lte: new Date(now.getTime() - 15 * 60_000) },
+      },
+    ],
+  };
+}
+
+export async function retryCatalogueArtwork(
+  tx: MediaDatabase & Pick<PrismaClient, "catalogueMediaControl">,
+  asset: Prisma.MediaAssetWhereInput,
   operationId: string,
 ) {
-  if (!mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED)) return null;
+  if (!(await catalogueMediaEnabled(tx, "INGESTION"))) return null;
   const now = new Date();
   return tx.mediaAssetVersion.updateMany({
-    where: {
-      id: operationId,
-      asset: catalogueArtworkForTitle(titleId),
-      selectionRevision: { not: null },
-      activatedAt: null,
-      dispatchAfter: null,
-      OR: [
-        {
-          status: { in: ["PENDING", "READY", "FAILED"] },
-          failureRetryable: true,
-        },
-        { status: "PROCESSING", claimExpiresAt: { lte: now } },
-        {
-          status: { in: ["PENDING", "READY"] },
-          failureStage: null,
-          updatedAt: { lte: new Date(now.getTime() - 15 * 60_000) },
-        },
-      ],
-    },
+    where: { id: operationId, asset, ...catalogueArtworkRetryWhere(now) },
     data: { dispatchAfter: now },
   });
 }

@@ -130,6 +130,7 @@ export const auditChangesSchema = z.strictObject({
   ).optional(),
   resultTitleId: change(id).optional(),
   mediaVersionId: change(id).optional(),
+  mediaPaused: change(z.boolean()).optional(),
   failureCode: change(z.string().regex(/^[A-Z][A-Z_]{1,63}$/)).optional(),
   publicationStatus: change(
     z.enum(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]),
@@ -162,6 +163,21 @@ export const auditEventSchema = z.strictObject({
 });
 export type AuditEventInput = z.input<typeof auditEventSchema>;
 
+export function redactAuditReason(reason: string | null) {
+  return (
+    reason
+      ?.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.~-]{8,}/gi, "$1 [Redacted]")
+      .replace(
+        /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi,
+        "$1[Redacted]@",
+      )
+      .replace(
+        /(\b(?:api[_ -]?key|(?:access|refresh|session)[_ -]?token|password|client[_ -]?secret|otp)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+        "$1[Redacted]",
+      ) ?? null
+  );
+}
+
 export function prepareAuditEvent(input: unknown) {
   // Strip recognized secrets at any depth before applying the strict field allowlist.
   const parsed = auditEventSchema.safeParse(redactSensitiveFields(input));
@@ -171,5 +187,9 @@ export function prepareAuditEvent(input: unknown) {
     !parsed.data.reason
   )
     throw new Error("This audit action requires a reason.");
-  return { ...parsed.data, actorRoles: [...new Set(parsed.data.actorRoles)] };
+  return {
+    ...parsed.data,
+    reason: redactAuditReason(parsed.data.reason)?.slice(0, 500) ?? null,
+    actorRoles: [...new Set(parsed.data.actorRoles)],
+  };
 }

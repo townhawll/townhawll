@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getOrCreateRequestId } from "@townhawll/observability/context";
 import { createLogger } from "@townhawll/observability/logger";
 import { mediaSwitchEnabled } from "@townhawll/config/queue-env";
+import type { CatalogueMediaSwitch } from "@townhawll/db/media-controls";
 import { z } from "zod";
 
 import {
@@ -196,6 +197,7 @@ async function execute(
   services: MediaExecutionServices,
   signal: AbortSignal,
   reply: Reply,
+  mediaEnabled: (key: CatalogueMediaSwitch) => Promise<boolean>,
 ) {
   switch (path) {
     case "/internal/media/history": {
@@ -324,7 +326,8 @@ async function execute(
       const { recoverProcessing } = schemas[path].parse(body);
       const result = await services.reconcileInterrupted(
         recoverProcessing &&
-          mediaSwitchEnabled(process.env.MEDIA_PROCESSING_ENABLED),
+          mediaSwitchEnabled(process.env.MEDIA_PROCESSING_ENABLED) &&
+          (await mediaEnabled("PROCESSING")),
         signal,
       );
       const ok = !result.failed && !result.cancelled;
@@ -367,12 +370,14 @@ export function createMediaHttpServer(options: {
   secret: string;
   services: MediaExecutionServices;
   executionTimeoutMs?: number;
+  mediaEnabled?: (key: CatalogueMediaSwitch) => Promise<boolean>;
 }) {
   if (!/^[a-zA-Z0-9_-]{32,256}$/.test(options.secret))
     throw new Error("Media processor invocation secret is missing or invalid.");
   const expected = digest(options.secret);
   const logger = createLogger("media-processor.http", process.stderr);
   const active = new Map<AbortController, Promise<void>>();
+  const mediaEnabled = options.mediaEnabled ?? (() => Promise.resolve(true));
   let stopping = false;
 
   function handle(request: IncomingMessage, response: ServerResponse) {
@@ -488,12 +493,28 @@ export function createMediaHttpServer(options: {
             ...(operationId && { operationId }),
           });
         }, options.executionTimeoutMs ?? 120_000);
+        const processing = endpoint === "/internal/media/process";
+        if (
+          endpoint !== "/internal/media/history" &&
+          !(await mediaEnabled(processing ? "PROCESSING" : "MAINTENANCE"))
+        ) {
+          reply(
+            503,
+            failure(
+              processing ? "PROCESSING_PAUSED" : "MAINTENANCE_PAUSED",
+              true,
+            ),
+          );
+          return;
+        }
+        if (controller.signal.aborted) return;
         await execute(
           endpoint,
           body,
           options.services,
           controller.signal,
           reply,
+          mediaEnabled,
         );
       } catch (error) {
         if (error instanceof RequestError) {

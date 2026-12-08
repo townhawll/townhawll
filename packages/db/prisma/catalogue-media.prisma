@@ -37,6 +37,21 @@ enum MediaVariantType {
   OPTIMIZED
 }
 
+enum CatalogueMediaSwitch {
+  INGESTION
+  PROCESSING
+  MAINTENANCE
+}
+
+model CatalogueMediaControl {
+  key       CatalogueMediaSwitch @id
+  paused    Boolean
+  revision  Int                  @default(1)
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  @@map("catalogue_media_controls")
+}
+
 enum VideoType {
   TRAILER
   TEASER

@@ -1,10 +1,8 @@
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
-import {
-  mediaProcessorWorkerSchema,
-  mediaSwitchEnabled,
-} from "@townhawll/config/queue-env";
+import { mediaProcessorWorkerSchema } from "@townhawll/config/queue-env";
+import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import type { PrismaClient } from "@townhawll/db/runtime-client";
 import {
   providerIdentityKey,
@@ -214,7 +212,7 @@ export async function replaceCatalogueArtworkFromUrl(
   input: z.infer<typeof manualArtworkRequest>,
   requestId: string,
 ) {
-  if (!mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED))
+  if (!(await catalogueMediaEnabled(db, "INGESTION")))
     throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
   const providerSourceUrl = sourcePreview(input.url);
   const provider =
@@ -343,7 +341,11 @@ export async function requestCatalogueArtworkRetry(
     if (!version) throw new EditorialDraftError("NOT_FOUND");
     if (!canManageArtwork(staff, !!version.asset.personId))
       throw new EditorialDraftError("FORBIDDEN");
-    const updated = await retryCatalogueArtwork(tx, titleId, operationId);
+    const updated = await retryCatalogueArtwork(
+      tx,
+      catalogueArtworkForTitle(titleId),
+      operationId,
+    );
     if (!updated) throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
     if (!updated.count)
       throw new EditorialDraftError("MEDIA_RETRY_UNAVAILABLE");
@@ -367,7 +369,7 @@ export async function replaceEditorialArtwork(
   input: ReplaceRequest,
   requestId: string,
 ) {
-  if (!mediaSwitchEnabled(process.env.MEDIA_INGESTION_ENABLED))
+  if (!(await catalogueMediaEnabled(db, "INGESTION")))
     throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
   const option = approvedOptions(document).find(
     ({ key, purpose }) => key === input.key && purpose === input.purpose,

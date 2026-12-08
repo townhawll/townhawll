@@ -12,6 +12,17 @@ const event = {
   requestId: "request-123",
 };
 describe("safe audit records", () => {
+  it("redacts recognizable credentials pasted into a required reason", () => {
+    const { reason } = prepareAuditEvent({
+      ...event,
+      action: "system.catalogue_media.pause_changed",
+      reason:
+        'Investigation notes: Bearer fixture-access-token password="fixture pass" postgres://abc:fixture-secret@localhost otp=123456',
+    });
+    expect(reason).toBe(
+      "Investigation notes: Bearer [Redacted] password=[Redacted] postgres://[Redacted]@localhost otp=[Redacted]",
+    );
+  });
   it("accepts safe evidence and deduplicates effective roles", () => {
     expect(
       prepareAuditEvent({ ...event, actorRoles: ["OWNER", "OWNER"] })

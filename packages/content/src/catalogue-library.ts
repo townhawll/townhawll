@@ -35,6 +35,23 @@ export function catalogueArtworkUrl(key?: string) {
   }
 }
 
+export async function countCatalogueTitlesByStatus(
+  db: PrismaClient,
+  staff: StaffContext,
+) {
+  requirePermission(staff.roles, PERMISSION.CONTENT_READ);
+  const rows = await db.title.groupBy({
+    by: ["type", "publicationStatus"],
+    where: { deletedAt: null },
+    _count: { _all: true },
+  });
+  return rows.map(({ type, publicationStatus, _count }) => ({
+    type,
+    publicationStatus,
+    count: _count._all,
+  }));
+}
+
 export async function listCatalogueTitles(
   db: PrismaClient,
   staff: StaffContext,

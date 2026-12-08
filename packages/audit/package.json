@@ -11,6 +11,10 @@
   },
   "exports": {
     ".": "./src/contracts.ts",
+    "./activity": {
+      "browser": null,
+      "default": "./src/activity.ts"
+    },
     "./server": {
       "workerd": "./src/server.ts",
       "browser": null,
