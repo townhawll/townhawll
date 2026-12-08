@@ -22,6 +22,7 @@ import {
   type RequestState,
 } from "./presentation";
 import { PreviewImage } from "./preview-image";
+import { deletedTitleCatalogueHref } from "@/lib/catalogue-links";
 
 export function QuickPreviewPanel({
   selected,
@@ -65,6 +66,7 @@ export function QuickPreviewPanel({
   const summary =
     state.status === "ready" ? state.data.summary : selected.summary;
   const result = state.status === "ready" ? state.data.duplicates : null;
+  const deleted = result?.exact.find((match) => match.deleted);
   const existing = result ? [...result.exact, ...result.possible] : [];
   const allowed = result && canGenerateCandidate(result);
   return (
@@ -144,7 +146,26 @@ export function QuickPreviewPanel({
         </p>
       )}
       <div className="mt-5 border-t border-border-subtle pt-4">
-        {state.status === "ready" && state.data.workingDraft ? (
+        {deleted ? (
+          <>
+            <p className="text-sm text-foreground-secondary">
+              This title is in Deleted titles. Restore it from the Catalogue
+              Library to continue editing.
+            </p>
+            <Link
+              className={buttonVariants({
+                variant: "secondary",
+                size: "sm",
+                className: "mt-3",
+              })}
+              href={deletedTitleCatalogueHref(deleted.title)}
+            >
+              View Deleted Title
+            </Link>
+          </>
+        ) : state.status === "ready" &&
+          state.data.workingDraft &&
+          !result?.exact.length ? (
           <>
             <p className="text-sm text-foreground-secondary">
               A saved editorial working draft already exists for this source. It
@@ -224,10 +245,15 @@ export function QuickPreviewPanel({
             >
               Review Matches
             </Button>
-            <p className="mt-2 text-xs leading-5 text-foreground-muted">
-              Existing-title editing and restore actions are not available here
-              yet.
-            </p>
+            {result.exact.map((match) => (
+              <Link
+                className="ml-3 text-sm underline underline-offset-2"
+                key={match.titleId}
+                href={`/content/catalogue/${match.titleId}`}
+              >
+                Open {match.title}
+              </Link>
+            ))}
           </>
         ) : (
           <p className="text-sm text-foreground-muted">

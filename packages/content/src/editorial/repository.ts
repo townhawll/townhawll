@@ -213,12 +213,13 @@ export function createEditorialRepository(database: Database) {
   }
   async function resolvePeople(
     document: EditorialDocument,
+    reader: Pick<Prisma.TransactionClient, "personProviderMapping"> = database,
   ): Promise<EditorialDocument> {
     const ids = document.source.people
       .filter((p) => p.identity.provider === "TMDB")
       .map((p) => p.identity.id);
     if (!ids.length) return document;
-    const mappings = await database.personProviderMapping.findMany({
+    const mappings = await reader.personProviderMapping.findMany({
       where: { provider: "TMDB", providerPersonId: { in: ids } },
       select: {
         providerPersonId: true,
@@ -264,7 +265,10 @@ export function createEditorialRepository(database: Database) {
           name: row.name,
           biography: row.biography?.trim()
             ? field(row.biography)
-            : cached?.person.biography.state === "known"
+            : cached?.person.biography.state === "known" &&
+                !cached.person.biography.evidence.includes(
+                  "TOWNHAWLL_EXISTING_PERSON",
+                )
               ? cached.person.biography
               : reference.biography,
           birthday: field(row.birthday?.toISOString().slice(0, 10) ?? null),
@@ -276,9 +280,12 @@ export function createEditorialRepository(database: Database) {
     });
     return personDetails.reduce(withEditorialPerson, document);
   }
-  async function resolvedView(row: Row): Promise<EditorialDraft> {
+  async function resolvedView(
+    row: Row,
+    reader?: Pick<Prisma.TransactionClient, "personProviderMapping">,
+  ): Promise<EditorialDraft> {
     const draft = view(row);
-    return { ...draft, document: await resolvePeople(draft.document) };
+    return { ...draft, document: await resolvePeople(draft.document, reader) };
   }
   function featuredPeople(document: EditorialDocument) {
     const candidate = materializeEditorial(document);
@@ -775,7 +782,7 @@ export function createEditorialRepository(database: Database) {
           if (row.importedTitle) return row.importedTitle;
           if (row.revision !== revision)
             throw new EditorialDraftError("CONFLICT");
-          const draft = view(row);
+          const draft = await resolvedView(row, tx);
           if (draft.status !== "READY")
             throw new EditorialDraftError("NOT_READY");
           const document = draft.document;
@@ -905,6 +912,7 @@ export function createEditorialRepository(database: Database) {
         providerEntity: identity.entity,
         providerExternalId: identity.id,
         status: { not: "DISCARDED" },
+        importedTitleId: null,
       },
     });
     if (!row) return null;
@@ -1205,9 +1213,15 @@ export function createEditorialRepository(database: Database) {
         updatedAt: Date;
         savedSlug: string;
         release: unknown;
-        imported: boolean;
       }[]
-    >`SELECT id, COALESCE(NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title, title_type AS type, status, revision, current_step AS "currentStep", updated_at AS "updatedAt", data #>> '{edits,canonical,slug}' AS "savedSlug", COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release, imported_title_id IS NOT NULL AS imported FROM editorial_import_drafts WHERE status <> 'DISCARDED' AND (creator_id=${staff.userId} OR ${all}) ORDER BY updated_at DESC, id DESC LIMIT 20`;
+    >`SELECT id, COALESCE(NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title,
+             title_type AS type, status, revision, current_step AS "currentStep", updated_at AS "updatedAt",
+             data #>> '{edits,canonical,slug}' AS "savedSlug",
+             COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release
+      FROM editorial_import_drafts
+      WHERE status <> 'DISCARDED' AND imported_title_id IS NULL
+        AND (creator_id=${staff.userId} OR ${all})
+      ORDER BY updated_at DESC, id DESC LIMIT 20`;
     return rows.map(({ savedSlug, release, ...row }) => {
       const parsed = candidateFieldSchema(releaseDateSchema).safeParse(release);
       const current = parsed.success
@@ -1338,9 +1352,16 @@ export function createEditorialRepository(database: Database) {
       if (!row.importedTitleId) return resolvedView(row);
       const title = await database.title.findUniqueOrThrow({
         where: { id: row.importedTitleId },
-        select: { id: true, title: true, slug: true },
+        select: { id: true, title: true, slug: true, deletedAt: true },
       });
-      return { ...view(row), importedTitle: title };
+      const { deletedAt, ...identity } = title;
+      return {
+        ...view(row),
+        importedTitle: {
+          ...identity,
+          ...(deletedAt && { deleted: true as const }),
+        },
+      };
     },
   };
 }

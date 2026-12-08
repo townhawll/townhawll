@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Select } from "@townhawll/ui";
 import type {
   EditorialArtwork,
   EditorialArtworkHistory,
@@ -112,19 +113,18 @@ function ArtworkPicker({
         <>
           <label className="flex max-w-sm flex-col gap-1 text-xs">
             Provider image
-            <select
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-              className="rounded-md border border-border-default bg-surface-1 p-2"
-            >
-              <option value="">Choose an image</option>
-              {choices.map((option, index) => (
-                <option key={option.key} value={option.key}>
-                  {option.provider} · Image {index + 1} ·{" "}
-                  {dimensions(option.width, option.height)}
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="Provider image"
+              value={key || "__none__"}
+              onValueChange={(next) => setKey(next === "__none__" ? "" : next)}
+              options={[
+                { value: "__none__", label: "Choose an image" },
+                ...choices.map((option, index) => ({
+                  value: option.key,
+                  label: `${option.provider} · Image ${index + 1} · ${dimensions(option.width, option.height)}`,
+                })),
+              ]}
+            />
           </label>
           {choice && (
             <PreviewImage
@@ -180,7 +180,9 @@ export function MediaProcessingStatus({
   draftId: string;
   request: <T>(body: object) => Promise<T>;
   allowProviderUrl?: boolean;
-  onPosterReady?: ((ready: boolean) => void) | undefined;
+  onPosterReady?:
+    | ((ready: boolean, previewUrl: string | null, pending: boolean) => void)
+    | undefined;
 }) {
   const [result, setResult] = useState<EditorialArtwork>();
   const [comparison, setComparison] = useState<{
@@ -208,7 +210,15 @@ export function MediaProcessingStatus({
         });
         if (!active) return;
         setResult(status);
-        onPosterReady?.(status.posterReady);
+        const poster = status.items.find(
+          (item) =>
+            item.purpose === "POSTER" && item.seasonNumber === undefined,
+        );
+        onPosterReady?.(
+          status.posterReady,
+          poster?.activeImage?.previewUrl ?? null,
+          !!poster && isPending(poster.state),
+        );
         setError((current) =>
           current === "Artwork status could not be refreshed."
             ? undefined

@@ -19,7 +19,12 @@ const empty: DuplicateCheckResult = {
   possible: [],
   truncated: false,
 };
-function setup(type: DiscoveryType = "MOVIE") {
+function setup(
+  type: DiscoveryType = "MOVIE",
+  findWorkingDraft?: NonNullable<
+    Parameters<typeof createCatalogueDiscoveryService>[0]["findWorkingDraft"]
+  >,
+) {
   const candidate = validFixture("123", type).candidate;
   const summary = summarizeProviderTitle(candidate.title);
   const providers = {
@@ -51,6 +56,7 @@ function setup(type: DiscoveryType = "MOVIE") {
     recordGenerated,
     rateLimit,
     logger,
+    ...(findWorkingDraft && { findWorkingDraft }),
   });
   return {
     service,
@@ -227,6 +233,24 @@ describe("provider search and quick checks", () => {
 });
 
 describe("explicit candidate generation", () => {
+  it("never resumes a draft when the source already has a deleted canonical match", async () => {
+    const findWorkingDraft = vi.fn(() => Promise.resolve({ id: "old-draft" }));
+    const t = setup("MOVIE", findWorkingDraft);
+    t.duplicates.mockResolvedValue(exact("DRAFT", true));
+    const { source } = (
+      await t.service.search(
+        { mode: "id", type: "MOVIE", id: "123" },
+        requestId,
+      )
+    ).results[0]!;
+    const preview = await t.service.check(source, requestId);
+    expect(preview.duplicates.exact[0]?.deleted).toBe(true);
+    expect(preview.workingDraft).toBeUndefined();
+    const generated = await t.service.generate(source, requestId);
+    expect(generated.status).toBe("blocked");
+    expect(findWorkingDraft).not.toHaveBeenCalled();
+    expect(t.providers.details).not.toHaveBeenCalled();
+  });
   it.each(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"] as const)(
     "blocks existing %s titles before full retrieval",
     async (status) => {

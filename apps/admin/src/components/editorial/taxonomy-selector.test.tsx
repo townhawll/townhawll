@@ -21,6 +21,33 @@ const props = {
   onChange: vi.fn(),
 };
 describe("approved editorial taxonomy UI", () => {
+  it("browses canonical genres and retains selected names for older catalogue records", () => {
+    const genre = bootstrapSnapshot.terms.find(
+      ({ id }) => id === "genres:action",
+    )!;
+    const html = renderToStaticMarkup(
+      <TaxonomySelector
+        kind="genres"
+        type="MOVIE"
+        terms={bootstrapSnapshot.terms}
+        adminConfirmedAnime={false}
+        catalogue={{
+          selected: [
+            { id: genre.databaseId, name: genre.name },
+            { id: "old-genre-id", name: "Old genre label" },
+          ],
+          disabled: false,
+          onToggle: vi.fn(),
+        }}
+      />,
+    );
+    expect(html).toContain('aria-label="Action selected"');
+    expect(html).toContain('aria-label="Add Adventure"');
+    expect(html).toContain('aria-label="Remove Old genre label"');
+    expect(html).not.toContain("Provider genre matches");
+    expect(html).not.toContain("<form");
+  });
+
   it("separates final selections, future AI, provider matches and fixed search", () => {
     const html = renderToStaticMarkup(<TaxonomySelector {...props} />);
     expect(html).toContain("Final selected keywords");

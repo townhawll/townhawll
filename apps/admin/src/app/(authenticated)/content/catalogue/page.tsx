@@ -5,6 +5,8 @@ import { catalogueAdmin } from "@townhawll/content/catalogue-admin";
 import { Badge, Button, Input } from "@townhawll/ui";
 import { requireCurrentPermission } from "@/lib/current-staff";
 import { PreviewImage } from "@/components/content-import/preview-image";
+import { FilterSelect } from "@/components/filter-select";
+import { RestoreTitleButton } from "@/components/catalogue/restore-title-button";
 
 const path = "/content/catalogue";
 export const metadata = { title: "Catalogue Library | TownHawll Admin" };
@@ -17,6 +19,9 @@ export default async function CataloguePage({
   const staff = await requireCurrentPermission(PERMISSION.CONTENT_READ, path);
   const filters = parseCatalogueFilters(await searchParams);
   const result = await catalogueAdmin.list(staff, filters);
+  const deleted = filters.visibility === "deleted";
+  const canRestore =
+    deleted && staff.permissions.has(PERMISSION.CONTENT_DELETE);
   function href(page: number) {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries({ ...filters, page })) {
@@ -102,6 +107,14 @@ export default async function CataloguePage({
               ],
             ],
             [
+              "visibility",
+              "Catalogue view",
+              [
+                ["active", "Current titles"],
+                ["deleted", "Deleted titles"],
+              ],
+            ],
+            [
               "sort",
               "Sort by",
               [
@@ -112,20 +125,13 @@ export default async function CataloguePage({
             ],
           ] as const
         ).map(([name, label, options]) => (
-          <label key={name} className="grid gap-1.5 text-sm">
-            {label}
-            <select
-              className="h-9 w-full rounded-md border border-border-default bg-surface-1 px-2"
-              name={name}
-              defaultValue={filters[name]}
-            >
-              {options.map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FilterSelect
+            key={name}
+            name={name}
+            label={label}
+            defaultValue={filters[name]}
+            options={options.map(([value, label]) => ({ value, label }))}
+          />
         ))}
         <div className="flex items-center gap-3">
           <Button type="submit">Apply filters</Button>
@@ -141,7 +147,13 @@ export default async function CataloguePage({
         <table className="w-full min-w-[36rem] text-left text-sm">
           <thead className="border-b border-border-default bg-surface-1 text-foreground-secondary">
             <tr>
-              {["Title", "Type", "Publication", "Artwork"].map((heading) => (
+              {[
+                "Title",
+                "Type",
+                "Publication",
+                "Artwork",
+                ...(canRestore ? ["Actions"] : []),
+              ].map((heading) => (
                 <th key={heading} scope="col" className="px-4 py-3 font-medium">
                   {heading}
                 </th>
@@ -164,36 +176,58 @@ export default async function CataloguePage({
                 typeof title.partialReleaseDate.year === "number"
                   ? title.partialReleaseDate.year
                   : null);
+              const identity = (
+                <>
+                  <PreviewImage
+                    src={poster?.preview ?? null}
+                    title=""
+                    className="w-9"
+                  />
+                  <span>
+                    {title.title}
+                    {year && (
+                      <span className="mt-0.5 block text-xs font-normal text-foreground-muted">
+                        {year}
+                      </span>
+                    )}
+                  </span>
+                </>
+              );
               return (
                 <tr key={title.id} className="hover:bg-surface-1">
                   <th scope="row" className="px-4 py-3 font-medium">
-                    <Link
-                      className="flex items-center gap-3 hover:underline"
-                      href={`${path}/${title.id}`}
-                    >
-                      <PreviewImage
-                        src={poster?.preview ?? null}
-                        title=""
-                        className="w-9"
-                      />
-                      <span>
-                        {title.title}
-                        {year && (
-                          <span className="mt-0.5 block text-xs font-normal text-foreground-muted">
-                            {year}
-                          </span>
-                        )}
+                    {deleted ? (
+                      <span className="flex items-center gap-3">
+                        {identity}
                       </span>
-                    </Link>
+                    ) : (
+                      <Link
+                        className="flex items-center gap-3 hover:underline"
+                        href={`${path}/${title.id}`}
+                      >
+                        {identity}
+                      </Link>
+                    )}
                   </th>
                   <td className="px-4 py-3 capitalize">
                     {title.type.toLowerCase()}
                   </td>
                   <td className="px-4 py-3">
                     <Badge className="capitalize">
-                      {title.publicationStatus.toLowerCase()}
+                      {title.deletedAt
+                        ? "Deleted"
+                        : title.publicationStatus.toLowerCase()}
                     </Badge>
                   </td>
+                  {canRestore && (
+                    <td className="px-4 py-3">
+                      <RestoreTitleButton
+                        id={title.id}
+                        title={title.title}
+                        revision={title.updatedAt.toISOString()}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-foreground-secondary">
                     <div>Poster · {poster?.state ?? "Missing"}</div>
                     {hero && <div>Hero · {hero.state}</div>}
@@ -204,10 +238,12 @@ export default async function CataloguePage({
             {!result.total && (
               <tr>
                 <td
-                  colSpan={4}
+                  colSpan={canRestore ? 5 : 4}
                   className="px-4 py-12 text-center text-foreground-secondary"
                 >
-                  No catalogue titles match these filters.
+                  {deleted
+                    ? "No deleted titles match these filters."
+                    : "No catalogue titles match these filters."}
                 </td>
               </tr>
             )}

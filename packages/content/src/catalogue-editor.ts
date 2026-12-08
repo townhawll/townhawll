@@ -13,6 +13,7 @@ import {
   catalogueTitleId,
 } from "./catalogue-edit-contracts.ts";
 import {
+  cancelDeletedTitleArtwork,
   completeTitlePoster,
   titlePosterReady,
   titlePosterSelect,
@@ -21,6 +22,23 @@ import { catalogueArtworkUrl } from "./catalogue-library.ts";
 import { lockTaxonomy } from "./taxonomy/repository.ts";
 import { watchUrlError } from "./watch-availability.ts";
 import { isSeasonPromotion } from "@townhawll/integrations/selection";
+import { providerIdentityKey } from "@townhawll/integrations/identity";
+import { providerPreviewImageUrl } from "@townhawll/integrations/media-urls";
+import {
+  EditorialDraftError,
+  readSavedEditorialDocument,
+} from "./editorial/contracts.ts";
+import {
+  acceptedPersonBiography,
+  editorialPersonPortrait,
+  materializeEditorial,
+  values,
+} from "./editorial/document.ts";
+import { resolveCataloguePerson } from "./editorial/canonical-data.ts";
+import {
+  createManualCatalogueFranchise,
+  searchCatalogueFranchises,
+} from "./editorial/franchise-discovery.ts";
 
 type Tx = Prisma.TransactionClient;
 type Release = NonNullable<NonNullable<CatalogueEdit["details"]>["release"]>;
@@ -45,6 +63,7 @@ export class CatalogueEditError extends Error {
       | "INVALID_TRANSITION",
     message: string,
     readonly blockers?: readonly Blocker[],
+    readonly fieldPath?: readonly (string | number)[],
   ) {
     super(message);
   }
@@ -98,7 +117,30 @@ const details = {
   effectiveCertificationSystem: true,
   publicationStatus: true,
   reviewStatus: true,
+  deletedAt: true,
   updatedAt: true,
+  media: {
+    where: { purpose: "POSTER", visibility: "PUBLIC" },
+    select: {
+      ...titlePosterSelect,
+      versions: {
+        where: {
+          selectionRevision: { not: null },
+          activatedAt: null,
+          deletedAt: null,
+        },
+        take: 1,
+        select: {
+          status: true,
+          dispatchAfter: true,
+          claimExpiresAt: true,
+          failureMessage: true,
+          updatedAt: true,
+        },
+      },
+    },
+    take: 1,
+  },
   movie: { omit: { titleId: true } },
   series: { omit: { titleId: true } },
   game: { omit: { titleId: true } },
@@ -114,7 +156,22 @@ const details = {
     select: {
       id: true,
       personId: true,
-      person: { select: { name: true } },
+      person: {
+        select: {
+          name: true,
+          biography: true,
+          updatedAt: true,
+          mappings: {
+            where: { provider: "TMDB" },
+            select: { providerPersonId: true },
+          },
+          media: {
+            where: { purpose: "PERSON_IMAGE", visibility: "PUBLIC" },
+            select: { currentVersion: titlePosterSelect.currentVersion },
+            take: 1,
+          },
+        },
+      },
       type: true,
       characterName: true,
       job: true,
@@ -132,7 +189,10 @@ const details = {
     },
   },
   franchises: {
-    select: { franchiseId: true, franchise: { select: { name: true } } },
+    select: {
+      franchiseId: true,
+      franchise: { select: { name: true, type: true } },
+    },
   },
   outgoingRelations: {
     select: {
@@ -257,7 +317,45 @@ async function validClassification(tx: Tx, row: RecordView, isAnime: boolean) {
   );
 }
 
-function view(row: RecordView, blockers: Blocker[]) {
+async function portraitPreviews(
+  tx: Tx,
+  titleId: string,
+  credits: RecordView["credits"],
+) {
+  if (
+    !credits.some(
+      ({ person }) =>
+        person.mappings.length && !person.media[0]?.currentVersion?.activatedAt,
+    )
+  )
+    return new Map<string, string | null>();
+  const source = await tx.editorialImportDraft.findUnique({
+    where: { importedTitleId: titleId },
+    select: { data: true },
+  });
+  if (!source) return new Map<string, string | null>();
+  try {
+    const document = readSavedEditorialDocument(source.data);
+    return new Map(
+      materializeEditorial(document).people.flatMap((person) => {
+        if (person.identity.provider !== "TMDB") return [];
+        const portrait = editorialPersonPortrait(
+          person,
+          document.edits.selectedMedia,
+        );
+        return portrait
+          ? [[person.identity.id, providerPreviewImageUrl(portrait)]]
+          : [];
+      }),
+    );
+  } catch (error) {
+    if (error instanceof EditorialDraftError && error.code === "UNAVAILABLE")
+      return new Map<string, string | null>();
+    throw error;
+  }
+}
+
+async function view(tx: Tx, row: RecordView, blockers: Blocker[]) {
   const {
     id,
     type,
@@ -280,6 +378,13 @@ function view(row: RecordView, blockers: Blocker[]) {
     effectiveCertificationSystem,
     ageRatingSource,
   } = row;
+  const poster = row.media[0];
+  const previews = await portraitPreviews(tx, id, row.credits);
+  const selected = poster?.versions[0];
+  const posterKey = completeTitlePoster(id, poster)
+    ? poster?.currentVersion?.variants.find(({ type }) => type === "CARD")
+        ?.objectKey
+    : undefined;
   return {
     id,
     type,
@@ -288,6 +393,15 @@ function view(row: RecordView, blockers: Blocker[]) {
     reviewStatus,
     ageRatingSource,
     blockers,
+    posterUrl: posterKey ? catalogueArtworkUrl(posterKey) : null,
+    posterPending:
+      !!selected &&
+      (Boolean(selected.dispatchAfter) ||
+        (!selected.failureMessage &&
+          (selected.status === "PROCESSING"
+            ? !!selected.claimExpiresAt && selected.claimExpiresAt > new Date()
+            : (selected.status === "PENDING" || selected.status === "READY") &&
+              Date.now() - selected.updatedAt.getTime() < 15 * 60_000))),
     revision: updatedAt.toISOString(),
     details: {
       title,
@@ -318,6 +432,36 @@ function view(row: RecordView, blockers: Blocker[]) {
       ...credit,
       personName: person.name,
     })),
+    people: [
+      ...new Map(
+        row.credits.map(({ personId, person }) => {
+          const image = person.media[0]?.currentVersion;
+          const key =
+            image?.status === "READY" &&
+            image.activatedAt &&
+            !image.failureStage &&
+            !image.deletedAt
+              ? image.variants.find(({ type }) => type === "OPTIMIZED")
+                  ?.objectKey
+              : undefined;
+          return [
+            personId,
+            {
+              id: personId,
+              name: person.name,
+              biography: person.biography,
+              revision: person.updatedAt.toISOString(),
+              portraitUrl:
+                catalogueArtworkUrl(key) ??
+                person.mappings
+                  .map(({ providerPersonId }) => previews.get(providerPersonId))
+                  .find((url) => Boolean(url)) ??
+                null,
+            },
+          ];
+        }),
+      ).values(),
+    ],
     companies: row.companies.map(({ company, ...item }) => ({
       ...item,
       companyName: company.name,
@@ -325,6 +469,7 @@ function view(row: RecordView, blockers: Blocker[]) {
     franchises: row.franchises.map(({ franchiseId, franchise }) => ({
       id: franchiseId,
       name: franchise.name,
+      type: franchise.type,
     })),
     relations: row.outgoingRelations.map(({ target, ...item }) => ({
       ...item,
@@ -356,9 +501,9 @@ function view(row: RecordView, blockers: Blocker[]) {
   };
 }
 
-async function loadTitle(tx: Tx, id: string) {
+async function loadTitle(tx: Tx, id: string, includeDeleted = false) {
   const row = await tx.title.findFirst({
-    where: { id, deletedAt: null },
+    where: { id, ...(!includeDeleted && { deletedAt: null }) },
     select: details,
   });
   if (!row)
@@ -375,7 +520,7 @@ export async function readCatalogueEditor(
   return db.$transaction(
     async (tx) => {
       const row = await loadTitle(tx, catalogueTitleId.parse(titleId));
-      return view(row, await publicationBlockers(tx, row));
+      return view(tx, row, await publicationBlockers(tx, row));
     },
     { isolationLevel: "RepeatableRead" },
   );
@@ -516,20 +661,80 @@ async function applyClassifications(
   return changed;
 }
 
+async function importedContributors(tx: Tx, titleId: string) {
+  const draft = await tx.editorialImportDraft.findUnique({
+    where: { importedTitleId: titleId },
+    select: { data: true },
+  });
+  if (!draft) return [];
+  try {
+    const document = readSavedEditorialDocument(draft.data);
+    const candidate = materializeEditorial(document);
+    const credited = new Set(
+      values(candidate.credits).map(({ personIdentity }) =>
+        providerIdentityKey(personIdentity),
+      ),
+    );
+    return candidate.people.flatMap((person, index) =>
+      credited.has(providerIdentityKey(person.identity)) && person.name.trim()
+        ? [{ id: `imported:${index}`, person, document }]
+        : [],
+    );
+  } catch (error) {
+    if (error instanceof EditorialDraftError && error.code === "UNAVAILABLE")
+      return [];
+    throw error;
+  }
+}
+
+async function resolveEditedCredits(
+  tx: Tx,
+  titleId: string,
+  credits: CatalogueEdit["credits"],
+) {
+  if (!credits?.some(({ personId }) => personId.startsWith("imported:")))
+    return credits;
+  const candidates = new Map(
+    (await importedContributors(tx, titleId)).map((entry) => [entry.id, entry]),
+  );
+  const resolved = new Map<string, string>();
+  const rows = [];
+  for (const credit of credits) {
+    if (!credit.personId.startsWith("imported:")) {
+      rows.push(credit);
+      continue;
+    }
+    const entry = candidates.get(credit.personId);
+    if (!entry)
+      invalid("The contributor is unavailable in this title’s import.");
+    let personId = resolved.get(credit.personId);
+    if (!personId) {
+      personId = await resolveCataloguePerson(tx, {
+        ...entry.person,
+        biography: acceptedPersonBiography(entry.document, entry.person),
+      });
+      resolved.set(credit.personId, personId);
+    }
+    rows.push({ ...credit, personId });
+  }
+  return rows;
+}
+
 async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
   const titleId = row.id;
   const changed: string[] = [];
-  if (edit.credits) {
+  const credits = await resolveEditedCredits(tx, titleId, edit.credits);
+  if (credits) {
     const creditType = (type: string) => (type === "CAST" ? "CAST" : "CREW");
     const existingFeatured = row.credits.filter(
       (credit) => credit.featuredOrder !== null,
     );
-    const nextFeatured = edit.credits.filter(
+    const nextFeatured = credits.filter(
       (credit) => credit.featuredOrder !== null,
     );
     rejectNewDuplicates(
       row.credits,
-      edit.credits,
+      credits,
       (credit) =>
         JSON.stringify([
           credit.personId,
@@ -557,7 +762,7 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
   if (
     await syncRows(
       row.credits,
-      edit.credits,
+      credits,
       (item) => item.id,
       (item) => item.id,
       (ids) => tx.credit.deleteMany({ where: { titleId, id: { in: ids } } }),
@@ -590,9 +795,19 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
     )
   )
     changed.push("companies");
-  if (edit.franchises) {
-    const keys = distinct(edit.franchises, (key) => key);
+  if (edit.franchises || edit.manualFranchises?.length) {
     const old = new Set(row.franchises.map(({ franchiseId }) => franchiseId));
+    const keys = edit.franchises
+      ? distinct(edit.franchises, (key) => key)
+      : new Set(old);
+    for (const franchise of edit.manualFranchises ?? []) {
+      const created = await createManualCatalogueFranchise(tx, franchise);
+      if (!created)
+        invalid(
+          "This franchise name is already in use. Search for it and select the existing record instead.",
+        );
+      keys.add(created.id);
+    }
     const added = [...keys].filter((key) => !old.has(key));
     const removed = [...old].filter((key) => !keys.has(key));
     if (removed.length)
@@ -995,13 +1210,19 @@ export async function mutateCatalogueTitle(
   requestId: string,
 ) {
   const mutation: Mutation = catalogueMutation.parse(input);
+  if (mutation.action === "save" && mutation.changes.personBiographies?.length)
+    requirePermission(staff.roles, PERMISSION.CONTENT_OVERRIDE);
+  const deletionAction =
+    mutation.action === "delete" || mutation.action === "restore";
   requirePermission(
     staff.roles,
-    mutation.action === "save"
-      ? PERMISSION.CONTENT_UPDATE
-      : mutation.action === "approve"
-        ? PERMISSION.EDITORIAL_MANAGE
-        : PERMISSION.CONTENT_PUBLISH,
+    deletionAction
+      ? PERMISSION.CONTENT_DELETE
+      : mutation.action === "save"
+        ? PERMISSION.CONTENT_UPDATE
+        : mutation.action === "approve"
+          ? PERMISSION.EDITORIAL_MANAGE
+          : PERMISSION.CONTENT_PUBLISH,
   );
   const id = catalogueTitleId.parse(titleId);
   try {
@@ -1012,11 +1233,12 @@ export async function mutateCatalogueTitle(
         (mutation.action === "save" &&
           (mutation.changes.genres ||
             mutation.changes.keywords ||
+            mutation.changes.manualFranchises?.length ||
             mutation.changes.details?.isAnime !== undefined))
       )
         await lockTaxonomy(tx);
       await tx.$queryRaw`SELECT id FROM titles WHERE id = ${id} FOR UPDATE`;
-      const row = await loadTitle(tx, id);
+      const row = await loadTitle(tx, id, deletionAction);
       if (mutation.revision !== row.updatedAt.toISOString())
         throw new CatalogueEditError(
           "STALE",
@@ -1033,10 +1255,96 @@ export async function mutateCatalogueTitle(
         result: "SUCCESS" as const,
         requestId,
       };
+      if (mutation.action === "delete" || mutation.action === "restore") {
+        const deleting = mutation.action === "delete";
+        if (deleting === Boolean(row.deletedAt))
+          throw new CatalogueEditError(
+            "INVALID_TRANSITION",
+            deleting
+              ? "This title is already deleted."
+              : "Only deleted titles can be restored.",
+          );
+        if (deleting && !(await cancelDeletedTitleArtwork(tx, id)))
+          throw new CatalogueEditError(
+            "INVALID_TRANSITION",
+            "Artwork is being processed or maintained. Try deleting this title after that work finishes.",
+          );
+        const deletedAt = deleting ? nextTimestamp : null;
+        await tx.title.update({
+          where: { id },
+          data: {
+            deletedAt,
+            publicationStatus: "DRAFT",
+            updatedAt: nextTimestamp,
+          },
+        });
+        await appendAuditEvent(tx, {
+          ...audit,
+          action: deleting
+            ? "catalogue.title.deleted"
+            : "catalogue.title.restored",
+          changes: {
+            deletedAt: {
+              before: row.deletedAt?.toISOString() ?? null,
+              after: deletedAt?.toISOString() ?? null,
+            },
+            publicationStatus: {
+              before: row.publicationStatus,
+              after: "DRAFT",
+            },
+          },
+        });
+        const updated = await loadTitle(tx, id, true);
+        return view(
+          tx,
+          updated,
+          deleting ? [] : await publicationBlockers(tx, updated),
+        );
+      }
       if (mutation.action === "save") {
         const { changed, data } = await saveTitle(tx, row, mutation.changes);
+        const bios = mutation.changes.personBiographies ?? [];
+        distinct(bios, ({ personId }) => personId);
+        for (const edit of [...bios].sort((a, b) =>
+          a.personId.localeCompare(b.personId),
+        )) {
+          const where = {
+            id: edit.personId,
+            credits: { some: { titleId: id } },
+          };
+          const person = await tx.person.findFirst({
+            where,
+            select: { biography: true, updatedAt: true },
+          });
+          if (!person) invalid("This person has no credit on this title.");
+          const revision = new Date(edit.revision);
+          const stale = () =>
+            new CatalogueEditError(
+              "STALE",
+              "A contributor’s biography changed elsewhere. Reload to see the latest version.",
+            );
+          if (person.updatedAt.getTime() !== revision.getTime()) throw stale();
+          if (person.biography === edit.biography) continue;
+          const saved = await tx.person.updateMany({
+            where: { ...where, updatedAt: revision },
+            data: {
+              biography: edit.biography,
+              updatedAt: new Date(Math.max(Date.now(), revision.getTime() + 1)),
+            },
+          });
+          if (!saved.count) throw stale();
+          await appendAuditEvent(tx, {
+            ...audit,
+            action: "catalogue.person.biography_edited",
+            targetType: "person",
+            targetId: edit.personId,
+            changes: { catalogueFields: ["biography"] },
+          });
+          if (!changed.includes("personBiographies"))
+            changed.push("personBiographies");
+        }
         if (!changed.length)
-          return view(row, await publicationBlockers(tx, row));
+          return view(tx, row, await publicationBlockers(tx, row));
         await tx.title.update({
           where: { id },
           data: { ...data, updatedAt: nextTimestamp },
@@ -1063,7 +1371,7 @@ export async function mutateCatalogueTitle(
           action: "catalogue.title.edited",
           changes: { catalogueFields: changed },
         });
-        return view(updated, blockers);
+        return view(tx, updated, blockers);
       }
       if (mutation.action === "approve") {
         if (
@@ -1097,7 +1405,7 @@ export async function mutateCatalogueTitle(
             reviewStatus: { before: row.reviewStatus, after: "APPROVED" },
           },
         });
-        return view(await loadTitle(tx, id), blockers);
+        return view(tx, await loadTitle(tx, id), blockers);
       }
       const publish = mutation.action === "publish";
       if (
@@ -1137,7 +1445,7 @@ export async function mutateCatalogueTitle(
           },
         },
       });
-      return view(await loadTitle(tx, id), blockers);
+      return view(tx, await loadTitle(tx, id), blockers);
     });
   } catch (error) {
     if (
@@ -1178,24 +1486,79 @@ export async function searchCatalogueEntities(
     ...(!title.isAnime && { requiresAnimeEvidence: false }),
   };
   switch (kind) {
-    case "person":
-      return (
-        await db.person.findMany({
+    case "person": {
+      const [people, imported] = await Promise.all([
+        db.person.findMany({
           ...options,
           where: { name },
           select: { ...options.select, birthday: true, placeOfBirth: true },
-        })
-      ).map(({ id, name, birthday, placeOfBirth }) => ({
-        id,
-        name,
-        detail: [birthday?.getUTCFullYear(), placeOfBirth]
-          .filter(Boolean)
-          .join(" · "),
-      }));
+        }),
+        importedContributors(db, titleId),
+      ]);
+      const nameQuery = normalizeName(query).toLowerCase();
+      const matches = imported
+        .filter(({ person }) =>
+          normalizeName(person.name).toLowerCase().includes(nameQuery),
+        )
+        .slice(0, 20);
+      const mappings = matches.length
+        ? await db.personProviderMapping.findMany({
+            where: {
+              OR: matches.map(({ person }) => ({
+                provider: person.identity.provider,
+                providerPersonId: person.identity.id,
+              })),
+            },
+            select: {
+              provider: true,
+              providerPersonId: true,
+              person: { select: options.select },
+            },
+          })
+        : [];
+      const byProvider = new Map(
+        mappings.map(({ provider, providerPersonId, person }) => [
+          `${provider}:${providerPersonId}`,
+          person,
+        ]),
+      );
+      const results = new Map(
+        people.map(({ id, name, birthday, placeOfBirth }) => [
+          id,
+          {
+            id,
+            name,
+            detail: [birthday?.getUTCFullYear(), placeOfBirth]
+              .filter(Boolean)
+              .join(" · "),
+          },
+        ]),
+      );
+      for (const { id, person } of matches) {
+        const mapped = byProvider.get(
+          `${person.identity.provider}:${person.identity.id}`,
+        );
+        const key = mapped?.id ?? id;
+        if (!results.has(key))
+          results.set(key, {
+            id: key,
+            name: mapped?.name ?? person.name,
+            detail: "From this title’s import",
+          });
+      }
+      return [...results.values()];
+    }
     case "company":
       return db.company.findMany({ ...options, where: { name } });
     case "franchise":
-      return db.franchise.findMany({ ...options, where: { name } });
+      return (await searchCatalogueFranchises(db, query)).map(
+        ({ id, name, type }) => ({
+          id,
+          name,
+          type,
+          detail: type.toLowerCase().replaceAll("_", " "),
+        }),
+      );
     case "platform":
       return db.platform.findMany({ ...options, where: { name } });
     case "watchProvider":

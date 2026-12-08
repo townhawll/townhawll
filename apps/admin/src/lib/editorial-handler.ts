@@ -143,6 +143,7 @@ export function createEditorialHandler(
                         "IMPORTED",
                         "IMPORT_DUPLICATE",
                         "IMPORT_RELATION_CONFLICT",
+                        "FRANCHISE_NAME_EXISTS",
                         "MEDIA_RETRY_UNAVAILABLE",
                         "MEDIA_SELECTION_CONFLICT",
                         "MEDIA_ROLLBACK_UNAVAILABLE",

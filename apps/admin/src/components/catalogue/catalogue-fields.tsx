@@ -1,9 +1,12 @@
 "use client";
 
 import { Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { Button, Input } from "@townhawll/ui";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Button, Input, Select } from "@townhawll/ui";
 import type { CatalogueEntityKind } from "@townhawll/content/catalogue-edit-contracts";
+import { franchiseNameKey } from "@townhawll/content/editorial";
+import { ManualFranchiseChoice } from "../editorial/manual-franchise-choice";
+import { OptionButtons } from "./option-buttons";
 
 type Release =
   | { precision: "DAY"; date: string }
@@ -25,6 +28,7 @@ export type Values = Record<string, Value>;
 export type Field = {
   key: string;
   label: string;
+  help?: string;
   kind?:
     | "text"
     | "long"
@@ -34,6 +38,7 @@ export type Field = {
     | "release"
     | "codes"
     | "boolean"
+    | "choices"
     | "options";
   options?: readonly string[];
   entity?: CatalogueEntityKind;
@@ -41,9 +46,10 @@ export type Field = {
   required?: boolean;
 };
 export type EditableRow = { key: string; values: Values; isNew?: true };
-type Entity = { id: string; name: string; detail?: string };
+type Entity = { id: string; name: string; detail?: string; type?: string };
 const inputClass =
   "min-h-9 w-full rounded-md border border-border-default bg-surface-1 px-2 py-1.5 text-sm disabled:opacity-80";
+const unknownOption = { value: "__unknown__", label: "Unknown" };
 
 export function readable(value: string) {
   const words: Record<string, string> = {
@@ -119,6 +125,17 @@ function EntityPicker({
     fieldText(values[nameKey]) ||
     (values[field.key] ? "Selected catalogue record" : "");
   const search = query.trim();
+  const franchise = field.entity === "franchise";
+  const wide =
+    franchise || field.entity === "title" || field.entity === "person";
+  const searchKey = franchiseNameKey(search);
+  const canAddManual =
+    franchise &&
+    result.query === search &&
+    result.items &&
+    search.length <= 100 &&
+    searchKey.length >= 2 &&
+    !result.items.some((item) => franchiseNameKey(item.name) === searchKey);
   useEffect(() => {
     if (!open || search.length < 2) return;
     const controller = new AbortController();
@@ -144,12 +161,24 @@ function EntityPicker({
     };
   }, [endpoint, field.entity, open, search]);
   return (
-    <div className="space-y-1.5 text-sm">
+    <div
+      className={
+        wide
+          ? "min-w-0 space-y-1.5 text-sm sm:col-span-full"
+          : "min-w-0 space-y-1.5 text-sm"
+      }
+    >
       <span id={id} className="text-foreground-secondary">
         {field.label}
       </span>
       <div className="flex min-h-9 items-center gap-2">
         {name && <span className="min-w-0 flex-1 break-words">{name}</span>}
+        {franchise && values.type && (
+          <span className="text-xs text-foreground-secondary">
+            {readable(fieldText(values.type))}
+            {values.manualFranchise ? " · New" : ""}
+          </span>
+        )}
         {!disabled && (
           <Button
             type="button"
@@ -169,7 +198,7 @@ function EntityPicker({
           <span className="text-foreground-muted">None</span>
         )}
       </div>
-      {open && (
+      {open && !disabled && (
         <div className="space-y-2 rounded-md border border-border-default bg-surface-1 p-2">
           <div className="relative">
             <Search
@@ -203,6 +232,10 @@ function EntityPicker({
                           ...values,
                           [field.key]: item.id,
                           [nameKey]: item.name,
+                          ...(franchise && {
+                            manualFranchise: false,
+                            type: item.type,
+                          }),
                         });
                         setOpen(false);
                         setQuery("");
@@ -225,6 +258,24 @@ function EntityPicker({
                   : "The search could not be completed. Try again."}
               </p>
             ))}
+          {canAddManual && (
+            <ManualFranchiseChoice
+              key={search}
+              name={search}
+              buttons
+              onAdd={(type) => {
+                onChange({
+                  ...values,
+                  [field.key]: undefined,
+                  [nameKey]: search,
+                  type,
+                  manualFranchise: true,
+                });
+                setOpen(false);
+                setQuery("");
+              }}
+            />
+          )}
         </div>
       )}
     </div>
@@ -244,8 +295,9 @@ export function CatalogueFields({
   disabled: boolean;
   onChange: (values: Values) => void;
 }) {
+  const fieldGroupId = useId();
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {fields.map((field) => {
         if (field.entity)
           return (
@@ -255,17 +307,31 @@ export function CatalogueFields({
             />
           );
         const value = values[field.key];
+        const help =
+          field.help ??
+          (field.kind === "codes"
+            ? "Separate multiple codes with commas."
+            : undefined);
+        const helpId = help ? `${fieldGroupId}-${field.key}-help` : undefined;
         const change = (next: Value) =>
           onChange({ ...values, [field.key]: next });
         const text =
           typeof value === "string" || typeof value === "number"
             ? String(value)
             : "";
-        const options = field.options?.map((option) => (
-          <option key={option} value={option}>
-            {readable(option)}
-          </option>
-        ));
+        if (field.kind === "choices")
+          return (
+            <div key={field.key} className="sm:col-span-full">
+              <OptionButtons
+                label={field.label}
+                value={text}
+                options={field.options ?? []}
+                optionLabel={readable}
+                disabled={disabled}
+                onChange={change}
+              />
+            </div>
+          );
         if (field.kind === "options") {
           const selected = isValueList(value) ? value : [];
           return (
@@ -303,10 +369,17 @@ export function CatalogueFields({
             key={field.key}
             className={`grid content-start gap-1.5 text-sm ${field.kind === "long" ? "sm:col-span-2 lg:col-span-3" : ""}`}
           >
-            <span className="text-foreground-secondary">{field.label}</span>
+            <span
+              className="text-foreground-secondary"
+              id={`${fieldGroupId}-${field.key}-label`}
+            >
+              {field.label}
+            </span>
             {field.kind === "long" ? (
               <textarea
                 className={inputClass}
+                aria-labelledby={`${fieldGroupId}-${field.key}-label`}
+                aria-describedby={helpId}
                 rows={4}
                 value={text}
                 disabled={disabled}
@@ -316,37 +389,50 @@ export function CatalogueFields({
               <input
                 className="mt-1 size-4"
                 type="checkbox"
+                aria-labelledby={`${fieldGroupId}-${field.key}-label`}
+                aria-describedby={helpId}
                 checked={value === true}
                 disabled={disabled}
                 onChange={(event) => change(event.target.checked)}
               />
             ) : field.kind === "boolean" ? (
-              <select
-                className={inputClass}
-                value={typeof value === "boolean" ? String(value) : ""}
-                disabled={disabled}
-                onChange={(event) =>
-                  change(
-                    event.target.value ? event.target.value === "true" : null,
-                  )
+              <Select
+                aria-label={field.label}
+                value={
+                  typeof value === "boolean"
+                    ? String(value)
+                    : unknownOption.value
                 }
-              >
-                <option value="">Unknown</option>
-                <option value="true">Yes</option>
-                <option value="false">No</option>
-              </select>
-            ) : field.options ? (
-              <select
-                className={inputClass}
-                value={text}
                 disabled={disabled}
-                onChange={(event) => change(event.target.value || null)}
-              >
-                {!field.required && <option value="">Unknown</option>}
-                {options}
-              </select>
+                options={[
+                  unknownOption,
+                  { value: "true", label: "Yes" },
+                  { value: "false", label: "No" },
+                ]}
+                onValueChange={(next) =>
+                  change(next === unknownOption.value ? null : next === "true")
+                }
+              />
+            ) : field.options ? (
+              <Select
+                aria-label={field.label}
+                value={text || (field.required ? "" : unknownOption.value)}
+                disabled={disabled}
+                options={[
+                  ...(field.required ? [] : [unknownOption]),
+                  ...field.options.map((value) => ({
+                    value,
+                    label: readable(value),
+                  })),
+                ]}
+                onValueChange={(next) =>
+                  change(next === unknownOption.value ? null : next)
+                }
+              />
             ) : (
               <Input
+                aria-labelledby={`${fieldGroupId}-${field.key}-label`}
+                aria-describedby={helpId}
                 type={
                   field.kind === "number" || field.kind === "date"
                     ? field.kind
@@ -371,6 +457,11 @@ export function CatalogueFields({
                 onChange={(event) => change(event.target.value)}
               />
             )}
+            {help && (
+              <span id={helpId} className="text-xs text-foreground-secondary">
+                {help}
+              </span>
+            )}
           </label>
         );
       })}
@@ -384,6 +475,9 @@ export function CatalogueRows({
   endpoint,
   disabled,
   addLabel,
+  layout,
+  renderPortrait,
+  renderExtra,
   onChange,
 }: {
   rows: readonly EditableRow[];
@@ -391,8 +485,13 @@ export function CatalogueRows({
   endpoint: string;
   disabled: boolean;
   addLabel: string;
+  layout?: "people" | "relationships" | undefined;
+  renderPortrait?: ((values: Values) => ReactNode) | undefined;
+  renderExtra?: ((values: Values) => ReactNode) | undefined;
   onChange: (rows: EditableRow[]) => void;
 }) {
+  const [expanded, setExpanded] = useState<string>();
+  const detailId = useId();
   return (
     <div className="space-y-3">
       {rows.map((row) => {
@@ -418,26 +517,33 @@ export function CatalogueRows({
         ]
           .filter(Boolean)
           .join(" · ");
-        return (
-          <details
-            key={row.key}
-            open={row.isNew}
-            className="space-y-3 rounded-md border border-border-subtle p-3"
-          >
-            <summary className="cursor-pointer text-sm font-medium">
-              {label}
-            </summary>
+        const visibleFields =
+          layout === "people" && values.personId
+            ? fields.filter((field) => {
+                if (field.key === "characterName")
+                  return (
+                    values.type === "CAST" || Boolean(values.characterName)
+                  );
+                if (field.key === "job" || field.key === "department")
+                  return values.type !== "CAST" || Boolean(values[field.key]);
+                return true;
+              })
+            : fields;
+        const editor = (
+          <>
             <CatalogueFields
-              {...{ fields, endpoint, disabled }}
-              values={row.values}
-              onChange={(values) =>
+              fields={visibleFields}
+              {...{ endpoint, disabled }}
+              values={values}
+              onChange={(next) =>
                 onChange(
                   rows.map((item) =>
-                    item.key === row.key ? { ...item, values } : item,
+                    item.key === row.key ? { ...item, values: next } : item,
                   ),
                 )
               }
             />
+            {renderExtra?.(values)}
             {!disabled && (
               <Button
                 type="button"
@@ -448,26 +554,91 @@ export function CatalogueRows({
                   onChange(rows.filter((item) => item.key !== row.key))
                 }
               >
-                <Trash2 className="size-4" aria-hidden="true" />
-                Remove
+                <Trash2 className="size-4" aria-hidden="true" /> Remove
               </Button>
             )}
+          </>
+        );
+        if (layout) {
+          const open = expanded === row.key;
+          const heading =
+            fieldText(name) ||
+            (layout === "people" ? "New contributor" : "New relationship");
+          const subtitle = [
+            fieldText(values.characterName) ||
+              fieldText(values.job) ||
+              readable(fieldText(values.role ?? values.type)),
+            typeof values.featuredOrder === "number" ? "Featured" : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <article
+              key={row.key}
+              className="min-w-0 rounded-md border border-border-subtle bg-surface-1"
+            >
+              <div className="flex min-w-0 items-center gap-3 p-3">
+                {renderPortrait?.(values)}
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-medium">{heading}</p>
+                  {subtitle && (
+                    <p className="mt-0.5 break-words text-xs text-foreground-secondary">
+                      {subtitle}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant={open ? "secondary" : "ghost"}
+                  aria-expanded={open}
+                  aria-controls={open ? `${detailId}-${row.key}` : undefined}
+                  aria-label={`${open ? "Close" : disabled ? "View" : "Edit"} ${heading}`}
+                  onClick={() => setExpanded(open ? undefined : row.key)}
+                >
+                  {open ? "Close" : disabled ? "View" : "Edit"}
+                </Button>
+              </div>
+              {open && (
+                <div
+                  id={`${detailId}-${row.key}`}
+                  className="grid min-w-0 gap-4 border-t border-border-subtle p-3 sm:p-4"
+                >
+                  {editor}
+                </div>
+              )}
+            </article>
+          );
+        }
+        return (
+          <details
+            key={row.key}
+            open={row.isNew}
+            className="space-y-3 rounded-md border border-border-subtle p-3"
+          >
+            <summary className="cursor-pointer text-sm font-medium">
+              {label}
+            </summary>
+            {editor}
           </details>
         );
       })}
       {!rows.length && (
-        <p className="text-sm text-foreground-secondary">No entries.</p>
+        <p className="text-sm text-foreground-secondary">
+          Nothing has been added here yet.
+        </p>
       )}
       {!disabled && (
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() =>
+          onClick={() => {
+            const key = crypto.randomUUID();
+            if (layout) setExpanded(key);
             onChange([
               ...rows,
               {
-                key: crypto.randomUUID(),
+                key,
                 isNew: true,
                 values: Object.fromEntries(
                   fields
@@ -475,8 +646,8 @@ export function CatalogueRows({
                     .map((field) => [field.key, field.options?.[0]]),
                 ),
               },
-            ])
-          }
+            ]);
+          }}
         >
           <Plus className="size-4" aria-hidden="true" />
           {addLabel}

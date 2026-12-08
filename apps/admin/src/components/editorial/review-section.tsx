@@ -8,6 +8,7 @@ import type {
   WatchProviderOption,
 } from "@townhawll/content/editorial-contracts";
 import {
+  acceptedEditorialSubmission,
   editorialIssueStep,
   editorialMediaOptions,
   values,
@@ -100,8 +101,9 @@ export function ReviewSection({
   onStep: (step: number) => void;
   watchProviderOptions?: readonly WatchProviderOption[];
 }) {
+  const accepted = acceptedEditorialSubmission({ ...document, edits });
   const media = editorialMediaOptions(document.source).filter((option) =>
-    edits.selectedMedia.some(
+    accepted.selectedMedia.some(
       (s) => s.key === option.key && s.purpose === option.purpose,
     ),
   );
@@ -340,8 +342,8 @@ export function ReviewSection({
               .join(", ") || "None selected"}
           </p>
           <p>
-            People: {candidate.people.length} · Credits:{" "}
-            {values(candidate.credits).length}
+            People: {accepted.candidate.people.length} · Credits:{" "}
+            {values(accepted.candidate.credits).length}
           </p>
           <p>Companies: {values(candidate.companies).length}</p>
           <p>
@@ -350,6 +352,7 @@ export function ReviewSection({
               ...values(candidate.franchises),
               ...(edits.catalogueFranchises ?? []),
               ...(edits.externalFranchises ?? []),
+              ...(edits.manualFranchises ?? []),
             ]
               .map(({ name }) => name)
               .join(", ") || "None selected"}

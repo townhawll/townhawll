@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PermissionRequiredError } from "@townhawll/auth/permissions";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-r2";
 import {
   countCatalogueTitlesByStatus,
@@ -10,9 +11,12 @@ import {
   findPublishedCatalogueTitle,
   mutateCatalogueTitle,
   readCatalogueEditor,
+  searchCatalogueEntities,
 } from "./catalogue-editor.ts";
 import { executeCatalogueMediaAction } from "./catalogue-editor-media.ts";
 import { staffFixture } from "./fixtures.ts";
+import { checkCatalogueDuplicates } from "./repository.ts";
+import { handoff } from "./editorial/fixtures.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -110,6 +114,385 @@ async function variant(
 }
 
 describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
+  it("edits a shared biography only for authorized staff and detects edits from another title", async () => {
+    const { title, staff } = await fixture();
+    const { title: other } = await fixture();
+    const editor = staffFixture(staff.userId, ["CONTENT_EDITOR"]);
+    const person = await db.person.create({
+      data: { name: "Shared person", biography: "Original biography." },
+    });
+    await db.credit.createMany({
+      data: [title.id, other.id].map((titleId) => ({
+        type: "CAST",
+        titleId,
+        personId: person.id,
+      })),
+    });
+    const snapshot = await readCatalogueEditor(db, staff, title.id);
+    expect(snapshot.people).toMatchObject([
+      { id: person.id, biography: "Original biography." },
+    ]);
+    const change = (revision: string, personId = person.id) => ({
+      action: "save",
+      revision,
+      changes: {
+        personBiographies: [
+          {
+            personId,
+            revision: person.updatedAt.toISOString(),
+            biography: "Updated shared biography.",
+          },
+        ],
+      },
+    });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        editor,
+        title.id,
+        change(snapshot.revision),
+        requestId(),
+      ),
+    ).rejects.toBeInstanceOf(PermissionRequiredError);
+    const outsider = await db.person.create({
+      data: { name: "Unrelated person" },
+    });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        title.id,
+        change(snapshot.revision, outsider.id),
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    const saved = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      change(snapshot.revision),
+      requestId(),
+    );
+    expect(saved.people[0]?.biography).toBe("Updated shared biography.");
+    expect(
+      (await readCatalogueEditor(db, staff, other.id)).people[0]?.biography,
+    ).toBe("Updated shared biography.");
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        other.id,
+        change(other.updatedAt.toISOString()),
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "STALE" });
+    const audit = await db.adminAuditEvent.findFirstOrThrow({
+      where: {
+        action: "catalogue.person.biography_edited",
+        targetId: person.id,
+      },
+    });
+    expect(audit.changes).toEqual({ catalogueFields: ["biography"] });
+  });
+
+  it("adds a manual typed franchise without detaching existing groups and rejects a normalized duplicate", async () => {
+    const { title, staff, reader, marker } = await fixture();
+    const linked = await db.franchise.create({
+      data: { name: `Existing franchise ${marker}`, type: "SERIES" },
+    });
+    await db.titleFranchise.create({
+      data: { titleId: title.id, franchiseId: linked.id },
+    });
+    const name = `Manual universe ${marker}`;
+    const mutation = {
+      action: "save",
+      revision: title.updatedAt.toISOString(),
+      changes: {
+        franchises: [linked.id],
+        manualFranchises: [{ name, type: "SHARED_UNIVERSE" }],
+      },
+    };
+    await expect(
+      searchCatalogueEntities(db, staff, title.id, "franchise", name),
+    ).resolves.toEqual([]);
+    await expect(
+      mutateCatalogueTitle(db, reader, title.id, mutation, requestId()),
+    ).rejects.toBeInstanceOf(PermissionRequiredError);
+    const saved = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      mutation,
+      requestId(),
+    );
+    const created = saved.franchises.find((row) => row.name === name);
+    expect(created).toMatchObject({ name, type: "SHARED_UNIVERSE" });
+    expect(saved.franchises).toHaveLength(2);
+    const duplicate = `MANUAL-UNIVERSE ${marker}`;
+    expect(
+      await searchCatalogueEntities(
+        db,
+        staff,
+        title.id,
+        "franchise",
+        duplicate,
+      ),
+    ).toMatchObject([{ id: created?.id }]);
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        title.id,
+        {
+          action: "save",
+          revision: saved.revision,
+          changes: {
+            manualFranchises: [{ name: duplicate, type: "FRANCHISE" }],
+          },
+        },
+        requestId(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    expect(
+      (await readCatalogueEditor(db, staff, title.id)).franchises,
+    ).toHaveLength(2);
+    expect(
+      await db.franchiseProviderMapping.count({
+        where: { franchiseId: created!.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("deletes and restores with restricted permissions, revision checks and preserved title data", async () => {
+    const { title, staff, marker } = await fixture();
+    const providerId = String(randomInt(1_000_000, 2_000_000_000));
+    await db.titleProviderMapping.update({
+      where: {
+        provider_providerId: {
+          provider: "TMDB",
+          providerId: `movie:${marker}`,
+        },
+      },
+      data: { providerId: `movie:${providerId}` },
+    });
+    const editor = staffFixture(staff.userId, ["CONTENT_EDITOR"]);
+    const { asset, version } = await poster(title.id);
+    await variant(title.id, asset.id, version.id, "CARD");
+    await variant(title.id, asset.id, version.id, "MASTER");
+    const published = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      {
+        action: "publish",
+        revision: title.updatedAt.toISOString(),
+        confirmed: true,
+      },
+      requestId(),
+    );
+    const person = await db.person.create({
+      data: { name: "Shared portrait fixture" },
+    });
+    const credit = await db.credit.create({
+      data: { titleId: title.id, personId: person.id, type: "CAST" },
+    });
+    const portrait = await db.mediaAsset.create({
+      data: {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+      },
+    });
+    const sharedJob = await db.mediaAssetVersion.create({
+      data: {
+        id: randomUUID(),
+        mediaAssetId: portrait.id,
+        processingProfile: "portrait",
+        processingVersion: "v1",
+        dispatchAfter: new Date(),
+        selectionRevision: 0,
+      },
+    });
+    const ownedJob = await db.mediaAssetVersion.create({
+      data: {
+        id: randomUUID(),
+        mediaAssetId: asset.id,
+        processingProfile: "poster",
+        processingVersion: "v1",
+        dispatchAfter: new Date(),
+        selectionRevision: 0,
+        providerSourceUrl: source,
+      },
+    });
+    const mutation = {
+      action: "delete",
+      revision: published.revision,
+      confirmed: true,
+    };
+    await expect(
+      mutateCatalogueTitle(db, editor, title.id, mutation, requestId()),
+    ).rejects.toBeInstanceOf(PermissionRequiredError);
+    await db.mediaAssetVersion.update({
+      where: { id: ownedJob.id },
+      data: {
+        status: "PROCESSING",
+        claimToken: randomUUID(),
+        claimExpiresAt: new Date(Date.now() + 60000),
+      },
+    });
+    await expect(
+      mutateCatalogueTitle(db, staff, title.id, mutation, requestId()),
+    ).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    expect(await findPublishedCatalogueTitle(db, title.slug)).not.toBeNull();
+    await db.mediaAssetVersion.update({
+      where: { id: ownedJob.id },
+      data: { status: "PENDING", claimToken: null, claimExpiresAt: null },
+    });
+    const results = await Promise.allSettled(
+      [0, 1].map(() =>
+        mutateCatalogueTitle(db, staff, title.id, mutation, requestId()),
+      ),
+    );
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { code: "STALE" },
+    });
+    expect(await findPublishedCatalogueTitle(db, title.slug)).toBeNull();
+    expect(
+      (await listCatalogueTitles(db, staff, { q: title.title })).titles,
+    ).toEqual([]);
+    expect(
+      (
+        await listCatalogueTitles(db, staff, {
+          q: title.title,
+          visibility: "deleted",
+        })
+      ).titles[0]?.id,
+    ).toBe(title.id);
+    await expect(
+      readCatalogueEditor(db, staff, title.id),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const raw = await db.title.findUniqueOrThrow({ where: { id: title.id } });
+    expect(raw.deletedAt).not.toBeNull();
+    expect(raw.publicationStatus).toBe("DRAFT");
+    const candidate = handoff("MOVIE", providerId).candidate;
+    expect(
+      (
+        await checkCatalogueDuplicates(db, {
+          canonical: { title: title.title, type: "MOVIE" },
+          candidate,
+        })
+      ).exact,
+    ).toMatchObject([{ titleId: title.id, deleted: true }]);
+    expect(
+      await db.credit.findUnique({ where: { id: credit.id } }),
+    ).not.toBeNull();
+    expect(
+      await db.mediaAsset.findUnique({ where: { id: asset.id } }),
+    ).toMatchObject({ currentVersionId: version.id });
+    expect(
+      await db.mediaVariant.count({ where: { versionId: version.id } }),
+    ).toBe(2);
+    expect(
+      await db.mediaAssetVersion.findUnique({ where: { id: ownedJob.id } }),
+    ).toMatchObject({
+      status: "FAILED",
+      cleanupBlocked: true,
+      failureRetryable: false,
+      selectionRevision: null,
+      dispatchAfter: null,
+    });
+    expect(
+      await db.mediaAssetVersion.findUnique({ where: { id: sharedJob.id } }),
+    ).toMatchObject({
+      status: "PENDING",
+      dispatchAfter: sharedJob.dispatchAfter,
+      selectionRevision: 0,
+    });
+    const restore = {
+      action: "restore",
+      revision: raw.updatedAt.toISOString(),
+      confirmed: true,
+    };
+    await expect(
+      mutateCatalogueTitle(db, editor, title.id, restore, requestId()),
+    ).rejects.toBeInstanceOf(PermissionRequiredError);
+    const restored = await mutateCatalogueTitle(
+      db,
+      staff,
+      title.id,
+      restore,
+      requestId(),
+    );
+    expect(restored).toMatchObject({
+      id: title.id,
+      publicationStatus: "DRAFT",
+      credits: [{ id: credit.id }],
+    });
+    expect(await findPublishedCatalogueTitle(db, title.slug)).toBeNull();
+    expect(
+      (await listCatalogueTitles(db, staff, { q: title.title })).titles[0]?.id,
+    ).toBe(title.id);
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          targetId: title.id,
+          action: {
+            in: ["catalogue.title.deleted", "catalogue.title.restored"],
+          },
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it("returns saved title and classification fields while poster readiness updates at the same revision", async () => {
+    const { title, staff } = await fixture();
+    await db.title.update({
+      where: { id: title.id },
+      data: { originalTitle: "Original name", isAnime: true },
+    });
+    const asset = await db.mediaAsset.create({
+      data: { titleId: title.id, purpose: "POSTER", sourceType: "POSTER" },
+    });
+    const version = await db.mediaAssetVersion.create({
+      data: {
+        id: randomUUID(),
+        mediaAssetId: asset.id,
+        processingProfile: "poster",
+        processingVersion: "v1",
+        selectionRevision: 0,
+      },
+    });
+    const pending = await readCatalogueEditor(db, staff, title.id);
+    expect(pending.details).toMatchObject({
+      title: title.title,
+      originalTitle: "Original name",
+      isAnime: true,
+    });
+    expect(pending.posterPending).toBe(true);
+    expect(pending.posterUrl).toBeNull();
+    expect(pending.blockers).toContain("POSTER_REQUIRED");
+
+    await variant(title.id, asset.id, version.id, "CARD");
+    await variant(title.id, asset.id, version.id, "MASTER");
+    await db.$transaction([
+      db.mediaAssetVersion.update({
+        where: { id: version.id },
+        data: { status: "READY", activatedAt: new Date() },
+      }),
+      db.mediaAsset.update({
+        where: { id: asset.id },
+        data: { currentVersionId: version.id },
+      }),
+    ]);
+    const active = await readCatalogueEditor(db, staff, title.id);
+    expect(active.revision).toBe(pending.revision);
+    expect(active.posterPending).toBe(false);
+    expect(active.blockers).not.toContain("POSTER_REQUIRED");
+  });
+
   it("groups dashboard counts by type and publication status and excludes deleted titles", async () => {
     const { staff } = await fixture();
     const before = await countCatalogueTitlesByStatus(db, staff);

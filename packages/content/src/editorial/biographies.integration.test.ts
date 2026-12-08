@@ -479,7 +479,8 @@ describe.skipIf(!enabled)("biography PostgreSQL draft guarantees", () => {
       acceptedEditorialSubmission(prepared.document).candidate.people.find(
         (p) => p.identity.id === identity.id,
       )?.biography,
-    ).toMatchObject({ state: "missing" });
+    ).toMatchObject({ state: "known", value: existing.biography });
+    expect(prepared.document.biographyReviews).toBeUndefined();
     expect(await db.person.findUnique({ where: { id: existing.id } })).toEqual(
       existing,
     );

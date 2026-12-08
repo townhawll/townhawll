@@ -16,6 +16,19 @@ export const tabs = [
   "Media",
 ] as const;
 export type Tab = (typeof tabs)[number];
+export const tabDescriptions: Record<Tab, string> = {
+  Overview:
+    "Edit the displayed title, synopsis, original release date and age rating.",
+  Classification:
+    "Select genres and keywords that help people discover this title.",
+  People:
+    "Manage credited people and companies, and choose which contributors to feature.",
+  Relationships:
+    "Connect this title to a franchise or to other titles in the catalogue.",
+  Releases:
+    "Manage release information, technical details and regional availability.",
+  Media: "Manage artwork and choose the videos shown on the public title page.",
+};
 type SectionKey = Exclude<
   keyof CatalogueEditor,
   | "id"
@@ -27,10 +40,14 @@ type SectionKey = Exclude<
   | "ageRatingSource"
   | "blockers"
   | "incomingRelations"
+  | "posterUrl"
+  | "posterPending"
+  | "people"
 >;
 export type Section = {
   key: SectionKey;
   title: string;
+  description?: string;
   fields: readonly Field[];
   add?: string;
   ids?: boolean;
@@ -43,6 +60,10 @@ const list = (
   items: string,
   required = false,
 ): Field => ({ key, label, options: items.split(" "), required });
+const choices = (key: string, label: string, items: string): Field => ({
+  ...list(key, label, items, true),
+  kind: "choices",
+});
 const numeric = (key: string, label: string): Field => ({
   key,
   label,
@@ -77,16 +98,32 @@ export const sections: Record<Tab, readonly Section[]> = {
       key: "details",
       title: "Title details",
       fields: [
-        { key: "title", label: "Title", required: true },
-        { key: "originalTitle", label: "Original title" },
+        {
+          key: "title",
+          label: "Title",
+          required: true,
+          help: "The name shown in the catalogue.",
+        },
+        {
+          key: "originalTitle",
+          label: "Original title",
+          help: "The title in its original language, when different.",
+        },
         release,
-        { key: "isAnime", label: "Anime", kind: "checkbox" },
+        {
+          key: "isAnime",
+          label: "Anime",
+          kind: "checkbox",
+          help: "Enable for anime titles. Some genres and keywords require this.",
+        },
         { key: "overview", label: "Overview", kind: "long" },
       ],
     },
     {
       key: "aliases",
       title: "Alternate titles",
+      description:
+        "Add names used in other regions or languages so people can find this title.",
       add: "Add alternate title",
       fields: [
         { key: "name", label: "Alternate title", required: true },
@@ -98,7 +135,11 @@ export const sections: Record<Tab, readonly Section[]> = {
       title: "Age rating",
       fields: [
         list("normalizedAgeRating", "TownHawll rating", "3+ 7+ 13+ 16+ 18+"),
-        { key: "effectiveCertification", label: "Effective certification" },
+        {
+          key: "effectiveCertification",
+          label: "Source certification",
+          help: "The original rating code, such as PG-13 or PEGI 16.",
+        },
         {
           key: "effectiveCertificationCountry",
           label: "Certification country code",
@@ -112,25 +153,27 @@ export const sections: Record<Tab, readonly Section[]> = {
       key: "genres",
       title: "Genres",
       ids: true,
-      add: "Add genre",
-      fields: [entity("id", "Genre", "genre", "name")],
+      fields: [],
     },
     {
       key: "keywords",
       title: "Discovery keywords",
+      description:
+        "Add specific themes, settings or formats that describe this title.",
       ids: true,
-      add: "Add keyword",
-      fields: [entity("id", "Keyword", "keyword", "name")],
+      fields: [],
     },
   ],
   People: [
     {
       key: "credits",
       title: "Credits",
+      description:
+        "Find people in the catalogue or this title’s original import. Set featured order for people who should appear in the featured section.",
       add: "Add contributor",
       fields: [
         entity("personId", "Person", "person", "personName"),
-        list("type", "Credit type", "CAST CREW CREATOR", true),
+        choices("type", "Credit type", "CAST CREW CREATOR"),
         { key: "characterName", label: "Character" },
         { key: "job", label: "Job" },
         { key: "department", label: "Department" },
@@ -144,11 +187,10 @@ export const sections: Record<Tab, readonly Section[]> = {
       add: "Add company",
       fields: [
         entity("companyId", "Company", "company", "companyName"),
-        list(
+        choices(
           "role",
           "Role",
           "PRODUCTION_COMPANY STUDIO NETWORK DEVELOPER PUBLISHER",
-          true,
         ),
       ],
     },
@@ -157,21 +199,23 @@ export const sections: Record<Tab, readonly Section[]> = {
     {
       key: "franchises",
       title: "Franchises and collections",
-      ids: true,
+      description:
+        "Search TownHawll for an existing group. If there’s no match, add a franchise, series, or shared universe manually.",
       add: "Add franchise",
       fields: [entity("id", "Franchise", "franchise", "name")],
     },
     {
       key: "relations",
       title: "Related catalogue titles",
+      description:
+        "Describe how this title relates to the one you select. For example, choose Sequel if this title is the sequel.",
       add: "Add relationship",
       fields: [
         entity("targetTitleId", "Target title", "title", "targetTitleName"),
-        list(
+        choices(
           "type",
           "Relationship from this title",
           "RELATED SEQUEL PREQUEL SPIN_OFF REBOOT ADAPTATION DLC EXPANSION STANDALONE_EXPANSION EDITION REMAKE REMASTER",
-          true,
         ),
       ],
     },
@@ -179,7 +223,7 @@ export const sections: Record<Tab, readonly Section[]> = {
   Releases: [
     {
       key: "movie",
-      title: "Movie metadata",
+      title: "Movie release details",
       only: "MOVIE",
       fields: [
         status(
@@ -192,7 +236,7 @@ export const sections: Record<Tab, readonly Section[]> = {
     },
     {
       key: "series",
-      title: "Series metadata",
+      title: "Series broadcast details",
       only: "SERIES",
       fields: [
         status("UNKNOWN RETURNING ENDED CANCELED IN_PRODUCTION PLANNED"),
@@ -218,7 +262,7 @@ export const sections: Record<Tab, readonly Section[]> = {
     },
     {
       key: "game",
-      title: "Game metadata",
+      title: "Game release details",
       only: "GAME",
       fields: [
         list("releaseStatus", "Release status", gameStatus, true),
@@ -264,6 +308,8 @@ export const sections: Record<Tab, readonly Section[]> = {
     {
       key: "requirements",
       title: "System requirements",
+      description:
+        "Enter minimum and recommended specifications separately for each supported operating system.",
       only: "GAME",
       add: "Add requirements",
       fields: [
@@ -281,6 +327,8 @@ export const sections: Record<Tab, readonly Section[]> = {
     {
       key: "availability",
       title: "Where to watch",
+      description:
+        "Availability is regional. Add a separate entry for each provider, market and access option.",
       add: "Add watch provider",
       fields: [
         entity(
@@ -299,10 +347,17 @@ export const sections: Record<Tab, readonly Section[]> = {
     {
       key: "videos",
       title: "Videos",
+      description:
+        "Select Include on title to show a video. Choose one included video as the primary video.",
       add: "Add video",
       fields: [
         list("platform", "Platform", "YouTube Vimeo", true),
-        { key: "externalKey", label: "Video ID", required: true },
+        {
+          key: "externalKey",
+          label: "Video ID",
+          required: true,
+          help: "Enter the video identifier from YouTube or Vimeo.",
+        },
         list("type", "Type", "TRAILER TEASER GAMEPLAY OTHER", true),
         { key: "name", label: "Label" },
         { key: "languageCode", label: "Language code" },
@@ -345,6 +400,15 @@ export function serializeFields(fields: readonly Field[], data: Values) {
 
 export function sectionValue(section: Section, state: Values | EditableRow[]) {
   if (!Array.isArray(state)) return serializeFields(section.fields, state);
+  if (section.key === "franchises")
+    return {
+      franchises: state
+        .filter(({ values }) => !values.manualFranchise)
+        .map(({ values }) => values.id),
+      manualFranchises: state
+        .filter(({ values }) => values.manualFranchise)
+        .map(({ values }) => ({ name: values.name, type: values.type })),
+    };
   if (section.ids) return state.map((row) => row.values.id);
   return state.map(({ values }) => ({
     ...(values.id && { id: values.id }),

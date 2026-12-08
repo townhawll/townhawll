@@ -8,6 +8,7 @@ const filters = z.object({
   q: z.string().trim().max(150).default(""),
   type: z.enum(["MOVIE", "SERIES", "GAME"]).optional(),
   status: z.enum(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]).optional(),
+  visibility: z.enum(["active", "deleted"]).default("active"),
   provider: z.enum(["TMDB", "IGDB", "STEAM"]).optional(),
   franchise: z.string().trim().max(150).optional(),
   year: z.coerce.number().int().min(1800).max(9998).optional(),
@@ -58,11 +59,11 @@ export async function listCatalogueTitles(
   input: Partial<z.input<typeof filters>>,
 ) {
   requirePermission(staff.roles, PERMISSION.CONTENT_READ);
-  const { q, type, status, provider, franchise, year, sort, page } =
+  const { q, type, status, visibility, provider, franchise, year, sort, page } =
     filters.parse(input);
   const text = { contains: q, mode: "insensitive" } as const;
   const where: Prisma.TitleWhereInput = {
-    deletedAt: null,
+    deletedAt: visibility === "deleted" ? { not: null } : null,
     ...(type && { type }),
     ...(status && { publicationStatus: status }),
     ...(q && {
@@ -123,6 +124,8 @@ export async function listCatalogueTitles(
           partialReleaseDate: true,
           publicationStatus: true,
           reviewStatus: true,
+          deletedAt: true,
+          updatedAt: true,
           media: {
             where: {
               visibility: "PUBLIC",

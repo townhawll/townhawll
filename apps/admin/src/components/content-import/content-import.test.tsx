@@ -134,6 +134,26 @@ describe("content import presentation", () => {
   );
   it("blocks deleted, possible and truncated matches", () => {
     expect(catalogueStatus(result("HIDDEN", true))).toBe("Deleted");
+    const deleted = renderToStaticMarkup(
+      <QuickPreviewPanel
+        {...base}
+        state={{
+          status: "ready",
+          data: {
+            summary: selected.summary,
+            duplicates: result("HIDDEN", true),
+            workingDraft: { id: "stale-draft" },
+            checkedAt: "2026-10-23T00:00:00.000Z",
+          },
+        }}
+      />,
+    );
+    expect(deleted).toContain("View Deleted Title");
+    expect(deleted).toContain(
+      "/content/catalogue?visibility=deleted&amp;q=Stored+title",
+    );
+    expect(deleted).not.toContain("Resume Editorial Draft");
+    expect(deleted).not.toContain("Generate Draft");
     const possible = { ...clear, possible: result("DRAFT").exact };
     expect(catalogueStatus(possible)).toBe("Possible Match");
     expect(panel(possible)).toContain("Review Matches");

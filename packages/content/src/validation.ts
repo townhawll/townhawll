@@ -1,6 +1,7 @@
 import {
   catalogueFranchisesSchema,
   externalFranchisesSchema,
+  manualFranchisesSchema,
 } from "./franchise-contracts.ts";
 import {
   canonicalTaxonomySchema,
@@ -51,6 +52,7 @@ const submissionSchema = z
     candidate: sourceSchema,
     externalFranchises: externalFranchisesSchema.optional(),
     catalogueFranchises: catalogueFranchisesSchema.optional(),
+    manualFranchises: manualFranchisesSchema.optional(),
     canonicalTaxonomy: canonicalTaxonomySchema.default(emptyTaxonomySelection),
     manualWatchProviders: z
       .array(manualWatchAvailabilitySchema)

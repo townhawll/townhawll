@@ -146,8 +146,8 @@ priority.
 
 `edits.featuredCast` and `edits.featuredCrew` each store an ordered, unique list
 of provider-qualified person references. A person credited in both roles can be
-featured in both lists. The full cast/crew and distinct jobs remain intact.
-Editors can remove/reorder selections, add an individual recommendation or
+featured in both lists. The draft retains all provider candidates and distinct
+jobs. Editors can remove/reorder selections, add an individual recommendation or
 feature another credited person from person details. An explicit empty list
 remains empty. Older drafts without either field are not silently populated;
 recommendations remain individually addable. Resuming or regenerating an
@@ -156,12 +156,16 @@ receive no inferred individual contributors from companies.
 
 Saves validate person identities against the source and currently retained cast
 or crew credits for the corresponding list. Existing permission, ownership,
-revision and transactional audit rules apply. The accepted-content service
-carries `featuredCast` and `featuredCrew` separately from full credits so the
-catalogue writer can apply the reviewed order and retain the full credits.
-During contributor selection, no canonical person/title is written, no new
-database model is introduced and no provider request, model call or background
-job is needed to calculate recommendations.
+revision and transactional audit rules apply. Catalogue save writes only people
+selected in at least one featured list and only their credits in the selected
+group. It preserves distinct roles and jobs, with one rank per person and group.
+Portrait selections are eligible for processing only for these people. After
+import, the canonical People editor can search existing catalogue people and
+credited people from that title's original draft. Adding an imported person
+resolves their provider identity at save time. During contributor selection, no
+canonical person/title is written, no new database model is introduced and no
+provider request, model call or background job is needed to calculate
+recommendations.
 
 A series with only one regular season uses the title poster. For multiple
 seasons, season-poster choices appear below the main poster grid. Legacy
@@ -259,6 +263,18 @@ editorial draft to its canonical title. A replay returns that title. A failed
 write rolls back the catalogue changes and leaves the draft available to fix and
 resubmit. Imported titles start unpublished with approved review status.
 
+Staff with `content.delete` can delete a catalogue title and restore it from the
+Catalogue Library's **Deleted titles** view. Both actions check the title
+revision and record an audit event. Deletion hides the title from the public
+catalogue and normal admin listings while preserving its original ID, provider
+mappings, and linked records. Exact provider matches still block reimport.
+Restoration returns the same title as unpublished.
+
+Deletion cancels queued title and season artwork jobs. Staff can retry deletion
+after active processing and cleanup claims finish. The current artwork, shared
+portraits, and R2 objects are preserved. A cancelled replacement can be selected
+again after restoration.
+
 The title graph uses accepted field values and existing canonical relations.
 Selected artwork creates source references awaiting media processing. Selected
 videos include their editorial labels and primary choice. Partial release dates
@@ -317,7 +333,9 @@ decisions and safe IDs, never biography bodies.
 Exact provider mappings reuse existing catalogue biographies without rewriting
 them. The current Person model has no separate historical approval metadata, so
 all existing nonempty catalogue biographies are protected; the editor does not
-claim that their approval history is known. Corrections and accepted suggestions
+claim that their approval history is known. Unchanged text from an exact
+catalogue match satisfies review without a new approval action. Draft edits and
+new biographies still require acceptance. Corrections and accepted suggestions
 remain in the draft until catalogue save. That transaction initializes approved
 biographies for new people and preserves existing canonical Person records.
 

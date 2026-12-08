@@ -23,6 +23,7 @@ import {
   searchFranchises,
 } from "../../lib/franchise-actions";
 import type { EditorialAiState } from "@townhawll/ai/title-proposal";
+import { ManualFranchiseChoice } from "./manual-franchise-choice";
 
 function SpinOffLead({
   draftId,
@@ -210,6 +211,22 @@ export function FranchiseDiscovery({
   }
   const canonical = edits.catalogueFranchises ?? [];
   const external = edits.externalFranchises ?? [];
+  const manual = edits.manualFranchises ?? [];
+  const searchedName = query.trim();
+  const searchedKey = franchiseNameKey(searchedName);
+  const canAddManual =
+    results &&
+    searchedKey.length >= 2 &&
+    manual.length < 10 &&
+    ![
+      ...results.catalogue,
+      ...(results.provider ?? []),
+      ...groups,
+      ...selected,
+      ...external,
+      ...canonical,
+      ...manual,
+    ].some(({ name }) => franchiseNameKey(name) === searchedKey);
   const [adaptation, setAdaptation] = useState<
     Awaited<ReturnType<typeof franchiseAdaptation>> | "failed"
   >();
@@ -318,6 +335,7 @@ export function FranchiseDiscovery({
         <h4 className="text-sm font-medium">Selected franchises</h4>
         {!selected.length &&
           !canonical.length &&
+          !manual.length &&
           !edits.externalFranchises?.length && (
             <p className="mt-1 text-foreground-muted">
               None selected. Add a match below, or continue without one.
@@ -463,6 +481,45 @@ export function FranchiseDiscovery({
                     catalogueFranchises: canonical.filter(
                       (item) => item.id !== row.id,
                     ),
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          {manual.map((row) => (
+            <div
+              key={franchiseNameKey(row.name)}
+              className="flex flex-wrap items-center gap-2 py-1.5"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{row.name}</p>
+                <p className="text-foreground-muted">New TownHawll franchise</p>
+              </div>
+              <div className="w-36">
+                <SelectField
+                  label={`Franchise type for ${row.name}`}
+                  hideLabel
+                  value={row.type}
+                  options={franchiseTypeSchema.options}
+                  onChange={(type) =>
+                    onChange({
+                      ...edits,
+                      manualFranchises: manual.map((item) =>
+                        item === row ? { ...item, type } : item,
+                      ),
+                    })
+                  }
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  onChange({
+                    ...edits,
+                    manualFranchises: manual.filter((item) => item !== row),
                   })
                 }
               >
@@ -714,6 +771,18 @@ export function FranchiseDiscovery({
                 </Button>
               </div>
             ))}
+            {canAddManual && (
+              <ManualFranchiseChoice
+                key={searchedName}
+                name={searchedName}
+                onAdd={(type) =>
+                  onChange({
+                    ...edits,
+                    manualFranchises: [...manual, { name: searchedName, type }],
+                  })
+                }
+              />
+            )}
           </div>
         )}
       </section>

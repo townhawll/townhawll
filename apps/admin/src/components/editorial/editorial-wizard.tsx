@@ -625,7 +625,13 @@ export function EditorialWizard({
           Catalogue slug <code>{draft.importedTitle.slug}</code>
         </p>
         <MediaProcessingStatus draftId={draft.id} request={mutate} />
-        <Button variant="secondary" onClick={() => router.push("/content/new")}>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            router.push("/content/new");
+            router.refresh();
+          }}
+        >
           Back to Import Content
         </Button>
       </div>

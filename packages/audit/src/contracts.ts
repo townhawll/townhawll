@@ -135,6 +135,7 @@ export const auditChangesSchema = z.strictObject({
   publicationStatus: change(
     z.enum(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]),
   ).optional(),
+  deletedAt: change(z.iso.datetime()).optional(),
   catalogueFields: z
     .array(
       z

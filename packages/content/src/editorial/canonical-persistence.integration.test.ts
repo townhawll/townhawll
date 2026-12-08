@@ -4,9 +4,15 @@ import { providerMappingKey } from "@townhawll/integrations/identity";
 import { mediaCandidateKey } from "@townhawll/integrations/selection";
 import type { MediaCandidate } from "@townhawll/integrations/contracts";
 import { staffFixture } from "../fixtures.ts";
+import {
+  mutateCatalogueTitle,
+  readCatalogueEditor,
+  searchCatalogueEntities,
+} from "../catalogue-editor.ts";
 import { createEditorialService } from "./service.ts";
 import { createEditorialRepository } from "./repository.ts";
 import { contributorHandoff } from "./contributors.fixtures.ts";
+import { searchCatalogueFranchises } from "./franchise-discovery.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { handoff } from "./fixtures.ts";
 import {
@@ -50,6 +56,77 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("saves an explicitly chosen manual franchise and rejects concurrent normalized name duplicates", async () => {
+    const { staff, service } = await setup();
+    const suffix = externalId();
+    const name = `Universe ${suffix}`;
+    const variant = `UNIVERSE-${suffix}`;
+    async function prepare(franchiseName: string) {
+      const source = handoff("MOVIE", externalId());
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const saved = await repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 7,
+          edits: {
+            ...draft.document.edits,
+            manualFranchises: [
+              { name: franchiseName, type: "SHARED_UNIVERSE" },
+            ],
+            changes: {
+              title: {
+                isAnime: editorialField(
+                  false,
+                  source.candidate.title.mappings[0]!,
+                ),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      expect(
+        (await repository.get(staff, draft.id)).document.edits.manualFranchises,
+      ).toEqual([{ name: franchiseName, type: "SHARED_UNIVERSE" }]);
+      const ready = await service.review(
+        { action: "review", id: draft.id, revision: saved.revision },
+        randomUUID(),
+      );
+      expect(ready.review.ready).toBe(true);
+      return { action: "submit", id: draft.id, revision: ready.draft.revision };
+    }
+    const requests = [await prepare(name), await prepare(variant)];
+    const results = await Promise.allSettled(
+      requests.map((input) => service.submit(input, randomUUID())),
+    );
+    const winner = results.find((result) => result.status === "fulfilled");
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { code: "FRANCHISE_NAME_EXISTS" },
+    });
+    const matches = await searchCatalogueFranchises(db, name);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.type).toBe("SHARED_UNIVERSE");
+    expect(await searchCatalogueFranchises(db, variant)).toEqual(matches);
+    expect(
+      await db.titleFranchise.findMany({
+        where: { franchiseId: matches[0]!.id },
+      }),
+    ).toEqual([{ franchiseId: matches[0]!.id, titleId: winner!.value.id }]);
+    expect(
+      await db.franchiseProviderMapping.count({
+        where: { franchiseId: matches[0]!.id },
+      }),
+    ).toBe(0);
+    await expect(prepare(name)).rejects.toMatchObject({
+      code: "FRANCHISE_NAME_EXISTS",
+    });
   });
 
   it("reserves hero, season and shared-person profiles without replacing an existing portrait", async () => {
@@ -287,11 +364,23 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         },
       },
     });
+    const otherTitle = await db.title.create({
+      data: {
+        title: "Shared director fixture",
+        slug: `shared-director-${externalId()}`,
+        type: "MOVIE",
+        credits: {
+          create: { personId: existing.id, type: "CREW", job: "Director" },
+        },
+      },
+    });
     const source = contributorHandoff(
       "MOVIE",
       [
         { id: directorId, job: "Director" },
         { id: actorId, job: null, type: "CAST", order: 3, character: "Hero" },
+        { id: actorId, job: null, type: "CAST", order: 4, character: "Double" },
+        { id: actorId, job: "Writer" },
         { id: unfeaturedId, job: "Sound" },
       ],
       externalId(),
@@ -311,6 +400,24 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       "Unaccepted provider biography.",
       source.candidate.people[2]!.provenance,
     );
+    const portrait = (index: number): MediaCandidate => {
+      const person = source.candidate.people[index]!;
+      return {
+        owner: { kind: "PERSON", identity: person.identity },
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerAssetId: `/${person.identity.id}.jpg`,
+        sourceUrl: `https://image.tmdb.org/t/p/original/${person.identity.id}.jpg`,
+        width: 640,
+        height: 960,
+        languageCode: null,
+        provenance: person.provenance,
+      };
+    };
+    for (const index of [1, 2]) {
+      const person = source.candidate.people[index]!;
+      person.media = editorialField([portrait(index)], person.provenance);
+    }
     const franchise = {
       identity: {
         provider: "TMDB",
@@ -364,6 +471,10 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       featuredCrew: [source.candidate.people[0]!.identity],
       selectedMedia: [
         { key: mediaCandidateKey(selectedPoster), purpose: "POSTER" as const },
+        ...[1, 2].map((index) => ({
+          key: mediaCandidateKey(portrait(index)),
+          purpose: "PERSON_IMAGE" as const,
+        })),
       ],
       customVideos: [
         {
@@ -421,21 +532,16 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       },
       randomUUID(),
     );
-    let revision = saved.revision;
-    for (const person of source.candidate.people.slice(0, 2)) {
-      revision = (
-        await repository.biography(
-          staff,
-          {
-            id: draft.id,
-            revision,
-            identity: person.identity,
-            decision: "ACCEPTED",
-          },
-          randomUUID(),
-        )
-      ).revision;
-    }
+    const { revision } = await repository.biography(
+      staff,
+      {
+        id: draft.id,
+        revision: saved.revision,
+        identity: actor.identity,
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
     const checked = await service.review(
       { action: "review", id: draft.id, revision },
       randomUUID(),
@@ -446,6 +552,9 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       id: draft.id,
       revision: checked.draft.revision,
     };
+    expect((await repository.list(staff)).map(({ id }) => id)).toContain(
+      draft.id,
+    );
     const other = await setup();
     await expect(
       other.service.submit(intent, randomUUID()),
@@ -456,11 +565,28 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         randomUUID(),
       ),
     ).rejects.toMatchObject({ code: "CONFLICT" });
+    await db.person.update({
+      where: { id: existing.id },
+      data: { biography: null },
+    });
+    await expect(service.submit(intent, randomUUID())).rejects.toMatchObject({
+      code: "NOT_READY",
+    });
+    await db.person.update({
+      where: { id: existing.id },
+      data: { biography: existing.biography },
+    });
     const [first, second] = await Promise.all([
       service.submit(intent, randomUUID()),
       service.submit(intent, randomUUID()),
     ]);
     expect(second).toEqual(first);
+    expect((await repository.list(staff)).map(({ id }) => id)).not.toContain(
+      draft.id,
+    );
+    expect((await repository.get(staff, draft.id)).importedTitle).toEqual(
+      first,
+    );
     const persisted = await db.title.findUniqueOrThrow({
       where: { id: first.id },
       include: {
@@ -501,7 +627,7 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       person: { biography: existing.biography },
     });
     expect(
-      persisted.credits.find((credit) => credit.type === "CAST"),
+      persisted.credits.find((credit) => credit.characterName === "Hero"),
     ).toMatchObject({
       type: "CAST",
       characterName: "Hero",
@@ -515,12 +641,50 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       },
     });
     expect(
-      persisted.credits.find((credit) => credit.job === "Sound"),
+      persisted.credits.find((credit) => credit.characterName === "Double"),
     ).toMatchObject({
-      job: "Sound",
+      type: "CAST",
+      displayOrder: 4,
       featuredOrder: null,
-      person: { biography: null },
     });
+    expect(
+      persisted.credits.some(
+        (credit) => credit.job === "Sound" || credit.job === "Writer",
+      ),
+    ).toBe(false);
+    expect(
+      await db.personProviderMapping.findUnique({
+        where: {
+          provider_providerPersonId: {
+            provider: "TMDB",
+            providerPersonId: unfeaturedId,
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await db.mediaAsset.findMany({
+        where: {
+          providerAssetId: {
+            in: [portrait(1).providerAssetId!, portrait(2).providerAssetId!],
+          },
+        },
+        select: {
+          providerAssetId: true,
+          versions: { select: { processingProfile: true } },
+        },
+      }),
+    ).toEqual([
+      {
+        providerAssetId: portrait(1).providerAssetId,
+        versions: [{ processingProfile: "portrait" }],
+      },
+    ]);
+    expect(
+      (await repository.get(staff, draft.id)).document.source.people.map(
+        ({ identity }) => identity.id,
+      ),
+    ).toContain(unfeaturedId);
     expect(
       await db.mediaAsset.findMany({
         where: { titleId: first.id },
@@ -557,9 +721,13 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     expect((await service.get(draft.id, randomUUID())).importedTitle).toEqual(
       first,
     );
-    expect(await service.mediaStatus(draft.id, randomUUID())).toMatchObject({
-      posterReady: false,
-      items: [{ purpose: "POSTER", state: "QUEUED", canRetry: false }],
+    const mediaStatus = await service.mediaStatus(draft.id, randomUUID());
+    expect(mediaStatus.posterReady).toBe(false);
+    expect(
+      mediaStatus.items.find(({ purpose }) => purpose === "POSTER"),
+    ).toMatchObject({
+      state: "QUEUED",
+      canRetry: false,
     });
     const artwork = await db.mediaAssetVersion.findFirstOrThrow({
       where: { asset: { titleId: first.id, purpose: "POSTER" } },
@@ -577,11 +745,10 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     await expect(
       other.service.retryMedia(draft.id, artwork.id, randomUUID()),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const retry = await service.retryMedia(draft.id, artwork.id, randomUUID());
     expect(
-      await service.retryMedia(draft.id, artwork.id, randomUUID()),
-    ).toMatchObject({
-      items: [{ operationId: artwork.id, state: "QUEUED" }],
-    });
+      retry.items.find(({ operationId }) => operationId === artwork.id),
+    ).toMatchObject({ state: "QUEUED" });
     await expect(
       service.retryMedia(draft.id, artwork.id, randomUUID()),
     ).rejects.toMatchObject({ code: "MEDIA_RETRY_UNAVAILABLE" });
@@ -606,11 +773,14 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       service.replaceMedia({ ...replacement, revision: 1 }, randomUUID()),
     ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
     const changed = await service.replaceMedia(replacement, randomUUID());
-    expect(changed.items[0]).toMatchObject({
+    const replacementPoster = changed.items.find(
+      ({ purpose }) => purpose === "POSTER",
+    );
+    expect(replacementPoster).toMatchObject({
       state: "QUEUED",
       selectedPreviewUrl: expect.stringContaining("unselected.jpg") as string,
     });
-    expect(changed.items[0]?.operationId).not.toBe(artwork.id);
+    expect(replacementPoster?.operationId).not.toBe(artwork.id);
     expect(
       await db.mediaAssetVersion.findUniqueOrThrow({
         where: { id: artwork.id },
@@ -644,6 +814,94 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         randomUUID(),
       ),
     ).rejects.toMatchObject({ code: "IMPORTED" });
+
+    const results = await searchCatalogueEntities(
+      db,
+      staff,
+      first.id,
+      "person",
+      unfeaturedId,
+    );
+    const imported = results.find(({ id }) => id.startsWith("imported:"));
+    expect(imported).toMatchObject({ name: `Person ${unfeaturedId}` });
+    const current = await readCatalogueEditor(db, staff, first.id);
+    const credits = current.credits
+      .filter(({ personId }) => personId !== existing.id)
+      .map(({ personName: _name, ...credit }) => credit);
+    const sound = {
+      type: "CREW",
+      characterName: null,
+      job: "Sound",
+      department: "Sound",
+      displayOrder: null,
+      featuredOrder: 0,
+    };
+    const save = (personId: string) => ({
+      action: "save",
+      revision: current.revision,
+      changes: { credits: [...credits, { ...sound, personId }] },
+    });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        first.id,
+        save("imported:999999"),
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    const updated = await mutateCatalogueTitle(
+      db,
+      staff,
+      first.id,
+      save(imported!.id),
+      randomUUID(),
+    );
+    const added = updated.credits.find(({ job }) => job === "Sound");
+    expect(
+      updated.people.find(({ id }) => id === added?.personId)?.portraitUrl,
+    ).toBe(`https://image.tmdb.org/t/p/w185/${unfeaturedId}.jpg`);
+    expect(added).toMatchObject({
+      type: "CREW",
+      department: "Sound",
+      featuredOrder: 0,
+    });
+    expect(
+      await db.person.findUniqueOrThrow({ where: { id: added!.personId } }),
+    ).toMatchObject({ biography: null });
+    expect(
+      await db.mediaAsset.count({ where: { personId: added!.personId } }),
+    ).toBe(0);
+    expect(
+      await db.credit.count({
+        where: { titleId: first.id, personId: existing.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.credit.count({
+        where: { titleId: otherTitle.id, personId: existing.id },
+      }),
+    ).toBe(1);
+    expect(
+      await db.person.findUniqueOrThrow({ where: { id: existing.id } }),
+    ).toMatchObject({ biography: existing.biography });
+    await mutateCatalogueTitle(
+      db,
+      staffFixture(staff.userId, ["ADMIN"]),
+      first.id,
+      {
+        action: "delete",
+        confirmed: true,
+        revision: updated.revision,
+      },
+      randomUUID(),
+    );
+    expect(
+      await repository.active(staff, source.candidate.title.identity),
+    ).toBeNull();
+    expect((await repository.get(staff, draft.id)).importedTitle).toMatchObject(
+      { id: first.id, deleted: true },
+    );
   });
 
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
@@ -654,10 +912,18 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         type === "SERIES"
           ? contributorHandoff(
               type,
-              [{ id: externalId(), job: "Creator", type: "CREATOR" }],
+              [
+                { id: externalId(), job: "Creator", type: "CREATOR" },
+                { id: externalId(), job: "Writer" },
+                { id: externalId(), job: null, type: "CAST" },
+              ],
               externalId(),
             )
-          : handoff(type, externalId());
+          : contributorHandoff(
+              type,
+              [{ id: externalId(), job: "Director" }],
+              externalId(),
+            );
       const provider = source.candidate.title.mappings[0]!;
       const providerOverview = "A small town follows a long-running mystery.";
       if (type === "MOVIE")
@@ -681,6 +947,13 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         source.candidate.title.overview = editorialField(
           providerOverview,
           provider,
+        );
+      const featuredCrew =
+        type === "SERIES" ? source.candidate.people.slice(0, 2).reverse() : [];
+      for (const person of featuredCrew)
+        person.biography = editorialField(
+          "An approved series contributor biography.",
+          person.provenance,
         );
       if (type === "SERIES")
         source.candidate.seasons = editorialField(
@@ -794,7 +1067,8 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
           currentStep: 7,
           edits: {
             ...draft.document.edits,
-            featuredCrew: [],
+            featuredCast: [],
+            featuredCrew: featuredCrew.map(({ identity }) => identity),
             ...(type === "SERIES"
               ? { overviewSelection: { source: "PROVIDER", operationId: null } }
               : type === "MOVIE"
@@ -852,14 +1126,29 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         },
         randomUUID(),
       );
+      let revision = saved.revision;
+      for (const { identity } of featuredCrew) {
+        revision = (
+          await repository.biography(
+            staff,
+            {
+              id: draft.id,
+              revision,
+              identity,
+              decision: "ACCEPTED",
+            },
+            randomUUID(),
+          )
+        ).revision;
+      }
       await expect(
         service.submit(
-          { action: "submit", id: draft.id, revision: saved.revision },
+          { action: "submit", id: draft.id, revision },
           randomUUID(),
         ),
       ).rejects.toMatchObject({ code: "NOT_READY" });
       const checked = await service.review(
-        { action: "review", id: draft.id, revision: saved.revision },
+        { action: "review", id: draft.id, revision },
         randomUUID(),
       );
       expect(checked.review.errors).toEqual([]);
@@ -912,13 +1201,32 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       expect(Boolean(record.series)).toBe(type === "SERIES");
       expect(Boolean(record.game)).toBe(type === "GAME");
       expect(record.seasons).toHaveLength(type === "SERIES" ? 1 : 0);
-      expect(record.credits).toHaveLength(type === "SERIES" ? 1 : 0);
+      expect(record.credits).toHaveLength(type === "SERIES" ? 2 : 0);
       if (type === "SERIES")
-        expect(record.credits[0]).toMatchObject({
+        expect(
+          record.credits.find(({ type }) => type === "CREATOR"),
+        ).toMatchObject({
           type: "CREATOR",
           job: "Creator",
-          featuredOrder: null,
+          featuredOrder: 1,
         });
+      if (type === "SERIES")
+        expect(
+          record.credits.find(({ job }) => job === "Writer")?.featuredOrder,
+        ).toBe(0);
+      for (const person of source.candidate.people.filter(
+        (person) => !featuredCrew.includes(person),
+      ))
+        expect(
+          await db.personProviderMapping.findUnique({
+            where: {
+              provider_providerPersonId: {
+                provider: person.identity.provider,
+                providerPersonId: person.identity.id,
+              },
+            },
+          }),
+        ).toBeNull();
       if (type === "GAME") {
         expect(record.gamePlatforms[0]?.releaseDate?.toISOString()).toBe(
           "2020-03-01T00:00:00.000Z",

@@ -1,9 +1,36 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Select } from "@townhawll/ui";
+import { FilterSelect } from "../filter-select";
 import { SelectField } from "./fields";
 
 describe("custom admin dropdowns", () => {
+  it.each([
+    [undefined, "All types", ""],
+    ["MOVIE", "Movies", "MOVIE"],
+  ])(
+    "renders catalogue filter %s with its GET form value",
+    (defaultValue, label, value) => {
+      const html = renderToStaticMarkup(
+        <form>
+          <FilterSelect
+            label="Type"
+            name="type"
+            defaultValue={defaultValue}
+            options={[
+              { value: "", label: "All types" },
+              { value: "MOVIE", label: "Movies" },
+            ]}
+          />
+        </form>,
+      );
+      expect(html).toContain('role="combobox"');
+      expect(html).toContain(`>${label}</span>`);
+      expect(html).toMatch(
+        new RegExp(`<input(?=[^>]*name="type")(?=[^>]*value="${value}")[^>]*>`),
+      );
+    },
+  );
   it("renders a labelled combobox with the selected label before hydration", () => {
     const html = renderToStaticMarkup(
       <SelectField

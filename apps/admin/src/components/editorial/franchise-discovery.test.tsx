@@ -249,6 +249,86 @@ it("shows an inline message when saving blocks franchise discovery", async () =>
   }
 });
 
+it("requires a search before adding a manual typed franchise and hides the option for an existing match", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const draft = initialEditorialDocument(handoff("MOVIE"));
+  const provenance = draft.source.title.mappings[0]!;
+  draft.source.keywords = editorialField(
+    [
+      {
+        identity: { provider: "TMDB", entity: "keyword", id: "1" },
+        name: "Example Cinematic Universe",
+        provenance,
+      },
+    ],
+    provenance,
+  );
+  const onChange = vi.fn<(edits: EditorialEdits) => void>();
+  searchFranchises
+    .mockResolvedValueOnce({ catalogue: [], provider: [] })
+    .mockResolvedValueOnce({
+      catalogue: [
+        {
+          id: "franchise",
+          name: "EXAMPLE CINEMATIC UNIVERSE",
+          type: "SHARED_UNIVERSE",
+        },
+      ],
+      provider: [],
+    });
+  const click = (label: string) =>
+    act(async () => {
+      const button = [...container.querySelectorAll("button")].find(
+        (item) => item.textContent === label,
+      );
+      expect(button).toBeDefined();
+      button!.click();
+      await Promise.resolve();
+    });
+  try {
+    await act(async () => {
+      root.render(
+        <form>
+          <FranchiseDiscovery
+            draftId={crypto.randomUUID()}
+            document={draft}
+            candidate={materializeEditorial(draft)}
+            edits={draft.edits}
+            onChange={onChange}
+          />
+        </form>,
+      );
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain("Add manually");
+    await click("Search for franchise");
+    expect(container.textContent).toContain("Add manually");
+    await act(async () => {
+      const select = container.querySelector("select")!;
+      select.value = "SHARED_UNIVERSE";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await click("Add manually");
+    expect(onChange.mock.lastCall?.[0].manualFranchises).toEqual([
+      {
+        name: "Example Cinematic Universe",
+        type: "SHARED_UNIVERSE",
+      },
+    ]);
+    await click("Search for franchise");
+    expect(container.textContent).toContain("EXAMPLE CINEMATIC UNIVERSE");
+    expect(container.textContent).not.toContain("Add manually");
+  } finally {
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  }
+});
+
 it("hides dismissed leads from a new proposal and lets editors restore them", () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");

@@ -109,7 +109,17 @@ export function withEditorialPerson(
           document.edits.clearedBiographies?.some(
             (identity) => providerIdentityKey(identity) === key,
           )) ||
-        JSON.stringify(correction[field]) !== JSON.stringify(old[field])
+        (JSON.stringify(correction[field]) !== JSON.stringify(old[field]) &&
+          !(
+            field === "biography" &&
+            correction.biography.state === "known" &&
+            old.biography.state === "known" &&
+            correction.biography.evidence.includes(
+              "TOWNHAWLL_EXISTING_PERSON",
+            ) &&
+            old.biography.evidence.includes("TOWNHAWLL_EXISTING_PERSON") &&
+            correction.biography.value === old.biography.value
+          ))
       ) {
         // Assign field by field so the public person contract stays strongly typed.
         if (field === "name") merged.name = correction.name;
@@ -454,16 +464,32 @@ export function biographyIsAccepted(
   person: EditorialCandidate["people"][number],
 ) {
   const input = biographyInputField(document, person);
+  if (input.state !== "known" || !input.value.trim()) return false;
+  const key = providerIdentityKey(person.identity);
+  const review = document.biographyReviews?.find(
+    (review) => providerIdentityKey(review.identity) === key,
+  );
+  if (review?.decision === "REJECTED") return false;
+  if (review?.decision === "ACCEPTED" && review.text === input.value.trim())
+    return true;
+  return biographyReusesCatalogue(document, person, input);
+}
+
+export function biographyReusesCatalogue(
+  document: EditorialDocument,
+  person: EditorialCandidate["people"][number],
+  input = biographyInputField(document, person),
+) {
+  if (input.state !== "known" || !input.value.trim()) return false;
+  const key = providerIdentityKey(person.identity);
+  const matched = document.personDetails?.find(
+    (row) =>
+      row.existingPersonId && providerIdentityKey(row.person.identity) === key,
+  )?.person.biography;
   return (
-    input.state === "known" &&
-    !!input.value.trim() &&
-    !!document.biographyReviews?.some(
-      (review) =>
-        providerIdentityKey(review.identity) ===
-          providerIdentityKey(person.identity) &&
-        review.decision === "ACCEPTED" &&
-        review.text === input.value.trim(),
-    )
+    matched?.state === "known" &&
+    matched.evidence.includes("TOWNHAWLL_EXISTING_PERSON") &&
+    matched.value.trim() === input.value.trim()
   );
 }
 export function acceptedPersonBiography(
@@ -507,7 +533,10 @@ function initializeBiographyInputs(
       biography =
         input.state === "known" &&
         !input.evidence.some(
-          (value) => value === "EDITORIAL_EDIT" || value === "BIOGRAPHY_INPUT",
+          (value) =>
+            value === "EDITORIAL_EDIT" ||
+            value === "BIOGRAPHY_INPUT" ||
+            value === "TOWNHAWLL_EXISTING_PERSON",
         )
           ? {
               ...input,
@@ -794,6 +823,7 @@ export function selectEditorialMedia(
     ? without
     : [...without, { key: option.key, purpose: option.purpose }];
 }
+
 /** Draft saves enforce structure/ownership of references, while allowing unfinished editorial content. */
 export function validateEditorialEdits(
   document: EditorialDocument,
@@ -1021,12 +1051,30 @@ export function validateEditorialEdits(
     throw new EditorialDraftError("INVALID_INPUT");
   return edits;
 }
-/** Only explicitly retained media references cross the accepted-content boundary. */
+/** Project the reviewed contributors and media without removing draft evidence. */
 export function acceptedEditorialSubmission(document: EditorialDocument) {
   const source = materializeEditorial(document),
     edits = currentEditorialEdits(document),
-    keys = new Set(edits.selectedMedia.map((s) => s.key)),
     videos = new Set(edits.selectedVideos);
+  const contributorKeys = (members: ReturnType<typeof selectedFeaturedCast>) =>
+    new Set(members.map(({ person }) => providerIdentityKey(person.identity)));
+  const cast = contributorKeys(
+    selectedFeaturedCast(source, edits.featuredCast),
+  );
+  const crew = contributorKeys(
+    selectedFeaturedCrew(source, edits.featuredCrew),
+  );
+  const people = source.people.filter(({ identity }) => {
+    const key = providerIdentityKey(identity);
+    return cast.has(key) || crew.has(key);
+  });
+  const portraits = new Set(
+    people.flatMap(({ media }) => values(media).map(mediaCandidateKey)),
+  );
+  const selectedMedia = edits.selectedMedia.filter(
+    ({ key, purpose }) => purpose !== "PERSON_IMAGE" || portraits.has(key),
+  );
+  const keys = new Set(selectedMedia.map(({ key }) => key));
   const images = (
     field: CandidateField<MediaCandidate[]>,
   ): CandidateField<MediaCandidate[]> =>
@@ -1041,6 +1089,7 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
     canonical: { ...edits.canonical, type: source.title.type },
     externalFranchises: edits.externalFranchises ?? [],
     catalogueFranchises: edits.catalogueFranchises ?? [],
+    manualFranchises: edits.manualFranchises ?? [],
     canonicalTaxonomy: edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
     manualWatchProviders: edits.manualWatchProviders ?? [],
     candidate: {
@@ -1058,7 +1107,18 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
               }
             : source.title.videos,
       },
-      people: source.people.map((p) => ({
+      credits:
+        source.credits.state === "known"
+          ? {
+              ...source.credits,
+              value: source.credits.value.filter((credit) =>
+                (credit.type === "CAST" ? cast : crew).has(
+                  providerIdentityKey(credit.personIdentity),
+                ),
+              ),
+            }
+          : source.credits,
+      people: people.map((p) => ({
         ...p,
         biography: acceptedPersonBiography(document, p),
         media: images(p.media),
@@ -1077,7 +1137,7 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
     ...(document.gameSupplement
       ? { gameSupplement: document.gameSupplement }
       : {}),
-    selectedMedia: edits.selectedMedia,
+    selectedMedia,
     selectedVideos: edits.primaryVideoKey
       ? [
           edits.primaryVideoKey,

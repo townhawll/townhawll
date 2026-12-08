@@ -6,6 +6,7 @@ import { catalogueAdmin } from "@townhawll/content/catalogue-admin";
 import { loadAppEnvironment } from "@townhawll/config/server-env";
 import { requireCurrentPermission } from "@/lib/current-staff";
 import { CanonicalCatalogueEditor } from "@/components/catalogue/catalogue-editor";
+import { taxonomyManagement } from "@/lib/taxonomy-management";
 
 export const metadata = { title: "Catalogue title | TownHawll Admin" };
 
@@ -32,9 +33,12 @@ export default async function CatalogueTitlePage({
     <CanonicalCatalogueEditor
       key={title.id}
       initial={title}
+      taxonomy={(await taxonomyManagement.vocabulary()).terms}
       canEdit={staff.permissions.has(PERMISSION.CONTENT_UPDATE)}
+      canEditBiography={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
       canReview={staff.permissions.has(PERMISSION.EDITORIAL_MANAGE)}
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
+      canDelete={staff.permissions.has(PERMISSION.CONTENT_DELETE)}
       publicUrl={
         new URL(`/title/${encodeURIComponent(title.slug)}`, APP_URL).href
       }

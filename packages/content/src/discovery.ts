@@ -190,15 +190,21 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
     ): Promise<QuickPreview> {
       return run("check", requestId, signal, async (staff) => {
         const summary = sources.verify(source, staff.userId);
-        const workingDraft = await dependencies.findWorkingDraft?.(
-          staff,
-          summary.identity,
-          requestId,
+        const matches = await duplicates(
+          summaryDuplicateInput(summary),
+          signal,
         );
+        const workingDraft = matches.exact.length
+          ? null
+          : await dependencies.findWorkingDraft?.(
+              staff,
+              summary.identity,
+              requestId,
+            );
         return {
           ...(workingDraft ? { workingDraft: { id: workingDraft.id } } : {}),
           summary,
-          duplicates: await duplicates(summaryDuplicateInput(summary), signal),
+          duplicates: matches,
           checkedAt: new Date(now()).toISOString(),
         };
       });
@@ -219,17 +225,19 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           throw new CatalogueDiscoveryError("INVALID_INPUT");
         const decision = parsed.data.distinctTitle;
         const summary = sources.verify(source, staff.userId);
-        const working = await dependencies.findWorkingDraft?.(
-          staff,
-          summary.identity,
-          requestId,
-        );
-        if (working)
-          return { status: "draft", draftId: working.id, reused: true };
         const initial = await duplicates(
           summaryDuplicateInput(summary),
           signal,
         );
+        const working = initial.exact.length
+          ? null
+          : await dependencies.findWorkingDraft?.(
+              staff,
+              summary.identity,
+              requestId,
+            );
+        if (working)
+          return { status: "draft", draftId: working.id, reused: true };
         if (blocked(initial, decision))
           return {
             status: "blocked",

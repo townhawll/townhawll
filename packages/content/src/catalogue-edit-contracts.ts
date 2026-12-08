@@ -9,6 +9,7 @@ import {
 } from "@townhawll/integrations/catalogue-candidates";
 import { z } from "zod";
 import { parseEditorialVideoUrl } from "./editorial/policy.ts";
+import { manualFranchisesSchema } from "./franchise-contracts.ts";
 
 export const catalogueTitleId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export const catalogueEntityKinds = [
@@ -160,7 +161,7 @@ export const catalogueEdit = z.strictObject({
     .array(
       z.strictObject({
         ...row,
-        personId: id,
+        personId: z.union([id, z.string().regex(/^imported:\d{1,6}$/)]),
         type: z.enum(["CAST", "CREW", "CREATOR"]),
         characterName: text,
         job: text,
@@ -187,6 +188,17 @@ export const catalogueEdit = z.strictObject({
     .max(100)
     .optional(),
   franchises: z.array(id).max(100).optional(),
+  personBiographies: z
+    .array(
+      z.strictObject({
+        personId: id,
+        revision: catalogueRevision,
+        biography: z.string().trim().min(1).max(100000).nullable(),
+      }),
+    )
+    .max(100)
+    .optional(),
+  manualFranchises: manualFranchisesSchema.optional(),
   relations: z
     .array(
       z.strictObject({
@@ -305,7 +317,7 @@ export const catalogueMutation = z.discriminatedUnion("action", [
     changes: catalogueEdit,
   }),
   z.strictObject({
-    action: z.enum(["approve", "publish", "unpublish"]),
+    action: z.enum(["approve", "publish", "unpublish", "delete", "restore"]),
     revision: catalogueRevision,
     confirmed: z.literal(true),
   }),

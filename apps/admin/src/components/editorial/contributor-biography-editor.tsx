@@ -4,6 +4,7 @@ import { providerIdentityKey } from "@townhawll/integrations/identity";
 import {
   biographyInputField,
   biographyIsAccepted,
+  biographyReusesCatalogue,
   biographyNeedsPreparation,
   editPersonBiography,
 } from "@townhawll/content/editorial";
@@ -32,7 +33,9 @@ export function ContributorBiographyEditor({
     input = biographyInputField(working, person),
     text = input.state === "known" ? input.value : "",
     accepted = biographyIsAccepted(working, person),
+    reused = accepted && biographyReusesCatalogue(working, person, input),
     preparing =
+      !reused &&
       biographiesPreparing &&
       biographyNeedsPreparation(working, person.identity),
     proposal = document.biographies?.find(
@@ -62,30 +65,34 @@ export function ContributorBiographyEditor({
           {preparing
             ? "Preparing biography…"
             : accepted
-              ? "Accepted"
+              ? reused
+                ? "Reused"
+                : "Accepted"
               : "Not accepted"}
           {!preparing &&
-            (catalogue
+            (catalogue || reused
               ? " · Catalogue biography"
               : proposal?.quality === "SHORT"
                 ? " · Short introduction"
                 : "")}
         </span>
-        <Button
-          variant="secondary"
-          disabled={
-            biographiesPreparing ||
-            accepted ||
-            !text.trim() ||
-            !onReviewBiography
-          }
-          onClick={() => {
-            if (!biographiesPreparing)
-              void onReviewBiography?.(person.identity, "ACCEPTED");
-          }}
-        >
-          {accepted ? "Accepted" : "Accept biography"}
-        </Button>
+        {!reused && (
+          <Button
+            variant="secondary"
+            disabled={
+              biographiesPreparing ||
+              accepted ||
+              !text.trim() ||
+              !onReviewBiography
+            }
+            onClick={() => {
+              if (!biographiesPreparing)
+                void onReviewBiography?.(person.identity, "ACCEPTED");
+            }}
+          >
+            {accepted ? "Accepted" : "Accept biography"}
+          </Button>
+        )}
       </div>
       {!preparing && !text.trim() && (
         <p className="text-xs text-foreground-muted">

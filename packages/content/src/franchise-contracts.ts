@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { franchiseTypeSchema } from "@townhawll/integrations/catalogue-candidates";
+import { franchiseNameKey } from "./editorial/franchise-evidence.ts";
 
 import {
   providerIdentitySchema,
@@ -35,4 +36,24 @@ export const catalogueFranchisesSchema = z
   .refine(
     (rows) => new Set(rows.map((row) => row.id)).size === rows.length,
     "Duplicate franchise.",
+  );
+
+export const manualFranchisesSchema = z
+  .array(
+    z.strictObject({
+      name: z
+        .string()
+        .trim()
+        .min(2)
+        .max(100)
+        .refine((name) => franchiseNameKey(name).length >= 2),
+      type: franchiseTypeSchema,
+    }),
+  )
+  .max(10)
+  .refine(
+    (rows) =>
+      new Set(rows.map(({ name }) => franchiseNameKey(name))).size ===
+      rows.length,
+    "Duplicate franchise name.",
   );

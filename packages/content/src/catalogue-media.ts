@@ -421,14 +421,80 @@ export function catalogueArtworkRetryWhere(
 }
 
 export async function retryCatalogueArtwork(
-  tx: MediaDatabase & Pick<PrismaClient, "catalogueMediaControl">,
+  tx: Prisma.TransactionClient,
   asset: Prisma.MediaAssetWhereInput,
   operationId: string,
 ) {
   if (!(await catalogueMediaEnabled(tx, "INGESTION"))) return null;
+  // Share the asset lock with title deletion and other lifecycle operations.
+  await tx.$queryRaw`
+    SELECT a.id FROM media_assets a
+    JOIN media_asset_versions v ON v.media_asset_id = a.id
+    WHERE v.id = ${operationId} FOR UPDATE OF a`;
   const now = new Date();
   return tx.mediaAssetVersion.updateMany({
     where: { id: operationId, asset, ...catalogueArtworkRetryWhere(now) },
     data: { dispatchAfter: now },
   });
+}
+
+/** Called inside the title transaction, after locking the title. Shared portraits are independent. */
+export async function cancelDeletedTitleArtwork(
+  tx: Prisma.TransactionClient,
+  titleId: string,
+) {
+  const assets = await tx.$queryRaw<{ id: string }[]>`
+    SELECT a.id FROM media_assets a
+    WHERE a.title_id = ${titleId} OR a.season_id IN (
+      SELECT id FROM seasons WHERE series_title_id = ${titleId}
+    )
+    ORDER BY a.id FOR UPDATE OF a`;
+  const ids = assets.map(({ id }) => id);
+  if (!ids.length) return true;
+
+  // Claims and retry delivery update version rows directly. Lock them before deciding.
+  await tx.$queryRaw`
+    SELECT v.id FROM media_asset_versions v JOIN media_assets a ON a.id = v.media_asset_id
+    WHERE a.title_id = ${titleId} OR a.season_id IN (
+      SELECT id FROM seasons WHERE series_title_id = ${titleId}
+    )
+    ORDER BY v.id FOR UPDATE OF v`;
+  const busy = await tx.mediaAssetVersion.count({
+    where: {
+      mediaAssetId: { in: ids },
+      OR: [
+        { status: "DELETING" },
+        { status: "PROCESSING", claimExpiresAt: { gt: new Date() } },
+      ],
+    },
+  });
+  if (busy) return false;
+
+  await tx.mediaAssetVersion.updateMany({
+    where: {
+      mediaAssetId: { in: ids },
+      activatedAt: null,
+      status: { in: ["PENDING", "PROCESSING", "READY", "FAILED"] },
+      OR: [
+        { selectionRevision: { not: null } },
+        { dispatchAfter: { not: null } },
+      ],
+    },
+    data: {
+      status: "FAILED",
+      selectionRevision: null,
+      dispatchAfter: null,
+      claimToken: null,
+      claimExpiresAt: null,
+      cleanupBlocked: true,
+      failureStage: "lifecycle",
+      failureMessage: "TITLE_DELETED",
+      failureRetryable: false,
+    },
+  });
+  await tx.mediaAsset.updateMany({
+    where: { id: { in: ids } },
+    data: { lifecycleRevision: { increment: 1 } },
+  });
+  return true;
 }

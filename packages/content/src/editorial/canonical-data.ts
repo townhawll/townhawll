@@ -18,6 +18,10 @@ import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { originalReleaseYear, normalizeTitleSlugName } from "../title-slugs.ts";
 import { EditorialDraftError, type EditorialDocument } from "./contracts.ts";
 import {
+  createManualCatalogueFranchise,
+  findCatalogueFranchiseByName,
+} from "./franchise-discovery.ts";
+import {
   editorialRequirements,
   editorialSeasonPromotion,
   values,
@@ -172,30 +176,7 @@ async function persistPeople(
   for (const person of candidate.people) {
     const key = providerIdentityKey(person.identity);
     if (!referenced.has(key)) continue;
-    const mapping = {
-      provider: person.identity.provider,
-      providerPersonId: person.identity.id,
-    };
-    const existing = await tx.personProviderMapping.findUnique({
-      where: { provider_providerPersonId: mapping },
-      select: { personId: true },
-    });
-    const id =
-      existing?.personId ??
-      (
-        await tx.person.create({
-          data: {
-            name: person.name,
-            biography: known(person.biography) ?? null,
-            birthday: date(known(person.birthday)),
-            deathday: date(known(person.deathday)),
-            placeOfBirth: known(person.placeOfBirth) ?? null,
-            mappings: { create: mapping },
-          },
-          select: { id: true },
-        })
-      ).id;
-    personIds.set(key, id);
+    personIds.set(key, await resolveCataloguePerson(tx, person));
   }
   const ranks = {
     CAST: new Map(
@@ -235,6 +216,33 @@ async function persistPeople(
   });
   if (credits.length) await tx.credit.createMany({ data: credits });
   return personIds;
+}
+
+export async function resolveCataloguePerson(
+  tx: Tx,
+  person: Candidate["people"][number],
+) {
+  const mapping = {
+    provider: person.identity.provider,
+    providerPersonId: person.identity.id,
+  };
+  const existing = await tx.personProviderMapping.findUnique({
+    where: { provider_providerPersonId: mapping },
+    select: { personId: true },
+  });
+  if (existing) return existing.personId;
+  const created = await tx.person.create({
+    data: {
+      name: person.name,
+      biography: known(person.biography) ?? null,
+      birthday: date(known(person.birthday)),
+      deathday: date(known(person.deathday)),
+      placeOfBirth: known(person.placeOfBirth) ?? null,
+      mappings: { create: mapping },
+    },
+    select: { id: true },
+  });
+  return created.id;
 }
 
 async function persistGroups(
@@ -320,10 +328,7 @@ async function persistGroups(
       franchiseIds.add(existing.franchiseId);
       continue;
     }
-    const sameName = await tx.franchise.findFirst({
-      where: { name: { equals: group.name, mode: "insensitive" } },
-      select: { id: true },
-    });
+    const sameName = await findCatalogueFranchiseByName(tx, group.name);
     if (sameName) throw new EditorialDraftError("IMPORT_RELATION_CONFLICT");
     franchiseIds.add(
       (
@@ -337,6 +342,12 @@ async function persistGroups(
         })
       ).id,
     );
+  }
+  // The import transaction already holds the catalogue taxonomy lock, serializing group creation.
+  for (const row of submission.manualFranchises ?? []) {
+    const group = await createManualCatalogueFranchise(tx, row);
+    if (!group) throw new EditorialDraftError("FRANCHISE_NAME_EXISTS");
+    franchiseIds.add(group.id);
   }
   if (franchiseIds.size)
     await tx.titleFranchise.createMany({

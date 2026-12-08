@@ -1,6 +1,7 @@
 import {
   catalogueFranchisesSchema,
   externalFranchisesSchema,
+  manualFranchisesSchema,
 } from "../franchise-contracts.ts";
 import { canonicalTaxonomySchema } from "../taxonomy/index.ts";
 import { z } from "zod";
@@ -180,6 +181,7 @@ export const editorialEditsSchema = z.strictObject({
   // Array order is editorial rank; explicit empty arrays must remain empty.
   externalFranchises: externalFranchisesSchema.optional(),
   catalogueFranchises: catalogueFranchisesSchema.optional(),
+  manualFranchises: manualFranchisesSchema.optional(),
   dismissedFranchiseLeads: z
     .array(z.string().min(1).max(300))
     .max(1000)
@@ -371,7 +373,7 @@ export interface EditorialDraft {
   createdAt: string;
   updatedAt: string;
   document: EditorialDocument;
-  importedTitle?: { id: string; title: string; slug: string };
+  importedTitle?: { id: string; title: string; slug: string; deleted?: true };
 }
 export interface EditorialDraftSummary {
   id: string;
@@ -381,7 +383,6 @@ export interface EditorialDraftSummary {
   revision: number;
   currentStep: number;
   updatedAt: string;
-  imported?: boolean;
 }
 export interface EditorialReview {
   errors: ImportValidationIssue[];
@@ -507,6 +508,8 @@ export const EDITORIAL_ERRORS = {
   IMPORTED: "This draft has already been saved to the catalogue.",
   IMPORT_RELATION_CONFLICT:
     "A selected relationship conflicts with the catalogue. Recheck the selected identities, franchise names and types before submitting again.",
+  FRANCHISE_NAME_EXISTS:
+    "This franchise name is already in use. Search for it and select the existing record instead.",
   IMPORT_DUPLICATE:
     "This provider identity is already in the catalogue, or another import is in progress. Check for an existing title before retrying.",
 } as const;

@@ -52,9 +52,10 @@ async function respond(
       code: string,
       message: string,
       blockers?: readonly string[],
+      fieldPath?: readonly (string | number)[],
     ) =>
       Response.json(
-        { ok: false, code, error: message, blockers },
+        { ok: false, code, error: message, blockers, fieldPath },
         { status, headers },
       );
     if (
@@ -76,6 +77,7 @@ async function respond(
         error.code,
         error.message,
         error.blockers,
+        error.fieldPath,
       );
     if (error instanceof EditorialDraftError)
       return reply(
@@ -165,7 +167,7 @@ export function POST(request: Request, context: Context) {
       typeof input === "object" &&
       input !== null &&
       "action" in input &&
-      ["save", "approve", "publish", "unpublish"].some(
+      ["save", "approve", "publish", "unpublish", "delete", "restore"].some(
         (action) => action === input.action,
       );
     if (isContent) {
@@ -174,9 +176,11 @@ export function POST(request: Request, context: Context) {
         const issue = mutation.error.issues[0];
         throw new CatalogueEditError(
           "INVALID_EDIT",
-          issue
-            ? `${issue.path.join(" · ")} — ${issue.message}`
-            : "Check the values and try again.",
+          issue?.message ?? "Check the values and try again.",
+          undefined,
+          issue?.path.map((part) =>
+            typeof part === "symbol" ? part.toString() : part,
+          ),
         );
       }
       return catalogueAdmin.mutate(staff, titleId, mutation.data, requestId);

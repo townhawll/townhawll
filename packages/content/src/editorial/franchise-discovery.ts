@@ -9,6 +9,9 @@ import { values } from "./document.ts";
 import { franchiseEvidence, franchiseNameKey } from "./franchise-evidence.ts";
 
 type Database = typeof import("@townhawll/db").db;
+type FranchiseRow = Awaited<
+  ReturnType<Database["franchise"]["findFirstOrThrow"]>
+>;
 
 export async function discoverGameAdaptation(
   source: EditorialDocument["source"],
@@ -111,6 +114,16 @@ export async function validateFranchiseSelections(
     ...(field?.state === "known" ? field.value : []),
     ...(document.edits.externalFranchises ?? []),
   ];
+  const selectedNames = new Set(
+    [...selected, ...external].map(({ name }) => franchiseNameKey(name)),
+  );
+  for (const { name } of document.edits.manualFranchises ?? []) {
+    if (
+      selectedNames.has(franchiseNameKey(name)) ||
+      (await findCatalogueFranchiseByName(database, name))
+    )
+      throw new EditorialDraftError("FRANCHISE_NAME_EXISTS");
+  }
   const ids = new Set(selected.map((row) => row.id));
   if (selected.length) {
     const rows = await database.franchise.findMany({
@@ -146,16 +159,40 @@ export async function validateFranchiseSelections(
   }
 }
 
+export async function findCatalogueFranchiseByName(
+  database: Pick<Database, "$queryRaw">,
+  name: string,
+) {
+  const [row] = await database.$queryRaw<FranchiseRow[]>`
+    SELECT id, name, type FROM franchises
+    WHERE catalogue_duplicate_name_key(name) = catalogue_duplicate_name_key(${name})
+    ORDER BY id LIMIT 1`;
+  return row;
+}
+
+/** Called inside a catalogue write transaction holding the taxonomy lock. */
+export async function createManualCatalogueFranchise(
+  tx: Pick<Database, "$queryRaw" | "franchise">,
+  franchise: Pick<FranchiseRow, "name" | "type">,
+) {
+  if (await findCatalogueFranchiseByName(tx, franchise.name)) return null;
+  return tx.franchise.create({ data: franchise, select: { id: true } });
+}
+
 export async function searchCatalogueFranchises(
   database: Database,
   query: string,
 ) {
-  return database.franchise.findMany({
+  const exact = await findCatalogueFranchiseByName(database, query);
+  const matches = await database.franchise.findMany({
     where: { name: { contains: query, mode: "insensitive" } },
     select: { id: true, name: true, type: true },
     take: 20,
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
+  return exact
+    ? [exact, ...matches.filter(({ id }) => id !== exact.id)].slice(0, 20)
+    : matches;
 }
 
 export async function discoverFranchiseMembers(

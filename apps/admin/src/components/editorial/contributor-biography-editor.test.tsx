@@ -277,7 +277,7 @@ describe("featured biography review", () => {
     expect(button("Accept biography").disabled).toBe(false);
     expect(container.textContent).toContain("Not accepted");
   });
-  it("reuses catalogue text in the input but still requires an explicit acceptance", async () => {
+  it("reuses an exact catalogue match and asks for acceptance only after editing", async () => {
     const doc = fixture(),
       p = doc.source.people[0]!;
     p.biography = {
@@ -287,7 +287,8 @@ describe("featured biography review", () => {
       provenance: p.provenance,
       evidence: ["TOWNHAWLL_EXISTING_PERSON"],
     };
-    await update(() =>
+    doc.personDetails = [{ person: p, existingPersonId: "canonical-person" }];
+    const render = () =>
       root.render(
         <ContributorBiographyEditor
           person={p}
@@ -296,13 +297,19 @@ describe("featured biography review", () => {
           onChange={vi.fn()}
           onReviewBiography={vi.fn()}
         />,
-      ),
-    );
+      );
+    await update(render);
     expect(container.querySelector("textarea")?.value).toBe(
       "Shared catalogue biography.",
     );
+    expect(container.textContent).toContain("Reused · Catalogue biography");
+    expect(container.textContent).not.toContain("Accept biography");
+    doc.edits.changes.people = [
+      { ...p, biography: editorialField("Edited wording.", p.provenance) },
+    ];
+    await update(render);
     expect(button("Accept biography").disabled).toBe(false);
-    expect(container.textContent).toContain("Catalogue biography");
+    expect(container.textContent).toContain("Not accepted");
   });
   it("keeps blank biographies saveable as drafts and disables accepting an empty value", async () => {
     const doc = fixture(),
