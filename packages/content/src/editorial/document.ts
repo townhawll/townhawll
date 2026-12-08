@@ -824,6 +824,68 @@ export function selectEditorialMedia(
     : [...without, { key: option.key, purpose: option.purpose }];
 }
 
+/** Resolve optional artwork per owner, retaining an explicit choice or exclusion. */
+export function optionalEditorialArtwork(
+  source: EditorialCandidate,
+  edits: EditorialEdits,
+) {
+  const seasons = new Set(
+    values(source.seasons)
+      .filter(({ seasonNumber }) => seasonNumber > 0)
+      .map(({ identity }) => providerIdentityKey(identity)),
+  );
+  const excluded = new Set(edits.excludedArtworkSlots);
+  const selected = new Set(edits.selectedMedia.map(({ key }) => key));
+  const choices = new Map<string, EditorialMediaOption>();
+  for (const option of editorialMediaOptions(source)) {
+    const { image, slot, purpose } = option;
+    if (
+      !option.eligible ||
+      excluded.has(slot) ||
+      !isSupportedMediaSource(image) ||
+      !!URL.parse(image.sourceUrl)?.hash ||
+      image.owner.identity.provider !== "TMDB" ||
+      image.provenance.identity.provider !== "TMDB" ||
+      !(
+        (image.owner.kind === "PERSON" && purpose === "PERSON_IMAGE") ||
+        (image.owner.kind === "SEASON" &&
+          purpose === "POSTER" &&
+          (selected.has(option.key) ||
+            seasons.has(providerIdentityKey(image.owner.identity))))
+      )
+    )
+      continue;
+    if (!choices.has(slot) || selected.has(option.key))
+      choices.set(slot, option);
+  }
+  return [...choices.values()];
+}
+
+export function toggleOptionalEditorialArtwork(
+  edits: EditorialEdits,
+  option: EditorialMediaOption,
+  options: readonly EditorialMediaOption[],
+  isSelected: boolean,
+): EditorialEdits {
+  const selectedMedia = edits.selectedMedia.filter(
+    (selection) =>
+      !options.some(
+        ({ slot, key }) => slot === option.slot && key === selection.key,
+      ),
+  );
+  const exclusions = (edits.excludedArtworkSlots ?? []).filter(
+    (slot) => slot !== option.slot,
+  );
+  return {
+    ...edits,
+    selectedMedia: isSelected
+      ? selectedMedia
+      : [...selectedMedia, { key: option.key, purpose: option.purpose }],
+    excludedArtworkSlots: isSelected
+      ? [...exclusions, option.slot]
+      : exclusions,
+  };
+}
 /** Draft saves enforce structure/ownership of references, while allowing unfinished editorial content. */
 export function validateEditorialEdits(
   document: EditorialDocument,
@@ -922,7 +984,11 @@ export function validateEditorialEdits(
     const option = options.find(
       (o) => o.key === selected.key && o.purpose === selected.purpose,
     );
-    if (!option?.eligible || slots.has(option.slot))
+    if (
+      !option?.eligible ||
+      slots.has(option.slot) ||
+      edits.excludedArtworkSlots?.includes(option.slot)
+    )
       throw new EditorialDraftError("INVALID_INPUT");
     slots.add(option.slot);
   }
@@ -1074,6 +1140,16 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
   const selectedMedia = edits.selectedMedia.filter(
     ({ key, purpose }) => purpose !== "PERSON_IMAGE" || portraits.has(key),
   );
+  const selectedKeys = new Set(selectedMedia.map(({ key }) => key));
+  for (const { key, purpose } of optionalEditorialArtwork(source, edits)) {
+    if (selectedMedia.length >= 100) break;
+    if (
+      selectedKeys.has(key) ||
+      (purpose === "PERSON_IMAGE" && !portraits.has(key))
+    )
+      continue;
+    selectedMedia.push({ key, purpose });
+  }
   const keys = new Set(selectedMedia.map(({ key }) => key));
   const images = (
     field: CandidateField<MediaCandidate[]>,

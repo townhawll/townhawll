@@ -25,7 +25,12 @@ import {
   type replaceArtworkRequest,
   type rollbackArtworkRequest,
 } from "./contracts.ts";
-import { editorialMediaOptions, materializeEditorial } from "./document.ts";
+import {
+  currentEditorialEdits,
+  editorialMediaOptions,
+  materializeEditorial,
+  optionalEditorialArtwork,
+} from "./document.ts";
 
 type ReplaceRequest = z.infer<typeof replaceArtworkRequest>;
 type RollbackRequest = z.infer<typeof rollbackArtworkRequest>;
@@ -194,6 +199,124 @@ export async function readEditorialArtwork(
 
 export type EditorialArtwork = Awaited<ReturnType<typeof readEditorialArtwork>>;
 
+export async function processMissingCatalogueArtwork(
+  db: PrismaClient,
+  staff: StaffContext,
+  titleId: string,
+  document: EditorialDocument,
+  requestId: string,
+) {
+  if (!canManageArtwork(staff, false))
+    throw new EditorialDraftError("FORBIDDEN");
+  const choices = optionalEditorialArtwork(
+    materializeEditorial(document),
+    currentEditorialEdits(document),
+  );
+  return db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
+      if (
+        !(await tx.title.findFirst({
+          where: { id: titleId, deletedAt: null },
+          select: { id: true },
+        }))
+      )
+        throw new EditorialDraftError("NOT_FOUND");
+      if (!(await catalogueMediaEnabled(tx, "INGESTION")))
+        throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
+      const [seasons, people] = await Promise.all([
+        (await hasMultipleCatalogueSeasons(tx, titleId))
+          ? tx.season.findMany({
+              where: {
+                seriesTitleId: titleId,
+                media: { none: { purpose: "POSTER" } },
+              },
+              select: {
+                id: true,
+                providerMappings: {
+                  where: { provider: "TMDB" },
+                  select: { providerId: true },
+                },
+              },
+            })
+          : [],
+        canManageArtwork(staff, true)
+          ? tx.person.findMany({
+              where: {
+                credits: { some: { titleId, featuredOrder: { not: null } } },
+                media: { none: { purpose: "PERSON_IMAGE" } },
+              },
+              select: {
+                id: true,
+                mappings: {
+                  where: { provider: "TMDB" },
+                  select: { providerPersonId: true },
+                },
+              },
+            })
+          : [],
+      ]);
+      const owners = new Map<string, { personId?: string; seasonId?: string }>([
+        ...seasons.flatMap(({ id, providerMappings }) =>
+          providerMappings.map(
+            ({ providerId }) =>
+              [`TMDB:${providerId}`, { seasonId: id }] as const,
+          ),
+        ),
+        ...people.flatMap(({ id, mappings }) =>
+          mappings.map(
+            ({ providerPersonId }) =>
+              [`TMDB:person:${providerPersonId}`, { personId: id }] as const,
+          ),
+        ),
+      ]);
+      const work = choices.flatMap(({ image, purpose }) => {
+        const owner = owners.get(providerIdentityKey(image.owner.identity));
+        return owner ? [{ owner, image, purpose }] : [];
+      });
+      work.sort((a, b) =>
+        (a.owner.personId ?? a.owner.seasonId ?? "").localeCompare(
+          b.owner.personId ?? b.owner.seasonId ?? "",
+        ),
+      );
+      let queued = 0;
+      for (const { owner, image, purpose } of work.slice(0, 100)) {
+        const result = await reserveSelectedArtwork(
+          tx,
+          {
+            ...owner,
+            purpose,
+            provider: image.provenance.identity.provider,
+            providerAssetId: image.providerAssetId,
+            providerSourceUrl: image.sourceUrl,
+            sourceType: image.sourceType,
+            sourceWidth: image.width,
+            sourceHeight: image.height,
+            selectionReason: "Process missing artwork",
+          },
+          { assetId: null, revision: null, selectionId: null },
+        );
+        if (result?.outcome !== "QUEUED") continue;
+        queued++;
+        await appendAuditEvent(tx, {
+          actorId: staff.userId,
+          actorRoles: [...staff.roles],
+          action: "catalogue.media.selection_changed",
+          targetType: "title",
+          targetId: titleId,
+          result: "SUCCESS",
+          requestId,
+          changes: {
+            mediaVersionId: { before: null, after: result.operationId },
+          },
+        });
+      }
+      return queued;
+    },
+    { timeout: 15_000 },
+  );
+}
+
 export const manualArtworkRequest = z.strictObject({
   action: z.literal("manualMedia"),
   purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE"]),
@@ -334,6 +457,14 @@ export async function requestCatalogueArtworkRetry(
   if (!hasPermission(staff.roles, PERMISSION.CONTENT_UPDATE))
     throw new EditorialDraftError("FORBIDDEN");
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
+    if (
+      !(await tx.title.findFirst({
+        where: { id: titleId, deletedAt: null },
+        select: { id: true },
+      }))
+    )
+      throw new EditorialDraftError("NOT_FOUND");
     const version = await tx.mediaAssetVersion.findFirst({
       where: { id: operationId, asset: catalogueArtworkForTitle(titleId) },
       select: { asset: { select: { personId: true } } },
@@ -381,6 +512,7 @@ export async function replaceEditorialArtwork(
   if (!canManageArtwork(staff, kind === "PERSON"))
     throw new EditorialDraftError("FORBIDDEN");
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
     const title = await tx.title.findFirst({
       where: { id: titleId, deletedAt: null },
       select: { id: true },

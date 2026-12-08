@@ -6,7 +6,8 @@ import {
   editorialField,
   editPersonBiography,
   editorialMediaOptions,
-  selectEditorialMedia,
+  optionalEditorialArtwork,
+  toggleOptionalEditorialArtwork,
   values,
   editorialPersonPortrait,
 } from "@townhawll/content/editorial";
@@ -43,6 +44,7 @@ export function PeopleEditor({
       detailHeading.current?.focus();
   }, [selected]);
   const options = editorialMediaOptions(document.source);
+  const portraitChoices = optionalEditorialArtwork(document.source, edits);
   const people = candidate.people.filter((p) =>
     p.name.toLowerCase().includes(filter.toLowerCase()),
   );
@@ -238,9 +240,14 @@ export function PeopleEditor({
             {!!images.length && (
               <div className="space-y-2">
                 <h4 className="text-xs text-foreground-secondary">Portrait</h4>
+                <p className="text-xs text-foreground-muted">
+                  The default portrait is processed for featured contributors.
+                  Choose another image or click the selected image to exclude
+                  it.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {images.slice(0, portraitLimit).map((option) => {
-                    const active = edits.selectedMedia.some(
+                    const active = portraitChoices.some(
                       (s) => s.key === option.key,
                     );
                     return (
@@ -251,14 +258,14 @@ export function PeopleEditor({
                         aria-pressed={active}
                         className={`w-16 cursor-pointer rounded-md border p-1 focus-visible:outline-2 focus-visible:outline-accent ${active ? "border-accent" : "border-border-subtle"}`}
                         onClick={() =>
-                          onChange({
-                            ...edits,
-                            selectedMedia: selectEditorialMedia(
-                              edits.selectedMedia,
+                          onChange(
+                            toggleOptionalEditorialArtwork(
+                              edits,
                               option,
                               options,
+                              active,
                             ),
-                          })
+                          )
                         }
                       >
                         <PreviewImage

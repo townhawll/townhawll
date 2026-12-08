@@ -190,6 +190,7 @@ export function MediaProcessingStatus({
     image: NonNullable<Artwork["activeImage"]>;
   }>();
   const [error, setError] = useState<string>();
+  const [feedback, setFeedback] = useState<string>();
   const [working, setWorking] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const [history, setHistory] = useState<{
@@ -241,8 +242,18 @@ export function MediaProcessingStatus({
   async function change(assetId: string, body: object) {
     setWorking(assetId);
     setError(undefined);
+    setFeedback(undefined);
     try {
-      setResult(await request<EditorialArtwork>({ ...body, id: draftId }));
+      const updated = await request<
+        EditorialArtwork & { queuedMissingArtwork?: number }
+      >({ ...body, id: draftId });
+      setResult(updated);
+      if (updated.queuedMissingArtwork !== undefined)
+        setFeedback(
+          updated.queuedMissingArtwork
+            ? `Queued ${updated.queuedMissingArtwork} artwork jobs.`
+            : "No eligible missing artwork was found in the original import.",
+        );
       setHistory(undefined);
       setRefresh((value) => value + 1);
     } catch (cause) {
@@ -563,11 +574,27 @@ export function MediaProcessingStatus({
               }
             />
           ))}
+          {feedback && (
+            <p role="status" className="text-sm text-foreground-secondary">
+              {feedback}
+            </p>
+          )}
           {allowProviderUrl && !!result.missingArtwork?.length && (
             <details className="space-y-2 text-sm">
               <summary className="cursor-pointer">
                 Add missing season or contributor artwork
               </summary>
+              <EditorButton
+                variant="secondary"
+                disabled={!!working}
+                onClick={() =>
+                  void change("missing-artwork", {
+                    action: "processMissingArtwork",
+                  })
+                }
+              >
+                Process missing artwork
+              </EditorButton>
               {result.missingArtwork.map(({ id, purpose, label }) => (
                 <ArtworkPicker
                   key={id}

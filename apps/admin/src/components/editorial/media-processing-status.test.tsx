@@ -8,6 +8,63 @@ import type {
 } from "@townhawll/content/editorial-media";
 import { MediaProcessingStatus } from "./media-processing-status";
 
+it("queues retained artwork in bulk without requiring a source URL", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const calls = vi.fn();
+  const request = <T,>(body: object) => {
+    calls(body);
+    const status: EditorialArtwork = {
+      posterReady: false,
+      items: [],
+      additions: [],
+      missingArtwork: [
+        { id: "person", purpose: "PERSON_IMAGE", label: "Actor" },
+      ],
+    };
+    const output =
+      "action" in body && body.action === "processMissingArtwork"
+        ? { ...status, missingArtwork: [], queuedMissingArtwork: 1 }
+        : status;
+    return Promise.resolve(output as T);
+  };
+  const update = (run: () => void) =>
+    act(() => {
+      run();
+      return Promise.resolve();
+    });
+  try {
+    await update(() =>
+      root.render(
+        <MediaProcessingStatus
+          draftId="title"
+          request={request}
+          allowProviderUrl
+        />,
+      ),
+    );
+    const button = [...container.querySelectorAll("button")].find(
+      (node) => node.textContent === "Process missing artwork",
+    )!;
+    await update(() => button.click());
+    expect(calls).toHaveBeenCalledWith({
+      action: "processMissingArtwork",
+      id: "title",
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Queued 1",
+    );
+    expect(container.textContent).toContain(
+      "Publication blocker: the title poster needs active CARD and MASTER variants.",
+    );
+  } finally {
+    await update(() => root.unmount());
+    container.remove();
+  }
+});
+
 it("keeps the active preview during replacement, shows stored sizes and confirms rollback", async () => {
   vi.useFakeTimers();
   const confirm = vi.fn(() => false);

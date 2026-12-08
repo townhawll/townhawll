@@ -14,6 +14,7 @@ import { createEditorialRepository } from "./repository.ts";
 import { contributorHandoff } from "./contributors.fixtures.ts";
 import { searchCatalogueFranchises } from "./franchise-discovery.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
+import { executeCatalogueMediaAction } from "../catalogue-editor-media.ts";
 import { handoff } from "./fixtures.ts";
 import {
   editPersonBiography,
@@ -471,10 +472,10 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       featuredCrew: [source.candidate.people[0]!.identity],
       selectedMedia: [
         { key: mediaCandidateKey(selectedPoster), purpose: "POSTER" as const },
-        ...[1, 2].map((index) => ({
-          key: mediaCandidateKey(portrait(index)),
+        {
+          key: mediaCandidateKey(portrait(2)),
           purpose: "PERSON_IMAGE" as const,
-        })),
+        },
       ],
       customVideos: [
         {
@@ -872,6 +873,43 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     expect(
       await db.mediaAsset.count({ where: { personId: added!.personId } }),
     ).toBe(0);
+    const processMissing = (actor: typeof staff) =>
+      executeCatalogueMediaAction(
+        db,
+        actor,
+        first.id,
+        { action: "processMissingArtwork" },
+        randomUUID(),
+      );
+    expect(await processMissing(staff)).toMatchObject({
+      queuedMissingArtwork: 0,
+    });
+    const admin = staffFixture(staff.userId, ["ADMIN"]);
+    const attempts = await Promise.all([
+      processMissing(admin),
+      processMissing(admin),
+    ]);
+    expect(attempts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ queuedMissingArtwork: 1 }),
+        expect.objectContaining({ queuedMissingArtwork: 0 }),
+      ]),
+    );
+    expect(
+      await db.mediaAsset.findFirst({
+        where: { personId: added!.personId },
+        include: { versions: true },
+      }),
+    ).toMatchObject({
+      providerSourceUrl: portrait(2).sourceUrl,
+      versions: [
+        {
+          status: "PENDING",
+          processingProfile: "portrait",
+          dispatchAfter: expect.any(Date) as Date,
+        },
+      ],
+    });
     expect(
       await db.credit.count({
         where: { titleId: first.id, personId: existing.id },

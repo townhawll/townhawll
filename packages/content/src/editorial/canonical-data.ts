@@ -616,7 +616,13 @@ async function persistMedia(
   const images = [
     ...values(candidate.title.media),
     ...values(candidate.seasons).flatMap((row) => values(row.media)),
-    ...candidate.people.flatMap((row) => values(row.media)),
+    ...[...candidate.people]
+      .sort((a, b) =>
+        (people.get(providerIdentityKey(a.identity)) ?? "").localeCompare(
+          people.get(providerIdentityKey(b.identity)) ?? "",
+        ),
+      )
+      .flatMap((row) => values(row.media)),
   ];
   const choices = new Map(
     submission.selectedMedia.map((entry) => [entry.key, entry.purpose]),

@@ -280,6 +280,16 @@ export const editorialEditsSchema = z.strictObject({
       }),
     )
     .max(100),
+  excludedArtworkSlots: z
+    .array(
+      z
+        .string()
+        .regex(
+          /^TMDB:(?:person:[1-9]\d{0,29}:PERSON_IMAGE|season:[1-9]\d{0,29}:POSTER)$/,
+        ),
+    )
+    .max(100)
+    .optional(),
   selectedVideos: z.array(z.string().min(1).max(200)).max(20),
   primaryVideoKey: z.string().min(1).max(200).nullable(),
   duplicateResolution: z

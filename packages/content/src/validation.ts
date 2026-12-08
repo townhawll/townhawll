@@ -432,7 +432,12 @@ function inspectCandidateReferences(
       code: "PARTIAL_RELEASE_DATE",
       path: "candidate.title.primaryReleaseDate",
     });
-  if (!data.selectedMedia.some((value) => value.purpose === "POSTER"))
+  if (
+    !data.selectedMedia.some(
+      ({ key, purpose }) =>
+        purpose === "POSTER" && mediaByKey.get(key)?.owner.kind === "TITLE",
+    )
+  )
     warnings.push({ code: "MISSING_POSTER", path: "selectedMedia" });
   if (!data.selectedMedia.some((value) => value.purpose === "HERO_ART"))
     warnings.push({ code: "MISSING_HERO", path: "selectedMedia" });

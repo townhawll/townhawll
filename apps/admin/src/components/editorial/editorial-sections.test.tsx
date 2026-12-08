@@ -442,7 +442,7 @@ describe("editorial review UI", () => {
   });
   it("does not force optional media selection or claim uploads happen in the editor", () => {
     const html = renderToStaticMarkup(<MediaSection {...fixture().props} />);
-    expect(html).toContain("0 images selected");
+    expect(html).toContain("0 manually selected");
     expect(html).toContain("No videos available");
     expect(html).not.toContain("Nothing is downloaded, processed, uploaded");
     expect(html).toContain('aria-label="Media purpose"');

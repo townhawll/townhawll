@@ -10,13 +10,20 @@ import {
   overviewGenresTask,
   keywordsTask,
 } from "@townhawll/ai/tasks";
-import { editorialField } from "../../../packages/content/src/editorial/document.ts";
+import {
+  editorialField,
+  editPersonBiography,
+  missing,
+} from "../../../packages/content/src/editorial/document.ts";
 import { createEditorialEnrichmentService } from "@townhawll/ai/editorial-server";
 import { createEnrichmentRepository } from "@townhawll/ai/repository";
 import { createEditorialRepository } from "../../../packages/content/src/editorial/repository.ts";
 import { handoff } from "../../../packages/content/src/editorial/fixtures.ts";
+import { contributorHandoff } from "../../../packages/content/src/editorial/contributors.fixtures.ts";
+import type { MediaCandidate } from "../../../packages/integrations/src/contracts.ts";
 import { staffFixture } from "../../../packages/content/src/fixtures.ts";
 import { createEditorialService } from "@townhawll/content/editorial-server";
+import type { EditorialEdits } from "@townhawll/content/editorial-contracts";
 import {
   dispatchCatalogueMedia,
   reserveSelectedArtwork,
@@ -288,6 +295,250 @@ describe.skipIf(!enabled)(
         )
         .toBe(status);
     }
+    it("dispatches and activates default portraits and season posters, preserving artwork choices", async () => {
+      const id = () => String(randomInt(1_000_000, 2_000_000_000));
+      const user = await db.user.create({
+        data: {
+          email: `artwork-${id()}@example.test`,
+          emailVerified: new Date(),
+        },
+      });
+      const staff = staffFixture(user.id, ["CONTENT_EDITOR"]);
+      const repository = createEditorialRepository(db);
+      const service = createEditorialService({
+        requireStaff: () => Promise.resolve(staff),
+        repository,
+        rateLimit: () =>
+          Promise.resolve({
+            allowed: true,
+            remaining: 100,
+            retryAfterSeconds: 0,
+          }),
+      });
+      const cast = [0, 1, 2].map((order) => ({
+        id: id(),
+        job: null,
+        type: "CAST" as const,
+        order,
+      }));
+      const source = contributorHandoff("SERIES", cast, id());
+      function image(
+        owner: MediaCandidate["owner"],
+        filename: string,
+      ): MediaCandidate {
+        return {
+          owner,
+          purpose: owner.kind === "PERSON" ? "PERSON_IMAGE" : "POSTER",
+          sourceType: owner.kind === "PERSON" ? "PROFILE" : "POSTER",
+          providerAssetId: `/${filename}.jpg`,
+          sourceUrl: `https://image.tmdb.org/t/p/original/${filename}.jpg`,
+          width: 800,
+          height: 1200,
+          languageCode: null,
+          provenance: {
+            ...source.candidate.title.mappings[0]!,
+            identity: owner.identity,
+          },
+        };
+      }
+      for (const person of source.candidate.people) {
+        const portrait = image(
+          { kind: "PERSON", identity: person.identity },
+          person.identity.id,
+        );
+        person.media = editorialField([portrait], person.provenance);
+      }
+      const titleIdentity = source.candidate.title.identity;
+      const alternate = "season-2-alternate";
+      const seasons = [0, 1, 2, 3, 4].map((seasonNumber) => {
+        const identity = {
+          provider: "TMDB",
+          entity: "season",
+          id: id(),
+        } as const;
+        const owner = { kind: "SEASON", identity } as const;
+        const poster = image(owner, `default-${seasonNumber}`);
+        return {
+          identity,
+          seriesIdentity: titleIdentity,
+          seasonNumber,
+          name: `Season ${seasonNumber}`,
+          airDate: missing,
+          episodeCount: missing,
+          media:
+            seasonNumber === 4
+              ? missing
+              : editorialField(
+                  seasonNumber === 2
+                    ? [poster, image(owner, alternate)]
+                    : [poster],
+                  poster.provenance,
+                ),
+          provenance: poster.provenance,
+        };
+      });
+      source.candidate.seasons = editorialField(
+        seasons,
+        source.candidate.title.mappings[0]!,
+      );
+      async function submit(
+        handoff: typeof source,
+        choices: Pick<EditorialEdits, "selectedMedia" | "excludedArtworkSlots">,
+      ) {
+        const { draft } = await repository.create(staff, handoff, randomUUID());
+        const featured = handoff.candidate.people.slice(0, 2);
+        const edits = featured.reduce(
+          (current, person) =>
+            editPersonBiography(
+              current,
+              person,
+              "Reviewed biography for this test contributor.",
+            ),
+          draft.document.edits,
+        );
+        const saved = await repository.save(
+          staff,
+          {
+            id: draft.id,
+            revision: draft.revision,
+            currentStep: 7,
+            edits: {
+              ...edits,
+              changes: {
+                ...edits.changes,
+                title: {
+                  isAnime: editorialField(
+                    false,
+                    handoff.candidate.title.mappings[0]!,
+                  ),
+                },
+              },
+              featuredCast: featured.map(({ identity }) => identity),
+              ...choices,
+            },
+          },
+          randomUUID(),
+        );
+        let revision = saved.revision;
+        for (const { identity } of featured) {
+          ({ revision } = await repository.biography(
+            staff,
+            { id: draft.id, revision, identity, decision: "ACCEPTED" },
+            randomUUID(),
+          ));
+        }
+        const checked = await service.review(
+          { action: "review", id: draft.id, revision },
+          randomUUID(),
+        );
+        expect(checked.review.errors).toEqual([]);
+        expect(checked.review.warnings).toContainEqual({
+          code: "MISSING_POSTER",
+          path: "selectedMedia",
+        });
+        return service.submit(
+          { action: "submit", id: draft.id, revision: checked.draft.revision },
+          randomUUID(),
+        );
+      }
+      const title = await submit(source, {
+        selectedMedia: [
+          {
+            key: mediaCandidateKey(
+              image(
+                { kind: "SEASON", identity: seasons[2]!.identity },
+                alternate,
+              ),
+            ),
+            purpose: "POSTER",
+          },
+        ],
+        excludedArtworkSlots: [
+          `TMDB:person:${cast[1]!.id}:PERSON_IMAGE`,
+          `TMDB:season:${seasons[3]!.identity.id}:POSTER`,
+        ],
+      });
+      const artwork = () =>
+        db.mediaAsset.findMany({
+          where: {
+            OR: [
+              { season: { seriesTitleId: title.id } },
+              { person: { credits: { some: { titleId: title.id } } } },
+            ],
+          },
+          orderBy: { providerAssetId: "asc" },
+          include: {
+            currentVersion: { include: { variants: true } },
+            versions: true,
+          },
+        });
+      const pending = await artwork();
+      expect(
+        pending.map(({ providerAssetId }) => providerAssetId).sort(),
+      ).toEqual(
+        [
+          `/${cast[0]!.id}.jpg`,
+          "/default-1.jpg",
+          "/season-2-alternate.jpg",
+        ].sort(),
+      );
+      expect(
+        pending.every(
+          ({ versions }) => versions.length === 1 && versions[0]?.dispatchAfter,
+        ),
+      ).toBe(true);
+      const worker = harness.getWorker<Env>();
+      await worker.scheduled({
+        cron: mediaDispatchCron,
+        scheduledTime: new Date(),
+      });
+      await expect
+        .poll(
+          async () =>
+            (await artwork()).filter(
+              ({ currentVersion }) => currentVersion?.status === "READY",
+            ).length,
+          { timeout: 15_000 },
+        )
+        .toBe(3);
+      const processed = await artwork();
+      for (const slot of processed) {
+        const variants = slot.currentVersion!.variants;
+        expect(variants.map(({ type }) => type).sort()).toEqual(
+          slot.personId ? ["OPTIMIZED"] : ["CARD", "MASTER"],
+        );
+        for (const { objectKey, contentHash, byteSize } of variants) {
+          expect(objects.get(objectKey)).toMatchObject({
+            contentHash,
+            byteSize: Number(byteSize),
+          });
+          expect(contentHash).toMatch(/^[0-9a-f]{64}$/);
+        }
+      }
+      const other = contributorHandoff("MOVIE", [cast[0]!], id());
+      const shared = other.candidate.people[0]!;
+      shared.media = editorialField(
+        [
+          image(
+            { kind: "PERSON", identity: shared.identity },
+            "another-portrait",
+          ),
+        ],
+        shared.provenance,
+      );
+      await submit(other, { selectedMedia: [] });
+      const portrait = processed.find(({ personId }) => personId)!;
+      expect(
+        await db.mediaAsset.findUniqueOrThrow({
+          where: { id: portrait.id },
+          include: { versions: true },
+        }),
+      ).toMatchObject({
+        currentVersionId: portrait.currentVersionId,
+        versions: [{ id: portrait.currentVersionId }],
+      });
+    });
+
     it("recovers a failed enqueue and processes only the approved artwork through native queue delivery", async () => {
       const id = String(randomInt(1_000_000, 2_000_000_000));
       const user = await db.user.create({

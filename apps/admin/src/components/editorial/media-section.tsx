@@ -4,7 +4,9 @@ import { Checkbox } from "@townhawll/ui";
 import { providerPreviewImageUrl } from "@townhawll/integrations/media-urls";
 import {
   editorialMediaOptions,
+  optionalEditorialArtwork,
   selectEditorialMedia,
+  toggleOptionalEditorialArtwork,
   values,
 } from "@townhawll/content/editorial";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
@@ -39,6 +41,7 @@ export function MediaSection({
       option.image.owner.kind === "TITLE" &&
       (option.eligible || rejected),
   );
+  const seasonChoices = optionalEditorialArtwork(document.source, edits);
   function ownerLabel(option: EditorialMediaOption) {
     const identity = providerIdentityKey(option.image.owner.identity);
     if (option.image.owner.kind === "SEASON") {
@@ -80,7 +83,7 @@ export function MediaSection({
           ))}
         </div>
         <span className="ml-auto text-[11px] text-foreground-muted">
-          {edits.selectedMedia.length} images selected
+          {edits.selectedMedia.length} manually selected
         </span>
         <details className="text-xs text-foreground-muted">
           <summary>Options</summary>
@@ -170,11 +173,15 @@ export function MediaSection({
         options.some((o) => o.image.owner.kind === "SEASON") && (
           <section className="space-y-3 border-t border-border-subtle pt-4">
             <h3 className="text-xs font-medium">Season posters</h3>
+            <p className="text-xs text-foreground-muted">
+              Available posters are selected automatically. Choose another image
+              or remove the selection to skip that season.
+            </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {options
                 .filter((o) => o.image.owner.kind === "SEASON" && o.eligible)
                 .map((option) => {
-                  const selected = edits.selectedMedia.some(
+                  const selected = seasonChoices.some(
                     (s) => s.key === option.key,
                   );
                   return (
@@ -197,14 +204,14 @@ export function MediaSection({
                       <Button
                         variant={selected ? "primary" : "secondary"}
                         onClick={() =>
-                          onChange({
-                            ...edits,
-                            selectedMedia: selectEditorialMedia(
-                              edits.selectedMedia,
+                          onChange(
+                            toggleOptionalEditorialArtwork(
+                              edits,
                               option,
                               options,
+                              selected,
                             ),
-                          })
+                          )
                         }
                       >
                         {selected ? "Remove" : "Use poster"}

@@ -11,6 +11,7 @@ import {
 } from "./editorial/contracts.ts";
 import {
   manualArtworkRequest,
+  processMissingCatalogueArtwork,
   readEditorialArtwork,
   readEditorialArtworkHistory,
   replaceCatalogueArtworkFromUrl,
@@ -21,6 +22,7 @@ import {
 
 export const catalogueMediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("mediaStatus") }),
+  z.strictObject({ action: z.literal("processMissingArtwork") }),
   z.strictObject({
     action: z.literal("mediaHistory"),
     assetId: catalogueTitleId,
@@ -68,6 +70,21 @@ export async function executeCatalogueMediaAction(
   switch (input.action) {
     case "mediaStatus":
       break;
+    case "processMissingArtwork": {
+      const queued = document
+        ? await processMissingCatalogueArtwork(
+            db,
+            staff,
+            id,
+            document,
+            requestId,
+          )
+        : 0;
+      return {
+        ...(await readEditorialArtwork(db, staff, id, document, true)),
+        queuedMissingArtwork: queued,
+      };
+    }
     case "retryMedia":
       await requestCatalogueArtworkRetry(
         db,
