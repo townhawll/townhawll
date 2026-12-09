@@ -900,7 +900,7 @@ describe.skipIf(!enabled)(
         }),
       ).toBe(1);
     });
-    it("delivers an editorial proposal and persists explicit acceptance through the normal review service", async () => {
+    it("delivers an editorial proposal and saves the accepted overview into the unpublished catalogue", async () => {
       const f = await operation(true),
         queue = (await harness.getWorker<Env>().getEnv()).AI_ENRICHMENT_QUEUE;
       await queue.send({ version: 1, operationId: f.operation.id });
@@ -915,14 +915,13 @@ describe.skipIf(!enabled)(
             retryAfterSeconds: 0,
           }),
       });
-      expect(
-        (
-          await service.execute(
-            { action: "status", draftId: f.draft.id },
-            randomUUID(),
-          )
-        ).state!.proposal!.overview.text,
-      ).not.toBeNull();
+      const proposedOverview = (
+        await service.execute(
+          { action: "status", draftId: f.draft.id },
+          randomUUID(),
+        )
+      ).state!.proposal!.overview.text;
+      expect(proposedOverview).toBeTruthy();
       const accepted = await service.execute(
         {
           action: "decide",
@@ -934,10 +933,8 @@ describe.skipIf(!enabled)(
         },
         randomUUID(),
       );
-      const resumed = await createEditorialRepository(db).get(
-        f.staff,
-        f.draft.id,
-      );
+      const repository = createEditorialRepository(db);
+      const resumed = await repository.get(f.staff, f.draft.id);
       expect(resumed.document.edits.overviewSelection).toEqual({
         source: "AI",
         operationId: f.operation.id,
@@ -950,6 +947,52 @@ describe.skipIf(!enabled)(
           where: { operationId: f.operation.id },
         }),
       ).toBe(1);
+      const saved = await repository.save(
+        f.staff,
+        {
+          id: resumed.id,
+          revision: resumed.revision,
+          currentStep: 7,
+          edits: {
+            ...resumed.document.edits,
+            changes: {
+              ...resumed.document.edits.changes,
+              title: {
+                ...resumed.document.edits.changes.title,
+                isAnime: editorialField(
+                  false,
+                  resumed.document.source.title.mappings[0]!,
+                ),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      const drafts = createEditorialService({
+        repository,
+        requireStaff: () => Promise.resolve(f.staff),
+        rateLimit: () =>
+          Promise.resolve({
+            allowed: true,
+            remaining: 10,
+            retryAfterSeconds: 0,
+          }),
+      });
+      const checked = await drafts.review(
+        { action: "review", id: saved.id, revision: saved.revision },
+        randomUUID(),
+      );
+      expect(checked.review.errors).toEqual([]);
+      const canonical = await drafts.submit(
+        { action: "submit", id: saved.id, revision: checked.draft.revision },
+        randomUUID(),
+      );
+      const title = await db.title.findUniqueOrThrow({
+        where: { id: canonical.id },
+      });
+      expect(title.overview).toBe(proposedOverview);
+      expect(title.publicationStatus).toBe("DRAFT");
     });
     it("queues keywords independently, accepts persisted evidence and preserves selections after regeneration", async () => {
       const f = await operation(true, true),

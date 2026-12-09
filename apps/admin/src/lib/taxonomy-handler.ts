@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { getOrCreateRequestId } from "@townhawll/observability/context";
 import { TaxonomyError } from "@townhawll/content/taxonomy-contracts";
 import type { createTaxonomyService } from "@townhawll/content/taxonomy-server";
+import { isSameAdminOrigin } from "./request-origin";
 export function createTaxonomyHandler(
   service: Pick<
     ReturnType<typeof createTaxonomyService>,
@@ -32,7 +33,7 @@ export function createTaxonomyHandler(
       } else {
         if (
           request.method !== "POST" ||
-          request.headers.get("origin") !== new URL(request.url).origin ||
+          !isSameAdminOrigin(request) ||
           !request.headers.get("content-type")?.startsWith("application/json")
         )
           throw new TaxonomyError("FORBIDDEN");

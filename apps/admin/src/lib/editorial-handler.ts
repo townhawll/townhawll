@@ -6,6 +6,7 @@ import {
   EditorialDraftError,
 } from "@townhawll/content/editorial-contracts";
 import type { createEditorialService } from "@townhawll/content/editorial-server";
+import { isSameAdminOrigin } from "./request-origin";
 
 export function createEditorialHandler(
   service: Pick<
@@ -29,7 +30,7 @@ export function createEditorialHandler(
     const requestId = getOrCreateRequestId(request.headers),
       headers = { "cache-control": "no-store", "x-request-id": requestId };
     try {
-      if (request.headers.get("origin") !== new URL(request.url).origin)
+      if (!isSameAdminOrigin(request))
         throw new EditorialDraftError("FORBIDDEN");
       if (!request.headers.get("content-type")?.startsWith("application/json"))
         throw new EditorialDraftError("INVALID_INPUT");

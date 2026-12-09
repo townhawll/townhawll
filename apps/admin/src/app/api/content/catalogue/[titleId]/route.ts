@@ -14,11 +14,11 @@ import { EditorialDraftError } from "@townhawll/content/editorial-contracts";
 import { getOrCreateRequestId } from "@townhawll/observability/context";
 import { createLogger, serializeSafeError } from "@townhawll/observability";
 import { getCurrentStaffState } from "@/lib/current-staff";
+import { isSameAdminOrigin } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ titleId: string }> };
 const logger = createLogger("admin.catalogue");
-const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/;
 
 async function respond(
   request: Request,
@@ -149,19 +149,7 @@ async function readBody(request: Request) {
 
 export function POST(request: Request, context: Context) {
   return respond(request, context, async (staff, titleId, requestId) => {
-    const destination = new URL(request.url);
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    // Next can normalize the URL hostname on loopback. The direct HTTP
-    // authority still has to match the browser's exact origin and scheme.
-    const localAuthority = host && loopbackHost.exec(host);
-    const localOrigin =
-      localAuthority &&
-      loopbackHost.test(destination.hostname) &&
-      (localAuthority[1] ?? "") === destination.port &&
-      origin === `${destination.protocol}//${host}`;
-    if (origin !== destination.origin && !localOrigin)
-      throw new PermissionRequiredError();
+    if (!isSameAdminOrigin(request)) throw new PermissionRequiredError();
     const input = await readBody(request);
     const isContent =
       typeof input === "object" &&

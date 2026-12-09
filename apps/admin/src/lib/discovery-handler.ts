@@ -7,6 +7,7 @@ import {
 } from "@townhawll/content/discovery-contracts";
 import type { createCatalogueDiscoveryService } from "@townhawll/content/discovery";
 import { EditorialDraftError } from "@townhawll/content/editorial-contracts";
+import { isSameAdminOrigin } from "./request-origin";
 
 type Service = ReturnType<typeof createCatalogueDiscoveryService>;
 async function readInput(request: Request): Promise<unknown> {
@@ -40,7 +41,7 @@ export function createDiscoveryHandler(service: Service) {
     const requestId = getOrCreateRequestId(request.headers);
     const headers = { "cache-control": "no-store", "x-request-id": requestId };
     try {
-      if (request.headers.get("origin") !== new URL(request.url).origin)
+      if (!isSameAdminOrigin(request))
         throw new CatalogueDiscoveryError("FORBIDDEN");
       const parsed = discoveryRequestSchema.safeParse(await readInput(request));
       if (!parsed.success) throw new CatalogueDiscoveryError("INVALID_INPUT");

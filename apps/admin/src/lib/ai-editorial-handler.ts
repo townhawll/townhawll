@@ -2,6 +2,7 @@ import { getOrCreateRequestId } from "@townhawll/observability/context";
 import { EnrichmentError } from "@townhawll/ai";
 import type { createEditorialEnrichmentService } from "@townhawll/ai/editorial-server";
 import { createLogger } from "@townhawll/observability/logger";
+import { isSameAdminOrigin } from "./request-origin";
 
 export function createAiEditorialHandler(
   service: Pick<ReturnType<typeof createEditorialEnrichmentService>, "execute">,
@@ -10,8 +11,7 @@ export function createAiEditorialHandler(
     const requestId = getOrCreateRequestId(request.headers),
       headers = { "cache-control": "no-store", "x-request-id": requestId };
     try {
-      if (request.headers.get("origin") !== new URL(request.url).origin)
-        throw new EnrichmentError("FORBIDDEN");
+      if (!isSameAdminOrigin(request)) throw new EnrichmentError("FORBIDDEN");
       if (!request.headers.get("content-type")?.startsWith("application/json"))
         throw new EnrichmentError("INVALID_INPUT");
       const reader = request.body?.getReader();

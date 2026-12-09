@@ -8,6 +8,7 @@
     "lint": "turbo run lint",
     "lint:staged": "lint-staged --concurrent false",
     "test": "turbo run test",
+    "test:e2e": "playwright test --config apps/admin/e2e/playwright.config.ts",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -23,6 +24,7 @@
     "prepare": "husky"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "husky": "catalog:",
     "lint-staged": "catalog:",
     "prettier": "catalog:",
