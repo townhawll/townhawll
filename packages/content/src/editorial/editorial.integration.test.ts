@@ -87,6 +87,20 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
   afterAll(async () => {
     await db?.$disconnect();
   });
+  it("saves and resumes a large contributor snapshot without duplicating unchanged people", async () => {
+    const staff = await actor();
+    const input = fixture("SERIES");
+    const firstId = randomInt(1_000_000_000, 2_000_000_000);
+    input.candidate.people = Array.from({ length: 1_001 }, (_, index) =>
+      personFixture(String(firstId + index)),
+    );
+    const { draft } = await repository.create(staff, input, randomUUID());
+    const resumed = await repository.get(staff, draft.id);
+    expect(resumed.document.source.people).toHaveLength(1_001);
+    expect(materializeEditorial(resumed.document).people).toHaveLength(1_001);
+    expect(resumed.document.personDetails ?? []).toHaveLength(0);
+  });
+
   it("saves only explicitly selected franchise memberships and preserves them on resume", async () => {
     const staff = await actor();
     const input = fixture();
