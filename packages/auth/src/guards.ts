@@ -1,4 +1,5 @@
 import type { Session } from "next-auth";
+import type {} from "./types.ts";
 
 export class AuthenticationRequiredError extends Error {
   override name = "AuthenticationRequiredError";

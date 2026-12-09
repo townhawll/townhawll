@@ -1,4 +1,9 @@
-import { emptyTaxonomySelection } from "../taxonomy/index.ts";
+import {
+  canonicalTaxonomySchema,
+  emptyTaxonomySelection,
+  providerTaxonomyMatches,
+  type TaxonomySnapshot,
+} from "../taxonomy/index.ts";
 import { BIOGRAPHY_RULES_VERSION } from "./biography-contracts.ts";
 import type {
   CandidateField,
@@ -22,6 +27,7 @@ import {
 import {
   editorialSeasonPromotion,
   eligibleEditorialProviderVideos,
+  editorialProviderVideos,
   hasMultipleSeasons,
   indiaWatchProviders,
 } from "./policy.ts";
@@ -258,6 +264,79 @@ export function initialEditorialDocument(
       visitedSteps: [1],
     },
   });
+}
+
+/** Explicit bulk intake selection from immutable provider evidence. */
+export function providerDraftSelections(
+  document: EditorialDocument,
+  taxonomy: TaxonomySnapshot,
+): EditorialEdits {
+  const { source, edits } = document;
+  const type = source.title.type;
+  const terms = taxonomy.terms.filter(({ condition }) => condition === null);
+  const genres = providerTaxonomyMatches(
+    "genres",
+    type,
+    values(source.genres),
+    terms,
+  );
+  const keywords = providerTaxonomyMatches(
+    "keywords",
+    type,
+    [
+      ...values(source.keywords),
+      ...("game" in source ? values(source.game.themes) : []),
+    ],
+    terms,
+  );
+  const artwork = editorialMediaOptions(source);
+  const selectedMedia = (["POSTER", "HERO_ART"] as const).flatMap((purpose) => {
+    const eligible = artwork.filter(
+      (option) =>
+        option.image.owner.kind === "TITLE" &&
+        option.purpose === purpose &&
+        option.eligible,
+    );
+    const choice =
+      eligible.find(({ recommended }) => recommended) ?? eligible[0];
+    return choice ? [{ purpose, key: choice.key }] : [];
+  });
+  const videos = editorialProviderVideos(document);
+  const trailer = videos.find(
+    ({ key, category }) =>
+      category === "TRAILER" && !editorialSeasonPromotion(document, key),
+  );
+  const distinctFranchises = [
+    ...new Map(
+      values(source.franchises).map((group) => [
+        providerIdentityKey(group.identity),
+        group,
+      ]),
+    ).values(),
+  ];
+  return {
+    ...edits,
+    canonicalTaxonomy: canonicalTaxonomySchema.parse({
+      genreIds: genres.map(({ term }) => term.id),
+      keywordIds: keywords.map(({ term }) => term.id),
+      keywordEvidence: [],
+    }),
+    ...(source.title.overview.state === "known" && {
+      overviewSelection: { source: "PROVIDER", operationId: null },
+    }),
+    changes: {
+      ...edits.changes,
+      ...(source.title.overview.state === "known" && {
+        title: { ...edits.changes.title, overview: source.title.overview },
+      }),
+      ...(source.franchises.state === "known" && {
+        franchises: { ...source.franchises, value: distinctFranchises },
+      }),
+    },
+    selectedMedia,
+    selectedVideos: videos.map(({ key }) => key),
+    primaryVideoKey: trailer?.key ?? null,
+  };
 }
 function changedTitle(
   title: TitleCandidate,

@@ -1,0 +1,24 @@
+enum LibraryStatus {
+  PLAYING
+  COMPLETED
+  WANT_TO_PLAY
+  ABANDONED
+  INTERESTED_IN
+  WATCHED
+}
+
+model LibraryEntry {
+  userId    String         @map("user_id")
+  titleId   String         @map("title_id")
+  status    LibraryStatus?
+  owned     Boolean        @default(false)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, titleId])
+  @@index([userId, updatedAt(sort: Desc), titleId])
+  @@index([titleId])
+  @@map("library_entries")
+}

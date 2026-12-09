@@ -59,6 +59,108 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     await db?.$disconnect();
   });
 
+  it("persists exact bulk provider selections and does not restage saved drafts", async () => {
+    const { staff, service } = await setup();
+    const source = handoff("MOVIE", externalId());
+    const provenance = source.candidate.title.mappings[0]!;
+    source.candidate.genres = editorialField(
+      [
+        {
+          identity: { provider: "TMDB", entity: "genre", id: "28" },
+          name: "Action",
+          provenance,
+        },
+      ],
+      provenance,
+    );
+    source.candidate.keywords = editorialField(
+      ["Coming of Age", "Yaoi", "A label outside the approved vocabulary"].map(
+        (name, index) => ({
+          identity: {
+            provider: "TMDB",
+            entity: "keyword",
+            id: String(100 + index),
+          },
+          name,
+          provenance,
+        }),
+      ),
+      provenance,
+    );
+    const franchise = {
+      identity: {
+        provider: "TMDB",
+        entity: "collection",
+        id: externalId(),
+      } as const,
+      name: `Provider collection ${externalId()}`,
+      provenance,
+    };
+    source.candidate.franchises = editorialField([franchise], provenance);
+    const { draft } = await repository.create(staff, source, randomUUID());
+    const prepared = await service.prepareProviderSelections(
+      draft.id,
+      randomUUID(),
+    );
+    expect(prepared.applied).toBe(true);
+    const { edits } = prepared.draft.document;
+    expect(edits.canonicalTaxonomy).toEqual({
+      genreIds: ["genres:action"],
+      keywordIds: ["keywords:coming-of-age"],
+      keywordEvidence: [],
+    });
+    expect(values(edits.changes.franchises ?? missing)).toEqual([franchise]);
+    expect(
+      (await service.prepareProviderSelections(draft.id, randomUUID())).applied,
+    ).toBe(false);
+    const saved = await service.save(
+      {
+        id: draft.id,
+        revision: prepared.draft.revision,
+        currentStep: 7,
+        edits: {
+          ...edits,
+          changes: {
+            ...edits.changes,
+            title: {
+              ...edits.changes.title,
+              isAnime: editorialField(false, provenance),
+            },
+          },
+        },
+      },
+      randomUUID(),
+    );
+    const ready = await service.review(
+      { action: "review", id: draft.id, revision: saved.revision },
+      randomUUID(),
+    );
+    expect(ready.review.errors).toEqual([]);
+    const imported = await service.submit(
+      { action: "submit", id: draft.id, revision: ready.draft.revision },
+      randomUUID(),
+    );
+    const title = await db.title.findUniqueOrThrow({
+      where: { id: imported.id },
+      select: {
+        publicationStatus: true,
+        genres: { select: { genre: { select: { stableId: true } } } },
+        keywords: {
+          select: { keyword: { select: { stableId: true, group: true } } },
+        },
+        franchises: { select: { franchise: { select: { name: true } } } },
+      },
+    });
+    expect(title).toEqual({
+      publicationStatus: "DRAFT",
+      genres: [{ genre: { stableId: "genres:action" } }],
+      keywords: [
+        { keyword: { stableId: "keywords:coming-of-age", group: "THEME" } },
+      ],
+      franchises: [{ franchise: { name: franchise.name } }],
+    });
+  });
+
   it("saves an explicitly chosen manual franchise and rejects concurrent normalized name duplicates", async () => {
     const { staff, service } = await setup();
     const suffix = externalId();

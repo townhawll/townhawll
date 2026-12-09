@@ -35,6 +35,10 @@
       "browser": null,
       "default": "./src/public-discovery.ts"
     },
+    "./user-library": {
+      "browser": null,
+      "default": "./src/user-library.ts"
+    },
     "./catalogue-editor-media": {
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"
