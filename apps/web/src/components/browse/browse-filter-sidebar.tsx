@@ -229,6 +229,19 @@ function FilterSelectorList({
   );
 }
 
+function toggleFacetValue(
+  list: readonly string[],
+  value: string,
+  multiSelect: boolean,
+): string[] {
+  if (!multiSelect) {
+    return list.includes(value) ? [] : [value];
+  }
+  return list.includes(value)
+    ? list.filter((item) => item !== value)
+    : [...list, value];
+}
+
 function toggleValue(list: readonly string[], value: string): string[] {
   return list.includes(value)
     ? list.filter((item) => item !== value)
@@ -252,8 +265,12 @@ export function BrowseFilterPanel({
 }: BrowseFilterPanelProps) {
   const activeCount = countActiveBrowseFilters(state);
   const applicability = getBrowseFilterApplicability(state.types);
+  const allowMultiSelect = facets.multiSelect !== false;
+  const showYearRange = facets.supportsYearRange !== false;
+  const showSingleYear = facets.supportsSingleYear === true;
   const sortSelectId = useId();
   const animeCheckboxId = useId();
+  const singleYearId = useId();
   const yearFromId = useId();
   const yearToId = useId();
 
@@ -341,9 +358,14 @@ export function BrowseFilterPanel({
                   )}
                   key={typeOpt.value}
                   onClick={() => {
-                    const nextTypes = state.types.includes(typeOpt.value)
-                      ? state.types.filter((t) => t !== typeOpt.value)
-                      : [...state.types, typeOpt.value];
+                    const nextTypes = allowMultiSelect
+                      ? state.types.includes(typeOpt.value)
+                        ? state.types.filter((t) => t !== typeOpt.value)
+                        : [...state.types, typeOpt.value]
+                      : state.types.length === 1 &&
+                          state.types[0] === typeOpt.value
+                        ? []
+                        : [typeOpt.value];
                     update({ types: nextTypes });
                   }}
                   type="button"
@@ -370,7 +392,9 @@ export function BrowseFilterPanel({
           <FilterSelectorList
             label="Genres"
             onToggle={(val) =>
-              update({ genres: toggleValue(state.genres, val) })
+              update({
+                genres: toggleFacetValue(state.genres, val, allowMultiSelect),
+              })
             }
             options={facets.genres}
             searchPlaceholder="Search genres..."
@@ -390,7 +414,13 @@ export function BrowseFilterPanel({
           <FilterSelectorList
             label="Categories"
             onToggle={(val) =>
-              update({ categories: toggleValue(state.categories, val) })
+              update({
+                categories: toggleFacetValue(
+                  state.categories,
+                  val,
+                  allowMultiSelect,
+                ),
+              })
             }
             options={facets.categories}
             searchPlaceholder="Search categories..."
@@ -399,78 +429,119 @@ export function BrowseFilterPanel({
         </FilterSection>
       ) : null}
 
-      {/* Decade & Year */}
-      <FilterSection
-        activeCount={
-          state.decades.length +
-          (state.yearFrom !== null || state.yearTo !== null ? 1 : 0)
-        }
-        title="Decade"
-      >
-        <div className="space-y-2.5">
-          {facets.decades.length > 0 ? (
-            <FilterChipGroup
-              onToggle={(val) =>
-                update({ decades: toggleValue(state.decades, val) })
-              }
-              options={facets.decades}
-              selectedValues={state.decades}
+      {/* Release Year */}
+      {showSingleYear ? (
+        <FilterSection
+          activeCount={state.year !== null ? 1 : 0}
+          title="Release year"
+        >
+          <div>
+            <label className="sr-only" htmlFor={singleYearId}>
+              Release year
+            </label>
+            <input
+              className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+              id={singleYearId}
+              inputMode="numeric"
+              max={2100}
+              min={1888}
+              onChange={(event) => {
+                const raw = event.target.value.trim();
+                if (!raw) {
+                  update({ year: null });
+                  return;
+                }
+                const parsed = Number.parseInt(raw, 10);
+                if (
+                  Number.isInteger(parsed) &&
+                  parsed >= 1888 &&
+                  parsed <= 2100
+                ) {
+                  update({ year: parsed });
+                }
+              }}
+              placeholder="e.g. 2024"
+              type="number"
+              value={state.year ?? ""}
             />
-          ) : null}
+          </div>
+        </FilterSection>
+      ) : null}
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="sr-only" htmlFor={yearFromId}>
-                From year
-              </label>
-              <input
-                className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
-                id={yearFromId}
-                inputMode="numeric"
-                max={2100}
-                min={1900}
-                onChange={(event) => {
-                  const parsed = Number.parseInt(event.target.value, 10);
-                  update({
-                    yearFrom:
-                      Number.isInteger(parsed) && parsed >= 1900
-                        ? parsed
-                        : null,
-                  });
-                }}
-                placeholder="From year"
-                type="number"
-                value={state.yearFrom ?? ""}
+      {/* Decade & Year Range */}
+      {showYearRange ? (
+        <FilterSection
+          activeCount={
+            state.decades.length +
+            (state.yearFrom !== null || state.yearTo !== null ? 1 : 0)
+          }
+          title="Decade"
+        >
+          <div className="space-y-2.5">
+            {facets.decades.length > 0 ? (
+              <FilterChipGroup
+                onToggle={(val) =>
+                  update({ decades: toggleValue(state.decades, val) })
+                }
+                options={facets.decades}
+                selectedValues={state.decades}
               />
-            </div>
+            ) : null}
 
-            <div>
-              <label className="sr-only" htmlFor={yearToId}>
-                To year
-              </label>
-              <input
-                className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
-                id={yearToId}
-                inputMode="numeric"
-                max={2100}
-                min={1900}
-                onChange={(event) => {
-                  const parsed = Number.parseInt(event.target.value, 10);
-                  update({
-                    yearTo:
-                      Number.isInteger(parsed) && parsed >= 1900
-                        ? parsed
-                        : null,
-                  });
-                }}
-                placeholder="To year"
-                type="number"
-                value={state.yearTo ?? ""}
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="sr-only" htmlFor={yearFromId}>
+                  From year
+                </label>
+                <input
+                  className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+                  id={yearFromId}
+                  inputMode="numeric"
+                  max={2100}
+                  min={1900}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10);
+                    update({
+                      yearFrom:
+                        Number.isInteger(parsed) && parsed >= 1900
+                          ? parsed
+                          : null,
+                    });
+                  }}
+                  placeholder="From year"
+                  type="number"
+                  value={state.yearFrom ?? ""}
+                />
+              </div>
+
+              <div>
+                <label className="sr-only" htmlFor={yearToId}>
+                  To year
+                </label>
+                <input
+                  className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+                  id={yearToId}
+                  inputMode="numeric"
+                  max={2100}
+                  min={1900}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10);
+                    update({
+                      yearTo:
+                        Number.isInteger(parsed) && parsed >= 1900
+                          ? parsed
+                          : null,
+                    });
+                  }}
+                  placeholder="To year"
+                  type="number"
+                  value={state.yearTo ?? ""}
+                />
+              </div>
             </div>
           </div>
-        </div>
-      </FilterSection>
+        </FilterSection>
+      ) : null}
 
       {/* Release Status */}
       {facets.releaseStatuses.length > 0 ? (
@@ -500,7 +571,13 @@ export function BrowseFilterPanel({
         >
           <FilterChipGroup
             onToggle={(val) =>
-              update({ ageRatings: toggleValue(state.ageRatings, val) })
+              update({
+                ageRatings: toggleFacetValue(
+                  state.ageRatings,
+                  val,
+                  allowMultiSelect,
+                ),
+              })
             }
             options={facets.ageRatings}
             selectedValues={state.ageRatings}
@@ -519,7 +596,13 @@ export function BrowseFilterPanel({
           <FilterSelectorList
             label="Franchises"
             onToggle={(val) =>
-              update({ franchises: toggleValue(state.franchises, val) })
+              update({
+                franchises: toggleFacetValue(
+                  state.franchises,
+                  val,
+                  allowMultiSelect,
+                ),
+              })
             }
             options={facets.franchises}
             searchPlaceholder="Search franchises..."

@@ -1,3 +1,6 @@
+import { readPublicHomepage } from "@townhawll/content/public-discovery";
+import { db } from "@townhawll/db";
+
 import {
   HomeDiscoveryView,
   type HomepageCatalogueData,
@@ -7,14 +10,10 @@ import {
   resolveInitialHomeFocus,
 } from "@/lib/content-focus";
 import { getCurrentSession } from "@/lib/current-user";
+import { toCatalogueTitleItem } from "@/lib/public-catalogue-adapters";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
 
-const EMPTY_HOMEPAGE_DATA: HomepageCatalogueData = {
-  comingSoon: [],
-  discoverMore: [],
-  hyped: [],
-  recentlyReleased: [],
-};
+export const dynamic = "force-dynamic";
 
 export default async function HomePage({
   searchParams,
@@ -29,10 +28,21 @@ export default async function HomePage({
 
   const defaultFocus = getDefaultHomeFocus(savedFocus);
   const initialFocus = resolveInitialHomeFocus(focus, savedFocus);
+  const homepage = await readPublicHomepage(db, {
+    focus: initialFocus,
+    limit: 12,
+  });
+
+  const data: HomepageCatalogueData = {
+    comingSoon: homepage.comingSoon.map(toCatalogueTitleItem),
+    discoverMore: homepage.discoverMore.map(toCatalogueTitleItem),
+    hyped: homepage.hyped.map(toCatalogueTitleItem),
+    recentlyReleased: homepage.recentlyReleased.map(toCatalogueTitleItem),
+  };
 
   return (
     <HomeDiscoveryView
-      data={EMPTY_HOMEPAGE_DATA}
+      data={data}
       defaultFocus={defaultFocus}
       initialFocus={initialFocus}
       isAuthenticated={Boolean(session?.user.id)}

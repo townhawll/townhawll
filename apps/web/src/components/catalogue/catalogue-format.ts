@@ -15,7 +15,14 @@ export function getCatalogueTitleHref(
   slug: string,
 ): string {
   const encodedSlug = encodeURIComponent(slug);
-  return kind === "GAME" ? `/games/${encodedSlug}` : `/screen/${encodedSlug}`;
+  switch (kind) {
+    case "GAME":
+      return `/games/${encodedSlug}`;
+    case "MOVIE":
+      return `/movies/${encodedSlug}`;
+    case "SERIES":
+      return `/series/${encodedSlug}`;
+  }
 }
 
 export function formatCatalogueMetaParts(

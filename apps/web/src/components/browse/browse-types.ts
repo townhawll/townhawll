@@ -45,6 +45,7 @@ export interface BrowseFacetGroupOptions {
   gameTypes: readonly BrowseFilterOption[];
   genres: readonly BrowseFilterOption[];
   languages: readonly BrowseFilterOption[];
+  multiSelect?: boolean | undefined;
   platforms: readonly BrowseFilterOption[];
   publishers: readonly BrowseFilterOption[];
   releaseStatuses: readonly BrowseFilterOption[];
@@ -52,6 +53,8 @@ export interface BrowseFacetGroupOptions {
   seriesStatuses: readonly BrowseFilterOption[];
   supportedSorts: readonly BrowseSortOption[];
   supportsAnimeFilter: boolean;
+  supportsSingleYear?: boolean | undefined;
+  supportsYearRange?: boolean | undefined;
   watchProviders: readonly BrowseFilterOption[];
 }
 
@@ -77,6 +80,7 @@ export interface BrowseFilterState {
   statuses: string[];
   types: CatalogueMediaKind[];
   watchProviders: string[];
+  year: number | null;
   yearFrom: number | null;
   yearTo: number | null;
 }

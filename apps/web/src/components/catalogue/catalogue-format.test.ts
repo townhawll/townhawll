@@ -6,13 +6,13 @@ import {
   getCatalogueTitleHref,
 } from "./catalogue-format";
 
-test("builds canonical routes for games and screen titles", () => {
+test("builds canonical routes for games, movies, and series", () => {
   expect(getCatalogueTitleHref("GAME", "elden-ring")).toBe("/games/elden-ring");
   expect(getCatalogueTitleHref("MOVIE", "dune-part-two")).toBe(
-    "/screen/dune-part-two",
+    "/movies/dune-part-two",
   );
   expect(getCatalogueTitleHref("SERIES", "severance")).toBe(
-    "/screen/severance",
+    "/series/severance",
   );
   expect(getCatalogueTitleHref("GAME", "title with spaces")).toBe(
     "/games/title%20with%20spaces",

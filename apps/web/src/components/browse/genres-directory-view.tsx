@@ -256,8 +256,16 @@ export function GenresDirectoryView({
               </Button>
             ) : null
           }
-          description="No genres matched your current filter."
-          title="No matching genres"
+          description={
+            genres.length === 0
+              ? "Genres will appear here once titles with assigned genres are published."
+              : "No genres matched your current filter."
+          }
+          title={
+            genres.length === 0
+              ? "No genres available yet"
+              : "No matching genres"
+          }
         />
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">

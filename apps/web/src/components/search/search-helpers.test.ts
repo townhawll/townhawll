@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import {
   buildGroupedSearchResults,
   buildSearchHref,
-  DEV_SUPPORTED_FILTERS,
   filterSearchBundle,
   getAvailableSearchFilters,
   getSearchResultHref,
@@ -78,21 +77,22 @@ const SAMPLE_BUNDLE: SearchResultsBundle = {
 test("exposes only supported filters in production vs all filters when enabled", () => {
   expect(
     getAvailableSearchFilters(PRODUCTION_SUPPORTED_FILTERS).map((f) => f.value),
-  ).toStrictEqual(["all", "games", "screen"]);
-
-  expect(
-    getAvailableSearchFilters(DEV_SUPPORTED_FILTERS).map((f) => f.value),
-  ).toStrictEqual(["all", "games", "screen", "people", "users", "collections"]);
+  ).toStrictEqual(["all", "games", "screen", "people", "users"]);
 });
 
 test("parses supported search filters and rejects unsupported ones", () => {
-  expect(parseSearchFilter("people", PRODUCTION_SUPPORTED_FILTERS)).toBe("all");
-  expect(parseSearchFilter("people", DEV_SUPPORTED_FILTERS)).toBe("people");
-  expect(parseSearchFilter("USERS", DEV_SUPPORTED_FILTERS)).toBe("users");
-  expect(parseSearchFilter("collections", DEV_SUPPORTED_FILTERS)).toBe(
-    "collections",
+  expect(parseSearchFilter("people", PRODUCTION_SUPPORTED_FILTERS)).toBe(
+    "people",
   );
-  expect(parseSearchFilter("unknown", DEV_SUPPORTED_FILTERS)).toBe("all");
+  expect(parseSearchFilter("USERS", PRODUCTION_SUPPORTED_FILTERS)).toBe(
+    "users",
+  );
+  expect(parseSearchFilter("collections", PRODUCTION_SUPPORTED_FILTERS)).toBe(
+    "all",
+  );
+  expect(parseSearchFilter("unknown", PRODUCTION_SUPPORTED_FILTERS)).toBe(
+    "all",
+  );
 });
 
 test("builds canonical result links without exposing missing routes", () => {
@@ -100,7 +100,7 @@ test("builds canonical result links without exposing missing routes", () => {
     "/games/elden-ring",
   );
   expect(getSearchResultHref(SAMPLE_BUNDLE.titles[1]!)).toBe(
-    "/screen/dune-part-two",
+    "/movies/dune-part-two",
   );
   expect(getSearchResultHref(SAMPLE_BUNDLE.users[0]!)).toBe("/u/alex");
   expect(getSearchResultHref(SAMPLE_BUNDLE.people[0]!)).toBeNull();

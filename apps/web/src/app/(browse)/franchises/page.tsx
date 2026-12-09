@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 
 import { FranchisesDirectoryView } from "@/components/browse";
-import { getDevFranchisesDirectory } from "@/components/browse/dev-browse-fixtures";
 import {
   getDefaultDirectoryContentFilter,
   resolveInitialDirectoryFilter,
 } from "@/lib/content-focus";
+import { getPublicFranchisesDirectory } from "@/lib/public-browse";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Franchises — TownHawll",
@@ -17,12 +19,11 @@ export default async function FranchisesPage({
 }: Readonly<{
   searchParams: Promise<{ type?: string }>;
 }>) {
-  const [{ type }, savedFocus] = await Promise.all([
+  const [{ type }, savedFocus, franchises] = await Promise.all([
     searchParams,
     getCurrentSavedContentFocus(),
+    getPublicFranchisesDirectory(),
   ]);
-  const isBackendAvailable = process.env.NODE_ENV !== "production";
-  const franchises = isBackendAvailable ? getDevFranchisesDirectory() : [];
   const defaultContentFilter = getDefaultDirectoryContentFilter(savedFocus);
   const initialContentFilter = resolveInitialDirectoryFilter(type, savedFocus);
 
@@ -31,7 +32,7 @@ export default async function FranchisesPage({
       defaultContentFilter={defaultContentFilter}
       franchises={franchises}
       initialContentFilter={initialContentFilter}
-      isBackendAvailable={isBackendAvailable}
+      isBackendAvailable
       savedFocus={savedFocus}
     />
   );

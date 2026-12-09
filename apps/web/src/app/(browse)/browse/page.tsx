@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 
 import {
   BrowseCatalogueView,
-  EMPTY_BROWSE_RESULT,
   type BrowseRawSearchParams,
 } from "@/components/browse";
-import { getDevBrowseResult } from "@/components/browse/dev-browse-fixtures";
 import {
   getDefaultBrowseTypes,
   resolveInitialBrowseSearchParams,
 } from "@/lib/content-focus";
+import { browsePublicDirectory } from "@/lib/public-browse";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Browse Catalogue — TownHawll",
@@ -27,10 +28,7 @@ export default async function BrowsePage({
   ]);
   const defaultTypes = getDefaultBrowseTypes(savedFocus);
   const filters = resolveInitialBrowseSearchParams(params, savedFocus);
-  const isBackendAvailable = process.env.NODE_ENV !== "production";
-  const result = isBackendAvailable
-    ? getDevBrowseResult(filters)
-    : EMPTY_BROWSE_RESULT;
+  const result = await browsePublicDirectory(filters);
 
   return (
     <BrowseCatalogueView

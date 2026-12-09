@@ -70,7 +70,18 @@ export function TitleIdentityBlock({ data }: { data: TitleDetailData }) {
   );
 }
 
-export function TitleHero({ data }: { data: TitleDetailData }) {
+export function TitleHero({
+  data,
+  initialLibraryState,
+  isAuthenticated = false,
+  isLibraryBackendAvailable = false,
+}: {
+  data: TitleDetailData;
+  initialLibraryState?:
+    import("@/components/library").LibraryEntryState | undefined;
+  isAuthenticated?: boolean | undefined;
+  isLibraryBackendAvailable?: boolean | undefined;
+}) {
   const trimmedBackdrop = data.backdropUrl?.trim() || null;
   const isRemoteBackdrop = Boolean(
     trimmedBackdrop && /^https?:\/\//i.test(trimmedBackdrop),
@@ -144,7 +155,10 @@ export function TitleHero({ data }: { data: TitleDetailData }) {
 
           <TitleActionPanel
             className="shrink-0 lg:pb-0.5"
-            hasTrailer={data.hasTrailer}
+            data={data}
+            initialLibraryState={initialLibraryState}
+            isAuthenticated={isAuthenticated}
+            isLibraryBackendAvailable={isLibraryBackendAvailable}
             showTrailer={!hasBackdrop}
           />
         </div>

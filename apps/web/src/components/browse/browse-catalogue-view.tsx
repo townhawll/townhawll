@@ -263,6 +263,15 @@ export function BrowseCatalogueView({
               ) : null}
             </div>
 
+            {sanitizedInitial.types.length > 1 &&
+            result.facets.multiSelect === false ? (
+              <p className="rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-xs text-foreground-secondary">
+                Combined Movies &amp; Shows browse filtering is not yet
+                supported by the catalogue query—showing all types. Select
+                Movies or Shows individually to narrow by type.
+              </p>
+            ) : null}
+
             {/* Poster grid reusing A2 CatalogueGrid -> TitleCard -> TitleArtwork */}
             <CatalogueGrid
               emptyAction={

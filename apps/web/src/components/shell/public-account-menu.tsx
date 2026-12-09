@@ -10,7 +10,13 @@ import {
   getAccountMenuLinks,
   type PublicNavUser,
 } from "@/lib/public-navigation";
-import { ChevronDown, LogOut, Settings, UserRound } from "lucide-react";
+import {
+  Bookmark,
+  ChevronDown,
+  LogOut,
+  Settings,
+  UserRound,
+} from "lucide-react";
 
 export function PublicAccountMenu({
   user,
@@ -108,7 +114,12 @@ export function PublicAccountMenu({
           <Separator className="my-1" />
 
           {menuLinks.map((item) => {
-            const Icon = item.id === "settings" ? Settings : UserRound;
+            const Icon =
+              item.id === "settings"
+                ? Settings
+                : item.id === "library"
+                  ? Bookmark
+                  : UserRound;
             return (
               <Link
                 className="flex min-h-9 items-center gap-2.5 rounded-md px-2 text-sm text-foreground-secondary transition-colors duration-fast hover:bg-surface-hover hover:text-foreground"

@@ -18,6 +18,7 @@ import {
 } from "@/lib/public-navigation";
 import { DiscoveryTileGrid } from "./public-discovery-menu";
 import {
+  Bookmark,
   Compass,
   Film,
   Gamepad2,
@@ -192,7 +193,12 @@ export function PublicMobileBottomNav({
 
               {accountLinks.map((item) => {
                 const active = isNavItemActive(pathname, item.href, item.exact);
-                const Icon = item.id === "settings" ? Settings : UserRound;
+                const Icon =
+                  item.id === "settings"
+                    ? Settings
+                    : item.id === "library"
+                      ? Bookmark
+                      : UserRound;
 
                 return (
                   <Link

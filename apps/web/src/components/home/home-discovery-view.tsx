@@ -2,6 +2,7 @@
 
 import { buttonVariants, cn } from "@townhawll/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { CatalogueEmptyState } from "@/components/catalogue";
@@ -25,6 +26,7 @@ export function HomeDiscoveryView({
   initialFocus,
   isAuthenticated,
 }: HomeDiscoveryViewProps) {
+  const router = useRouter();
   const [prevInitialFocus, setPrevInitialFocus] = useState(initialFocus);
   const [focus, setFocus] = useState<HomeContentFocus>(initialFocus);
   const hasData = hasAnyHomepageData(data);
@@ -36,15 +38,16 @@ export function HomeDiscoveryView({
 
   function handleFocusChange(nextFocus: HomeContentFocus) {
     setFocus(nextFocus);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (nextFocus === defaultFocus) {
-        url.searchParams.delete("focus");
-      } else {
-        url.searchParams.set("focus", nextFocus);
-      }
-      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    const params = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : "",
+    );
+    if (nextFocus === defaultFocus) {
+      params.delete("focus");
+    } else {
+      params.set("focus", nextFocus);
     }
+    const query = params.toString();
+    router.replace(query ? `/?${query}` : "/", { scroll: false });
   }
 
   if (!hasData) {
@@ -59,6 +62,10 @@ export function HomeDiscoveryView({
             published titles across TownHawll.
           </p>
         </header>
+
+        {focus !== "all" || defaultFocus !== "all" ? (
+          <HomeContentSwitcher onChange={handleFocusChange} value={focus} />
+        ) : null}
 
         <CatalogueEmptyState
           action={
@@ -79,7 +86,13 @@ export function HomeDiscoveryView({
               </div>
             ) : null
           }
-          description="Published catalogue titles will appear here as soon as the public catalogue feed is connected."
+          description={
+            focus === "games"
+              ? "No published games are available yet."
+              : focus === "screen"
+                ? "No published movies or shows are available yet."
+                : "Published games, movies, and shows will appear here once approved and published."
+          }
           title="Catalogue titles are on the way"
         />
       </div>

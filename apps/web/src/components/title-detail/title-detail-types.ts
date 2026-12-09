@@ -34,6 +34,7 @@ export interface TitleDetailData {
   genres?: readonly string[] | undefined;
   hasTrailer?: boolean | undefined;
   id: string;
+  isReleased?: boolean | undefined;
   kind: CatalogueMediaKind;
   language?: string | null | undefined;
   originalTitle?: string | null | undefined;

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { DEV_SUPPORTED_FILTERS } from "../components/search/search-helpers";
+import { PRODUCTION_SUPPORTED_FILTERS } from "../components/search/search-helpers";
 import {
   buildDirectoryBrowseHref,
   buildDirectoryHref,
@@ -41,10 +41,10 @@ test("explicit URL selections override saved ContentFocus preferences across int
   expect(resolveInitialSearchFilter(undefined, "GAMES")).toBe("games");
   expect(resolveInitialSearchFilter("all", "GAMES")).toBe("all");
   expect(
-    resolveInitialSearchFilter("people", "GAMES", DEV_SUPPORTED_FILTERS),
+    resolveInitialSearchFilter("people", "GAMES", PRODUCTION_SUPPORTED_FILTERS),
   ).toBe("people");
   expect(
-    resolveInitialSearchFilter("users", "SCREEN", DEV_SUPPORTED_FILTERS),
+    resolveInitialSearchFilter("users", "SCREEN", PRODUCTION_SUPPORTED_FILTERS),
   ).toBe("users");
 
   // Browse

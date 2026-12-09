@@ -1,9 +1,22 @@
 import { Button, cn } from "@townhawll/ui";
-import { Flame, FolderPlus, Play } from "lucide-react";
+import { FolderPlus, Play } from "lucide-react";
+
+import { getCatalogueTitleHref } from "@/components/catalogue";
+import {
+  LibraryTrackingControls,
+  type LibraryEntryState,
+} from "@/components/library";
+import type { TitleDetailData } from "./title-detail-types";
 
 export interface TitleActionPanelProps {
   className?: string | undefined;
-  hasTrailer?: boolean | undefined;
+  data: Pick<
+    TitleDetailData,
+    "hasTrailer" | "id" | "isReleased" | "kind" | "slug" | "title"
+  >;
+  initialLibraryState?: LibraryEntryState | undefined;
+  isAuthenticated?: boolean | undefined;
+  isLibraryBackendAvailable?: boolean | undefined;
   showTrailer?: boolean | undefined;
 }
 
@@ -12,15 +25,13 @@ export function TitleTrailerButton({
 }: {
   className?: string | undefined;
 }) {
-  const isProductionPlaceholder = process.env.NODE_ENV === "production";
-
   return (
     <Button
       className={cn(
         "border-border-default bg-background/80 text-foreground hover:bg-surface-2",
         className,
       )}
-      disabled={isProductionPlaceholder}
+      disabled
       size="sm"
       type="button"
       variant="secondary"
@@ -33,11 +44,14 @@ export function TitleTrailerButton({
 
 export function TitleActionPanel({
   className,
-  hasTrailer = false,
+  data,
+  initialLibraryState = { owned: false, status: null },
+  isAuthenticated = false,
+  isLibraryBackendAvailable = false,
   showTrailer = true,
 }: TitleActionPanelProps) {
-  // Presentation-only until interest, collection, and media handlers are wired.
-  const isProductionPlaceholder = process.env.NODE_ENV === "production";
+  const canonicalHref = getCatalogueTitleHref(data.kind, data.slug);
+  const loginHref = `/login?callbackUrl=${encodeURIComponent(canonicalHref)}`;
 
   return (
     <div
@@ -47,20 +61,20 @@ export function TitleActionPanel({
         className,
       )}
     >
-      <Button
-        className="w-full justify-center"
-        disabled={isProductionPlaceholder}
-        size="md"
-        type="button"
-        variant="primary"
-      >
-        <Flame aria-hidden="true" className="size-4" />
-        <span>High-key interested</span>
-      </Button>
+      <LibraryTrackingControls
+        initialState={initialLibraryState}
+        isAuthenticated={isAuthenticated}
+        isBackendAvailable={isLibraryBackendAvailable}
+        isReleased={Boolean(data.isReleased)}
+        kind={data.kind}
+        loginHref={loginHref}
+        titleId={data.id}
+        titleName={data.title}
+      />
 
       <Button
         className="w-full justify-center"
-        disabled={isProductionPlaceholder}
+        disabled
         size="md"
         type="button"
         variant="secondary"
@@ -69,10 +83,10 @@ export function TitleActionPanel({
         <span>Low-key collection</span>
       </Button>
 
-      {showTrailer && hasTrailer ? (
+      {showTrailer && data.hasTrailer ? (
         <Button
           className="w-full justify-center"
-          disabled={isProductionPlaceholder}
+          disabled
           size="md"
           type="button"
           variant="ghost"

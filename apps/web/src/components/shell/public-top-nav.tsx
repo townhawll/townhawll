@@ -7,8 +7,11 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
-import { DEV_SUPPORTED_FILTERS, GlobalSearchDialog } from "@/components/search";
-import { runDevSearchQuery } from "@/components/search/dev-search-fixtures";
+import {
+  GlobalSearchDialog,
+  PRODUCTION_SUPPORTED_FILTERS,
+  runPublicSearchQuery,
+} from "@/components/search";
 import { getDefaultSearchFilter } from "@/lib/content-focus";
 import {
   getVisiblePrimaryNavigation,
@@ -130,7 +133,7 @@ export function PublicTopNav({
   const primaryItems = getVisiblePrimaryNavigation(Boolean(user));
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
-  const isSearchEnabled = process.env.NODE_ENV !== "production";
+  const isSearchEnabled = PUBLIC_NAV_ACTIONS.search.enabled;
 
   const handleOpenSearch = useCallback(() => setIsSearchOpen(true), []);
   const handleCloseSearch = useCallback(() => {
@@ -264,8 +267,8 @@ export function PublicTopNav({
           isOpen={isSearchOpen}
           onClose={handleCloseSearch}
           onOpen={handleOpenSearch}
-          searchQueryFn={runDevSearchQuery}
-          supportedFilters={DEV_SUPPORTED_FILTERS}
+          searchQueryFn={runPublicSearchQuery}
+          supportedFilters={PRODUCTION_SUPPORTED_FILTERS}
         />
       ) : null}
     </header>

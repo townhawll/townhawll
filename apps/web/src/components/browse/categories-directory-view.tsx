@@ -277,8 +277,16 @@ export function CategoriesDirectoryView({
                   </Button>
                 ) : null
               }
-              description="No categories matched your search or classification filter."
-              title="No matching categories"
+              description={
+                categories.length === 0
+                  ? "Categories will appear here once titles with themes, tags, or keywords are published."
+                  : "No categories matched your search or classification filter."
+              }
+              title={
+                categories.length === 0
+                  ? "No categories available yet"
+                  : "No matching categories"
+              }
             />
           ) : (
             <div className="divide-y divide-border-subtle border-t border-border-subtle">

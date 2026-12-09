@@ -84,6 +84,7 @@ test("filters dropdown children by enabled state and authentication", () => {
 test("builds account menu links with profile when username is present", () => {
   expect(getAccountMenuLinks(baseUser).map((item) => item.href)).toStrictEqual([
     "/u/alex",
+    "/library",
     "/settings/profile",
   ]);
 
@@ -91,7 +92,7 @@ test("builds account menu links with profile when username is present", () => {
     getAccountMenuLinks({ ...baseUser, username: null }).map(
       (item) => item.href,
     ),
-  ).toStrictEqual(["/settings/profile"]);
+  ).toStrictEqual(["/library", "/settings/profile"]);
 });
 
 test("detects active routes accurately without marking Home active on other routes", () => {

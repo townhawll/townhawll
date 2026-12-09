@@ -2,13 +2,24 @@ import { cn } from "@townhawll/ui";
 
 import { CatalogueRow } from "@/components/catalogue";
 import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
+import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
 import type { TitleDetailData } from "./title-detail-types";
 import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
 import { TitleHero } from "./title-hero";
 import { TitleOverviewSection } from "./title-overview-section";
 
-export function TitleDetailPage({ data }: { data: TitleDetailData }) {
+export function TitleDetailPage({
+  data,
+  initialLibraryState,
+  isAuthenticated = false,
+  isLibraryBackendAvailable = false,
+}: {
+  data: TitleDetailData;
+  initialLibraryState?: LibraryEntryState | undefined;
+  isAuthenticated?: boolean | undefined;
+  isLibraryBackendAvailable?: boolean | undefined;
+}) {
   const developers = data.developers ?? [];
   const publishers = data.publishers ?? [];
   const productionCompanies = data.productionCompanies ?? [];
@@ -18,7 +29,12 @@ export function TitleDetailPage({ data }: { data: TitleDetailData }) {
 
   return (
     <div className="w-full">
-      <TitleHero data={data} />
+      <TitleHero
+        data={data}
+        initialLibraryState={initialLibraryState}
+        isAuthenticated={isAuthenticated}
+        isLibraryBackendAvailable={isLibraryBackendAvailable}
+      />
 
       <div className={cn("pt-8 lg:pt-10", PUBLIC_CONTAINER_CLASS)}>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_320px]">

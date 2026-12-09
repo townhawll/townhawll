@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 
 import { GenresDirectoryView } from "@/components/browse";
-import { getDevGenresDirectory } from "@/components/browse/dev-browse-fixtures";
 import {
   getDefaultDirectoryContentFilter,
   resolveInitialDirectoryFilter,
 } from "@/lib/content-focus";
+import { getPublicGenresDirectory } from "@/lib/public-browse";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Genres — TownHawll",
@@ -17,12 +19,11 @@ export default async function GenresPage({
 }: Readonly<{
   searchParams: Promise<{ type?: string }>;
 }>) {
-  const [{ type }, savedFocus] = await Promise.all([
+  const [{ type }, savedFocus, genres] = await Promise.all([
     searchParams,
     getCurrentSavedContentFocus(),
+    getPublicGenresDirectory(),
   ]);
-  const isBackendAvailable = process.env.NODE_ENV !== "production";
-  const genres = isBackendAvailable ? getDevGenresDirectory() : [];
   const defaultContentFilter = getDefaultDirectoryContentFilter(savedFocus);
   const initialContentFilter = resolveInitialDirectoryFilter(type, savedFocus);
 
@@ -31,7 +32,7 @@ export default async function GenresPage({
       defaultContentFilter={defaultContentFilter}
       genres={genres}
       initialContentFilter={initialContentFilter}
-      isBackendAvailable={isBackendAvailable}
+      isBackendAvailable
       savedFocus={savedFocus}
     />
   );

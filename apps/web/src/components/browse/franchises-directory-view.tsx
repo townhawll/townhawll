@@ -170,8 +170,16 @@ export function FranchisesDirectoryView({
               </Button>
             ) : null
           }
-          description="No franchises matched your search."
-          title="No matching franchises"
+          description={
+            franchises.length === 0
+              ? "Franchises will appear here once linked titles are published."
+              : "No franchises matched your search."
+          }
+          title={
+            franchises.length === 0
+              ? "No franchises available yet"
+              : "No matching franchises"
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">

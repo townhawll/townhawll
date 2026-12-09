@@ -1,11 +1,7 @@
 import { cn } from "@townhawll/ui";
 import { Flame } from "lucide-react";
 
-import {
-  CatalogueEmptyState,
-  TitleCard,
-  type CatalogueTitleItem,
-} from "@/components/catalogue";
+import { TitleCard, type CatalogueTitleItem } from "@/components/catalogue";
 import type { HomeContentFocus } from "./home-types";
 
 export interface HypedSectionProps {
@@ -23,6 +19,8 @@ export function HypedSection({
 }: HypedSectionProps) {
   const visibleItems = items.slice(0, maxItems);
   const showKind = focus !== "games";
+
+  if (visibleItems.length === 0) return null;
 
   return (
     <section
@@ -42,25 +40,18 @@ export function HypedSection({
         </h2>
       </div>
 
-      {visibleItems.length === 0 ? (
-        <CatalogueEmptyState
-          description="No hyped titles match this content focus yet."
-          title="No hyped titles"
-        />
-      ) : (
-        <div className="@container">
-          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-3.5 sm:gap-y-5 @[420px]:grid-cols-3 @[600px]:grid-cols-4 @[760px]:grid-cols-5">
-            {visibleItems.map((item, index) => (
-              <TitleCard
-                item={item}
-                key={item.id}
-                priority={index < 5}
-                showKind={showKind}
-              />
-            ))}
-          </div>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-3.5 sm:gap-y-5 @[420px]:grid-cols-3 @[600px]:grid-cols-4 @[760px]:grid-cols-5">
+          {visibleItems.map((item, index) => (
+            <TitleCard
+              item={item}
+              key={item.id}
+              priority={index < 5}
+              showKind={showKind}
+            />
+          ))}
         </div>
-      )}
+      </div>
     </section>
   );
 }

@@ -155,7 +155,8 @@ export const PUBLIC_NAV_ACTIONS = {
     label: "Notifications",
   },
   search: {
-    enabled: false,
+    enabled: true,
+    href: "/search",
     id: "search",
     label: "Search",
   },
@@ -258,7 +259,7 @@ export function getAccountMenuLinks(
   user: PublicNavUser,
   extraLinks: readonly PublicNavLink[] = [
     {
-      enabled: false,
+      enabled: true,
       href: "/library",
       id: "library",
       label: "My Library",

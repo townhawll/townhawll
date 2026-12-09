@@ -30,15 +30,8 @@ export const PRODUCTION_SUPPORTED_FILTERS: readonly SearchFilter[] = [
   "all",
   "games",
   "screen",
-];
-
-export const DEV_SUPPORTED_FILTERS: readonly SearchFilter[] = [
-  "all",
-  "games",
-  "screen",
   "people",
   "users",
-  "collections",
 ];
 
 export function getAvailableSearchFilters(

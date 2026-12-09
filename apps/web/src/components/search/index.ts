@@ -2,12 +2,12 @@ export {
   GlobalSearchDialog,
   type GlobalSearchDialogProps,
 } from "./global-search-dialog";
+export { runPublicSearchQuery } from "./search-client";
 export {
   ALL_SEARCH_FILTER_DEFINITIONS,
   buildGroupedSearchResults,
   buildSearchHref,
   countSearchResults,
-  DEV_SUPPORTED_FILTERS,
   EMPTY_SEARCH_RESULTS,
   filterSearchBundle,
   getAvailableSearchFilters,

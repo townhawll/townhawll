@@ -1,17 +1,22 @@
+import { createLogger, serializeSafeError } from "@townhawll/observability";
 import type { Metadata } from "next";
 
 import {
-  DEV_SUPPORTED_FILTERS,
   EMPTY_SEARCH_RESULTS,
   PRODUCTION_SUPPORTED_FILTERS,
   SearchResultsView,
+  type SearchResultsBundle,
 } from "@/components/search";
-import { getDevSearchResults } from "@/components/search/dev-search-fixtures";
 import {
   getDefaultSearchFilter,
   resolveInitialSearchFilter,
 } from "@/lib/content-focus";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
+import { runPublicSearchBundle } from "@/lib/public-search";
+
+const log = createLogger("web");
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Search — TownHawll",
@@ -27,22 +32,34 @@ export default async function SearchPage({
     getCurrentSavedContentFocus(),
   ]);
   const query = typeof q === "string" ? q : "";
-  const isBackendAvailable = process.env.NODE_ENV !== "production";
-  const supportedFilters = isBackendAvailable
-    ? DEV_SUPPORTED_FILTERS
-    : PRODUCTION_SUPPORTED_FILTERS;
+  const supportedFilters = PRODUCTION_SUPPORTED_FILTERS;
   const defaultFilter = getDefaultSearchFilter(savedFocus);
   const filter = resolveInitialSearchFilter(type, savedFocus, supportedFilters);
-  const results = isBackendAvailable
-    ? getDevSearchResults(query, filter)
-    : EMPTY_SEARCH_RESULTS;
+
+  let results: SearchResultsBundle = EMPTY_SEARCH_RESULTS;
+  let hasError = false;
+
+  try {
+    results = await runPublicSearchBundle(query, filter, 30);
+  } catch (error) {
+    hasError = true;
+    log.error(
+      {
+        error: serializeSafeError(error),
+        event: "public.search_page.failed",
+        filter,
+      },
+      "Public search page query failed",
+    );
+  }
 
   return (
     <SearchResultsView
       defaultFilter={defaultFilter}
+      hasError={hasError}
       initialFilter={filter}
       initialQuery={query}
-      isBackendAvailable={isBackendAvailable}
+      isBackendAvailable
       key={`${query}::${filter}::${defaultFilter}`}
       results={results}
       supportedFilters={supportedFilters}

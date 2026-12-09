@@ -1,0 +1,253 @@
+import type {
+  PublicCatalogueCard,
+  PublicTitleDetail,
+} from "@townhawll/content/public-catalogue";
+
+import type { CatalogueTitleItem } from "@/components/catalogue";
+import { inferIsTitleReleased } from "@/components/library";
+import type {
+  TitleDetailCompany,
+  TitleDetailData,
+  TitleDetailPerson,
+} from "@/components/title-detail";
+
+const SHORT_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+  year: "numeric",
+});
+
+const MONTH_YEAR_FORMAT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  timeZone: "UTC",
+  year: "numeric",
+});
+
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], {
+  fallback: "none",
+  type: "language",
+});
+
+const REGION_NAMES = new Intl.DisplayNames(["en"], {
+  fallback: "none",
+  type: "region",
+});
+
+const STATUS_LABELS: Readonly<Record<string, string>> = {
+  CANCELED: "Canceled",
+  CANCELLED: "Canceled",
+  DELAYED: "Delayed",
+  EARLY_ACCESS: "Early Access",
+  ENDED: "Ended",
+  IN_PRODUCTION: "In Production",
+  PLANNED: "Planned",
+  POST_PRODUCTION: "Post-Production",
+  RELEASED: "Released",
+  RETURNING: "Returning",
+  UPCOMING: "Upcoming",
+};
+
+const GAME_MODE_LABELS: Readonly<Record<string, string>> = {
+  CO_OP: "Co-op",
+  MMO: "MMO",
+  MULTIPLAYER: "Multiplayer",
+  SINGLE_PLAYER: "Single-player",
+  SPLIT_SCREEN: "Split-screen",
+};
+
+export function formatPublicReleaseDateLabel(
+  releaseDate: PublicCatalogueCard["releaseDate"],
+): string | null {
+  if (!releaseDate) return null;
+
+  if (releaseDate.precision === "DAY") {
+    const parsed = new Date(`${releaseDate.date}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime())) return releaseDate.date;
+    return SHORT_DATE_FORMAT.format(parsed);
+  }
+
+  if (releaseDate.precision === "MONTH") {
+    const parsed = new Date(
+      Date.UTC(releaseDate.year, releaseDate.month - 1, 1),
+    );
+    if (Number.isNaN(parsed.getTime())) {
+      return `${releaseDate.year}-${String(releaseDate.month).padStart(2, "0")}`;
+    }
+    return MONTH_YEAR_FORMAT.format(parsed);
+  }
+
+  return String(releaseDate.year);
+}
+
+export function formatLanguageCode(code?: string | null): string | null {
+  const trimmed = code?.trim();
+  if (!trimmed) return null;
+  try {
+    return LANGUAGE_NAMES.of(trimmed) ?? trimmed.toUpperCase();
+  } catch {
+    return trimmed.toUpperCase();
+  }
+}
+
+export function formatCountryCodes(
+  codes?: readonly string[] | null,
+): string | null {
+  if (!codes || codes.length === 0) return null;
+  const formatted = codes
+    .map((code) => {
+      const normalized = code.trim().toUpperCase();
+      if (!normalized) return null;
+      try {
+        return REGION_NAMES.of(normalized) ?? normalized;
+      } catch {
+        return normalized;
+      }
+    })
+    .filter((name): name is string => Boolean(name));
+
+  if (formatted.length === 0) return null;
+  return [...new Set(formatted)].join(", ");
+}
+
+export function formatStatusLabel(status?: string | null): string | null {
+  if (!status || status === "UNKNOWN") return null;
+  return STATUS_LABELS[status] ?? status;
+}
+
+export function toCatalogueTitleItem(
+  card: PublicCatalogueCard,
+): CatalogueTitleItem {
+  return {
+    artworkUrl: card.artworkUrl,
+    id: card.id,
+    kind: card.kind,
+    releaseDateLabel: formatPublicReleaseDateLabel(card.releaseDate),
+    releaseYear: card.releaseYear,
+    slug: card.slug,
+    title: card.title,
+  };
+}
+
+function dedupeRelatedTitles(
+  relationships: PublicTitleDetail["relationships"],
+): CatalogueTitleItem[] {
+  const seen = new Set<string>();
+  const items: CatalogueTitleItem[] = [];
+
+  for (const relation of relationships) {
+    if (seen.has(relation.title.id)) continue;
+    seen.add(relation.title.id);
+    items.push(toCatalogueTitleItem(relation.title));
+  }
+
+  return items;
+}
+
+function mapCompanies(
+  companies: PublicTitleDetail["companies"],
+  roles: readonly string[],
+): TitleDetailCompany[] {
+  const seen = new Set<string>();
+  const list: TitleDetailCompany[] = [];
+
+  for (const company of companies) {
+    if (!roles.includes(company.role) || seen.has(company.id)) continue;
+    seen.add(company.id);
+    list.push({
+      id: company.id,
+      name: company.name,
+      roleLabel: company.role,
+    });
+  }
+
+  return list;
+}
+
+export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
+  const cast: TitleDetailPerson[] = [];
+  const crew: TitleDetailPerson[] = [];
+  let director: string | null = null;
+
+  for (const credit of detail.credits) {
+    if (credit.type === "CAST") {
+      cast.push({
+        id: credit.id,
+        imageUrl: credit.person.imageUrl,
+        name: credit.person.name,
+        role: credit.characterName,
+      });
+    } else {
+      const role = credit.job ?? credit.department ?? null;
+      if (!director && credit.job?.trim().toLowerCase() === "director") {
+        director = credit.person.name;
+      }
+      crew.push({
+        id: credit.id,
+        imageUrl: credit.person.imageUrl,
+        name: credit.person.name,
+        role,
+      });
+    }
+  }
+
+  const languageCode =
+    detail.movie?.originalLanguageCode ??
+    detail.series?.originalLanguageCode ??
+    detail.game?.primaryLanguageCode ??
+    null;
+
+  const countryCodes =
+    detail.movie?.productionCountryCodes ??
+    detail.series?.originCountryCodes ??
+    null;
+
+  const rawStatus =
+    detail.movie?.status ??
+    detail.series?.status ??
+    detail.game?.releaseStatus ??
+    null;
+
+  return {
+    ageRating: detail.certification?.label ?? detail.ageRating ?? null,
+    backdropUrl: detail.backdropUrl,
+    cast,
+    country: formatCountryCodes(countryCodes),
+    crew,
+    developers: mapCompanies(detail.companies, ["DEVELOPER"]),
+    director,
+    franchise: detail.franchises.map((item) => item.name).join(", ") || null,
+    gameModes:
+      detail.game?.modes.map((mode) => GAME_MODE_LABELS[mode] ?? mode) ?? [],
+    genres: detail.genres.map((genre) => genre.name),
+    hasTrailer: detail.hasTrailer,
+    id: detail.id,
+    isReleased: inferIsTitleReleased(detail.releaseDate),
+    kind: detail.kind,
+    language: formatLanguageCode(languageCode),
+    originalTitle: detail.originalTitle,
+    overview: detail.overview,
+    platforms: detail.platforms.map((platform) => platform.name),
+    posterUrl: detail.posterUrl ?? detail.artworkUrl,
+    productionCompanies: mapCompanies(detail.companies, [
+      "PRODUCTION_COMPANY",
+      "STUDIO",
+      "NETWORK",
+    ]),
+    publishers: mapCompanies(detail.companies, ["PUBLISHER"]),
+    relatedTitles: dedupeRelatedTitles(detail.relationships),
+    releaseDateLabel: formatPublicReleaseDateLabel(detail.releaseDate),
+    releaseYear: detail.releaseYear,
+    runtimeMinutes:
+      detail.movie?.runtimeMinutes ??
+      detail.series?.averageEpisodeRuntime ??
+      null,
+    seasonsCount: detail.series?.numberOfSeasons ?? null,
+    slug: detail.slug,
+    statusLabel: formatStatusLabel(rawStatus),
+    themes: detail.keywords
+      .filter((keyword) => keyword.type === "THEME")
+      .map((keyword) => keyword.name),
+    title: detail.title,
+  };
+}

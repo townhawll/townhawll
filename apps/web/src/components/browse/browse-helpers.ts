@@ -53,13 +53,16 @@ export const EMPTY_BROWSE_FACETS: BrowseFacetGroupOptions = {
   gameTypes: [],
   genres: [],
   languages: [],
+  multiSelect: true,
   platforms: [],
   publishers: [],
   releaseStatuses: [],
   runtimeBuckets: [],
   seriesStatuses: [],
-  supportedSorts: ["recent", "upcoming", "added", "title-asc", "title-desc"],
+  supportedSorts: ["recent", "added", "title-asc", "title-desc"],
   supportsAnimeFilter: false,
+  supportsSingleYear: false,
+  supportsYearRange: true,
   watchProviders: [],
 };
 
@@ -98,6 +101,7 @@ export function createDefaultBrowseFilters(
     statuses: [],
     types: [],
     watchProviders: [],
+    year: null,
     yearFrom: null,
     yearTo: null,
     ...overrides,
@@ -322,6 +326,7 @@ export function parseBrowseSearchParams(
     statuses: splitParamList(params.status),
     types: parseTypesParam(params.type),
     watchProviders: splitParamList(params.provider),
+    year: parsePositiveIntParam(params.year),
     yearFrom: parsePositiveIntParam(params.yearFrom),
     yearTo: parsePositiveIntParam(params.yearTo),
   });
@@ -401,6 +406,7 @@ export function buildBrowseHref(
     }
   }
 
+  if (state.year) params.set("year", String(state.year));
   if (state.yearFrom) params.set("yearFrom", String(state.yearFrom));
   if (state.yearTo) params.set("yearTo", String(state.yearTo));
   if (state.animeOnly) params.set("anime", "1");
@@ -421,6 +427,7 @@ export function countActiveBrowseFilters(filters: BrowseFilterState): number {
   count += sanitized.categories.length;
   count += sanitized.franchises.length;
   count += sanitized.decades.length;
+  if (sanitized.year !== null) count += 1;
   if (sanitized.yearFrom !== null || sanitized.yearTo !== null) count += 1;
   count += sanitized.statuses.length;
   count += sanitized.ageRatings.length;
@@ -577,6 +584,15 @@ export function getAppliedBrowseChips(
     }
   }
 
+  if (s.year !== null) {
+    chips.push({
+      groupLabel: "Year",
+      key: "year",
+      label: String(s.year),
+      value: String(s.year),
+    });
+  }
+
   if (s.yearFrom !== null || s.yearTo !== null) {
     const label =
       s.yearFrom && s.yearTo
@@ -639,6 +655,9 @@ export function removeAppliedBrowseChip(
       return next;
     case "decade":
       next.decades = without(filters.decades);
+      return next;
+    case "year":
+      next.year = null;
       return next;
     case "yearRange":
       next.yearFrom = null;
