@@ -4,6 +4,7 @@ import { CatalogueRow } from "@/components/catalogue";
 import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
+import { TitleAudiencePulse } from "./title-audience-pulse";
 import type { TitleDetailData } from "./title-detail-types";
 import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
 import { TitleHero } from "./title-hero";
@@ -44,6 +45,8 @@ export function TitleDetailPage({
               overview={data.overview}
               themes={data.themes}
             />
+
+            <TitleAudiencePulse data={data} />
 
             {cast.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">

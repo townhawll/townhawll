@@ -39,6 +39,10 @@
       "browser": null,
       "default": "./src/user-library.ts"
     },
+    "./audience-pulse": {
+      "browser": null,
+      "default": "./src/audience-pulse.ts"
+    },
     "./catalogue-editor-media": {
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"
