@@ -1,10 +1,12 @@
 "use client";
 
+import type { ContentFocus } from "@townhawll/profile";
 import { Button, ImageUploader, Input, Label, Spinner } from "@townhawll/ui";
 import { getUsernameChangeState } from "@townhawll/profile/username-change";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
+import { CONTENT_FOCUS_OPTIONS } from "@/lib/content-focus";
 import { updateProfileAction, type ProfileEditActionState } from "./actions";
 import { UsernameChangeDialog } from "./username-change-dialog";
 
@@ -12,6 +14,7 @@ interface ProfileFormValues {
   username: string;
   displayName: string;
   bio: string;
+  contentFocus: ContentFocus;
 }
 
 function FieldError({ errors }: Readonly<{ errors: string[] | undefined }>) {
@@ -62,7 +65,8 @@ export function ProfileForm({
   );
   const detailsDirty =
     values.displayName !== initialValues.displayName ||
-    values.bio !== initialValues.bio;
+    values.bio !== initialValues.bio ||
+    values.contentFocus !== initialValues.contentFocus;
   const dirty = detailsDirty || usernameChange.changed;
 
   function closeUsernameDialog() {
@@ -172,6 +176,52 @@ export function ProfileForm({
             <FieldError errors={state.fields?.bio} />
           </div>
         </div>
+
+        <fieldset
+          aria-describedby="focus-help focus-error"
+          className="grid gap-2.5"
+        >
+          <legend className="text-sm font-medium text-foreground">
+            Content focus
+          </legend>
+          <p className="text-xs text-foreground-muted" id="focus-help">
+            Choose your default focus across discovery and search. You can still
+            switch anytime.
+          </p>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {CONTENT_FOCUS_OPTIONS.map((option) => (
+              <label
+                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border-default bg-surface-1 p-3 text-sm transition-colors duration-fast hover:border-border-strong has-[:checked]:border-accent has-[:checked]:bg-accent-muted"
+                key={option.value}
+              >
+                <input
+                  checked={values.contentFocus === option.value}
+                  className="mt-0.5 size-4 shrink-0 accent-accent"
+                  name="contentFocus"
+                  onChange={() =>
+                    setValues((current) => ({
+                      ...current,
+                      contentFocus: option.value,
+                    }))
+                  }
+                  type="radio"
+                  value={option.value}
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium text-foreground">
+                    {option.label}
+                  </span>
+                  <span className="block text-xs text-foreground-secondary">
+                    {option.description}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div id="focus-error">
+            <FieldError errors={state.fields?.contentFocus} />
+          </div>
+        </fieldset>
 
         {state.error ? (
           <p className="text-sm text-danger" role="alert">

@@ -14,23 +14,31 @@ import { HypedSection } from "./hyped-section";
 
 export interface HomeDiscoveryViewProps {
   data: HomepageCatalogueData;
+  defaultFocus?: HomeContentFocus | undefined;
   initialFocus: HomeContentFocus;
   isAuthenticated: boolean;
 }
 
 export function HomeDiscoveryView({
   data,
+  defaultFocus = "all",
   initialFocus,
   isAuthenticated,
 }: HomeDiscoveryViewProps) {
+  const [prevInitialFocus, setPrevInitialFocus] = useState(initialFocus);
   const [focus, setFocus] = useState<HomeContentFocus>(initialFocus);
   const hasData = hasAnyHomepageData(data);
+
+  if (prevInitialFocus !== initialFocus) {
+    setPrevInitialFocus(initialFocus);
+    setFocus(initialFocus);
+  }
 
   function handleFocusChange(nextFocus: HomeContentFocus) {
     setFocus(nextFocus);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
-      if (nextFocus === "all") {
+      if (nextFocus === defaultFocus) {
         url.searchParams.delete("focus");
       } else {
         url.searchParams.set("focus", nextFocus);

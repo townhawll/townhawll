@@ -1,11 +1,15 @@
 "use client";
 
 import { buttonVariants, cn } from "@townhawll/ui";
+import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
+import { DEV_SUPPORTED_FILTERS, GlobalSearchDialog } from "@/components/search";
+import { runDevSearchQuery } from "@/components/search/dev-search-fixtures";
+import { getDefaultSearchFilter } from "@/lib/content-focus";
 import {
   getVisiblePrimaryNavigation,
   isNavItemActive,
@@ -13,8 +17,8 @@ import {
   type PublicNavDropdown,
   type PublicNavUser,
 } from "@/lib/public-navigation";
-import { ChevronDown } from "lucide-react";
 import { PublicAccountMenu } from "./public-account-menu";
+import { DiscoveryNavPopover } from "./public-discovery-menu";
 import { PUBLIC_CONTAINER_CLASS } from "./public-layout";
 
 function NavDropdown({
@@ -116,19 +120,30 @@ function NavDropdown({
 }
 
 export function PublicTopNav({
+  containerClassName = PUBLIC_CONTAINER_CLASS,
   user,
 }: Readonly<{
+  containerClassName?: string | undefined;
   user: PublicNavUser | null;
 }>) {
   const pathname = usePathname();
   const primaryItems = getVisiblePrimaryNavigation(Boolean(user));
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const isSearchEnabled = process.env.NODE_ENV !== "production";
+
+  const handleOpenSearch = useCallback(() => setIsSearchOpen(true), []);
+  const handleCloseSearch = useCallback(() => {
+    setIsSearchOpen(false);
+    requestAnimationFrame(() => searchTriggerRef.current?.focus());
+  }, []);
 
   return (
     <header className="sticky top-0 z-40 h-14 border-b border-border-subtle bg-background/95 md:h-16">
       <div
         className={cn(
           "flex h-full items-center justify-between gap-4",
-          PUBLIC_CONTAINER_CLASS,
+          containerClassName,
         )}
       >
         <div className="flex min-w-0 items-center gap-6">
@@ -157,6 +172,17 @@ export function PublicTopNav({
               className="hidden items-center gap-1 md:flex"
             >
               {primaryItems.map((item) => {
+                if (item.kind === "discovery") {
+                  return (
+                    <DiscoveryNavPopover
+                      items={item.children}
+                      key={item.id}
+                      label={item.label}
+                      pathname={pathname}
+                    />
+                  );
+                }
+
                 if (item.kind === "dropdown") {
                   return (
                     <NavDropdown
@@ -189,6 +215,24 @@ export function PublicTopNav({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {isSearchEnabled ? (
+            <button
+              aria-label="Search TownHawll"
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-sm text-foreground-secondary transition-colors duration-fast hover:border-border-default hover:bg-surface-hover hover:text-foreground"
+              onClick={handleOpenSearch}
+              ref={searchTriggerRef}
+              type="button"
+            >
+              <Search aria-hidden="true" className="size-4 shrink-0" />
+              <span className="hidden text-xs text-foreground-muted lg:inline">
+                Search
+              </span>
+              <kbd className="hidden rounded-sm border border-border-default bg-surface-2 px-1.5 py-0.5 font-sans text-[10px] font-medium text-foreground-muted lg:inline">
+                Ctrl K
+              </kbd>
+            </button>
+          ) : null}
+
           {user ? (
             <PublicAccountMenu user={user} />
           ) : (
@@ -213,6 +257,17 @@ export function PublicTopNav({
           )}
         </div>
       </div>
+
+      {isSearchEnabled ? (
+        <GlobalSearchDialog
+          defaultFilter={getDefaultSearchFilter(user?.contentFocus)}
+          isOpen={isSearchOpen}
+          onClose={handleCloseSearch}
+          onOpen={handleOpenSearch}
+          searchQueryFn={runDevSearchQuery}
+          supportedFilters={DEV_SUPPORTED_FILTERS}
+        />
+      ) : null}
     </header>
   );
 }

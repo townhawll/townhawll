@@ -1,5 +1,8 @@
+import type { ContentFocus } from "@townhawll/profile";
+
 export interface PublicNavUser {
   avatarUrl: string | null;
+  contentFocus?: ContentFocus | null;
   displayName: string;
   email: string;
   username: string | null;
@@ -21,9 +24,30 @@ export interface PublicNavDropdown {
   label: string;
 }
 
+export type PublicDiscoveryTileId =
+  "browse" | "genres" | "categories" | "franchises";
+
+export interface PublicDiscoveryTile {
+  enabled: boolean;
+  exact?: boolean;
+  featured?: boolean;
+  href: string;
+  id: PublicDiscoveryTileId;
+  label: string;
+  requiresAuth?: boolean;
+}
+
+export interface PublicNavDiscoveryMenu {
+  children: readonly PublicDiscoveryTile[];
+  enabled: boolean;
+  id: string;
+  label: string;
+}
+
 export type PublicPrimaryNavItem =
   | ({ kind: "link" } & PublicNavLink)
-  | ({ kind: "dropdown" } & PublicNavDropdown);
+  | ({ kind: "dropdown" } & PublicNavDropdown)
+  | ({ kind: "discovery" } & PublicNavDiscoveryMenu);
 
 export interface PublicNavAction {
   enabled: boolean;
@@ -31,6 +55,35 @@ export interface PublicNavAction {
   id: string;
   label: string;
 }
+
+export const PUBLIC_DISCOVERY_DESTINATIONS: readonly PublicDiscoveryTile[] = [
+  {
+    enabled: true,
+    exact: true,
+    featured: true,
+    href: "/browse",
+    id: "browse",
+    label: "Browse All",
+  },
+  {
+    enabled: true,
+    href: "/browse/genres",
+    id: "genres",
+    label: "Genres",
+  },
+  {
+    enabled: true,
+    href: "/browse/categories",
+    id: "categories",
+    label: "Categories",
+  },
+  {
+    enabled: true,
+    href: "/franchises",
+    id: "franchises",
+    label: "Franchises",
+  },
+] as const;
 
 export const PUBLIC_PRIMARY_NAVIGATION: readonly PublicPrimaryNavItem[] = [
   {
@@ -48,10 +101,10 @@ export const PUBLIC_PRIMARY_NAVIGATION: readonly PublicPrimaryNavItem[] = [
     label: "Screen",
   },
   {
-    enabled: false,
-    href: "/browse",
+    children: PUBLIC_DISCOVERY_DESTINATIONS,
+    enabled: true,
     id: "browse",
-    kind: "link",
+    kind: "discovery",
     label: "Browse",
   },
   {
@@ -141,7 +194,7 @@ export const PUBLIC_MOBILE_BOTTOM_NAVIGATION: readonly PublicNavLink[] = [
     label: "Screen",
   },
   {
-    enabled: false,
+    enabled: true,
     href: "/browse",
     id: "browse",
     label: "Browse",
@@ -160,6 +213,14 @@ export function getVisiblePrimaryNavigation(
       return [item];
     }
 
+    if (item.kind === "discovery") {
+      const visibleChildren = item.children.filter(
+        (child) => child.enabled && (!child.requiresAuth || isAuthenticated),
+      );
+      if (visibleChildren.length === 0) return [];
+      return [{ ...item, children: visibleChildren }];
+    }
+
     const visibleChildren = item.children.filter(
       (child) => child.enabled && (!child.requiresAuth || isAuthenticated),
     );
@@ -173,6 +234,24 @@ export function getVisibleMobileBottomNavigation(
   items: readonly PublicNavLink[] = PUBLIC_MOBILE_BOTTOM_NAVIGATION,
 ): PublicNavLink[] {
   return items.filter((item) => item.enabled);
+}
+
+export function getVisibleDiscoveryDestinations(
+  isAuthenticated = false,
+  items: readonly PublicDiscoveryTile[] = PUBLIC_DISCOVERY_DESTINATIONS,
+): PublicDiscoveryTile[] {
+  return items.filter(
+    (item) => item.enabled && (!item.requiresAuth || isAuthenticated),
+  );
+}
+
+export function isDiscoveryPathActive(
+  pathname: string,
+  items: readonly PublicDiscoveryTile[] = PUBLIC_DISCOVERY_DESTINATIONS,
+): boolean {
+  return items.some(
+    (item) => item.enabled && isNavItemActive(pathname, item.href, item.exact),
+  );
 }
 
 export function getAccountMenuLinks(

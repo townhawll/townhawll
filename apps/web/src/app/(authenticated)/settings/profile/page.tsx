@@ -58,6 +58,7 @@ export default async function ProfileSettingsPage({
             username: profile.username,
             displayName: profile.displayName,
             bio: profile.bio ?? "",
+            contentFocus: profile.contentFocus ?? "BOTH",
           }}
         />
       </section>

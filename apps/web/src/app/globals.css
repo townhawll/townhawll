@@ -31,3 +31,32 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Integrated command/search bars show focus on their outer container instead of the bare input. */
+.search-command-input:focus-visible {
+  outline: none;
+}
+
+/* Scoped dark scrollbar for filter panels and bounded checklist regions. */
+.dark-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.dark-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.dark-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+  border-radius: 9999px;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}

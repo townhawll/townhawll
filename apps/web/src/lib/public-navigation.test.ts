@@ -2,8 +2,10 @@ import { expect, test } from "vitest";
 
 import {
   getAccountMenuLinks,
+  getVisibleDiscoveryDestinations,
   getVisibleMobileBottomNavigation,
   getVisiblePrimaryNavigation,
+  isDiscoveryPathActive,
   isNavItemActive,
   type PublicNavUser,
   type PublicPrimaryNavItem,
@@ -16,15 +18,19 @@ const baseUser: PublicNavUser = {
   username: "alex",
 };
 
-test("hides all unimplemented primary desktop navigation items by default", () => {
-  expect(getVisiblePrimaryNavigation(false)).toStrictEqual([]);
-  expect(getVisiblePrimaryNavigation(true)).toStrictEqual([]);
+test("exposes only enabled primary desktop navigation items", () => {
+  expect(
+    getVisiblePrimaryNavigation(false).map((item) => item.id),
+  ).toStrictEqual(["browse"]);
+  expect(
+    getVisiblePrimaryNavigation(true).map((item) => item.id),
+  ).toStrictEqual(["browse"]);
 });
 
-test("exposes only enabled mobile bottom navigation destinations by default", () => {
+test("exposes only enabled mobile bottom navigation destinations", () => {
   expect(
     getVisibleMobileBottomNavigation().map((item) => item.id),
-  ).toStrictEqual(["home"]);
+  ).toStrictEqual(["home", "browse"]);
 });
 
 test("filters dropdown children by enabled state and authentication", () => {
@@ -98,4 +104,17 @@ test("detects active routes accurately without marking Home active on other rout
   expect(isNavItemActive("/games/elden-ring", "/games")).toBe(true);
   expect(isNavItemActive("/games-news", "/games")).toBe(false);
   expect(isNavItemActive("/u/alex/reviews", "/u/alex")).toBe(true);
+});
+
+test("exposes all implemented discovery destinations and tracks active discovery routes", () => {
+  expect(
+    getVisibleDiscoveryDestinations().map((item) => item.id),
+  ).toStrictEqual(["browse", "genres", "categories", "franchises"]);
+
+  expect(isDiscoveryPathActive("/browse")).toBe(true);
+  expect(isDiscoveryPathActive("/browse/genres")).toBe(true);
+  expect(isDiscoveryPathActive("/browse/categories")).toBe(true);
+  expect(isDiscoveryPathActive("/franchises")).toBe(true);
+  expect(isDiscoveryPathActive("/")).toBe(false);
+  expect(isDiscoveryPathActive("/search")).toBe(false);
 });

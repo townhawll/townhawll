@@ -15,6 +15,9 @@ export async function PublicShell({
   fullWidth?: boolean;
 }>) {
   const user = await getPublicNavUser();
+  const resolvedContainerClass = fullWidth
+    ? "w-full"
+    : (containerClassName ?? PUBLIC_CONTAINER_CLASS);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -25,13 +28,12 @@ export async function PublicShell({
         Skip to content
       </a>
 
-      <PublicTopNav user={user} />
+      <PublicTopNav containerClassName={resolvedContainerClass} user={user} />
 
       <main
         className={cn(
           "flex-1 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-8",
-          fullWidth ? "w-full" : PUBLIC_CONTAINER_CLASS,
-          containerClassName,
+          resolvedContainerClass,
         )}
         id="main-content"
       >

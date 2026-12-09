@@ -490,6 +490,28 @@ including:
 
 ## 18. Implementation and review checklist
 
+### Component-reuse and UI implementation policy
+
+Every public UI task must follow this sequence before and during implementation:
+
+1. Read `AGENTS.md`, this document, and relevant feature specs.
+2. Inspect existing primitives in `packages/ui` and approved components in
+   `apps/web/src/components` before writing new UI.
+3. Prefer composition and reuse of existing components (`TitleArtwork`,
+   `TitleCard`, `CompactTitleCard`, `CatalogueGrid`, `CatalogueRow`,
+   `PublicShell`, `Button`, `Input`, `Avatar`, `Badge`, `Separator`) over
+   duplicating markup or creating parallel variants.
+4. Use existing semantic design tokens (`bg-surface-*`, `text-foreground*`,
+   `border-border-*`, `bg-accent`, `text-accent-foreground`) rather than
+   hardcoded colours.
+5. Preserve established typography, spacing, radii, underline tab conventions,
+   and accessible focus-visible treatments.
+6. Justify any new reusable component by a concrete, non-duplicated requirement.
+7. Verify responsive layouts (mobile and desktop) and visual consistency against
+   existing public surfaces.
+8. Explicitly report any visual or browser verification limitations rather than
+   treating HTTP 200 or build success as visual verification.
+
 Before completing UI work, verify that:
 
 - existing shared primitives were reused where appropriate;

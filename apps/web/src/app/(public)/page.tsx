@@ -1,11 +1,13 @@
-import { getOnboardingProfile } from "@townhawll/profile/repository";
-
 import {
   HomeDiscoveryView,
-  resolveInitialContentFocus,
   type HomepageCatalogueData,
 } from "@/components/home";
+import {
+  getDefaultHomeFocus,
+  resolveInitialHomeFocus,
+} from "@/lib/content-focus";
 import { getCurrentSession } from "@/lib/current-user";
+import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
 
 const EMPTY_HOMEPAGE_DATA: HomepageCatalogueData = {
   comingSoon: [],
@@ -19,23 +21,19 @@ export default async function HomePage({
 }: Readonly<{
   searchParams: Promise<{ focus?: string }>;
 }>) {
-  const [{ focus }, session] = await Promise.all([
+  const [{ focus }, session, savedFocus] = await Promise.all([
     searchParams,
     getCurrentSession(),
+    getCurrentSavedContentFocus(),
   ]);
 
-  const onboardingProfile = session?.user.id
-    ? await getOnboardingProfile(session.user.id)
-    : null;
-
-  const initialFocus = resolveInitialContentFocus(
-    focus,
-    onboardingProfile?.profile?.contentFocus,
-  );
+  const defaultFocus = getDefaultHomeFocus(savedFocus);
+  const initialFocus = resolveInitialHomeFocus(focus, savedFocus);
 
   return (
     <HomeDiscoveryView
       data={EMPTY_HOMEPAGE_DATA}
+      defaultFocus={defaultFocus}
       initialFocus={initialFocus}
       isAuthenticated={Boolean(session?.user.id)}
     />

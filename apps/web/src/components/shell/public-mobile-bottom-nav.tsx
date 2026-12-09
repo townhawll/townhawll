@@ -9,11 +9,14 @@ import { logoutAction } from "@/app/(authenticated)/_actions/logout";
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
 import {
   getAccountMenuLinks,
+  getVisibleDiscoveryDestinations,
   getVisibleMobileBottomNavigation,
+  isDiscoveryPathActive,
   isNavItemActive,
   PUBLIC_NAV_ACTIONS,
   type PublicNavUser,
 } from "@/lib/public-navigation";
+import { DiscoveryTileGrid } from "./public-discovery-menu";
 import {
   Compass,
   Film,
@@ -46,6 +49,7 @@ export function PublicMobileBottomNav({
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const bottomItems = getVisibleMobileBottomNavigation();
+  const discoveryItems = getVisibleDiscoveryDestinations(Boolean(user));
   const accountLinks = user ? getAccountMenuLinks(user) : [];
 
   useEffect(() => {
@@ -72,7 +76,10 @@ export function PublicMobileBottomNav({
           }}
         >
           {bottomItems.map((item) => {
-            const active = isNavItemActive(pathname, item.href, item.exact);
+            const active =
+              item.id === "browse"
+                ? isDiscoveryPathActive(pathname, discoveryItems)
+                : isNavItemActive(pathname, item.href, item.exact);
             const Icon =
               MOBILE_NAV_ICONS[item.id as keyof typeof MOBILE_NAV_ICONS] ??
               Home;
@@ -149,6 +156,20 @@ export function PublicMobileBottomNav({
           </div>
 
           <Separator className="my-3" />
+
+          {discoveryItems.length > 0 ? (
+            <div className="space-y-2">
+              <p className="px-1 text-[11px] font-semibold tracking-wider text-foreground-muted uppercase">
+                Discover
+              </p>
+              <DiscoveryTileGrid
+                items={discoveryItems}
+                onNavigate={() => setOpenPathname(null)}
+                pathname={pathname}
+              />
+              <Separator className="my-3" />
+            </div>
+          ) : null}
 
           {user ? (
             <div className="space-y-1">
