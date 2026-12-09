@@ -6,8 +6,8 @@ import {
   resolveInitialLibraryTab,
   sanitizeLibraryFilterState,
 } from "@/components/library";
-import { getDevLibraryEntries } from "@/components/library/dev-library-fixtures";
 import { requireCurrentOnboardedUser } from "@/lib/current-user";
+import { loadUserLibraryPage } from "@/lib/library";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
 
 export const dynamic = "force-dynamic";
@@ -51,15 +51,23 @@ export default async function LibraryPage({
     tab: initialTab,
   });
 
-  const isBackendAvailable = process.env.NODE_ENV !== "production";
-  const initialEntries = isBackendAvailable ? getDevLibraryEntries() : [];
+  let data: Awaited<ReturnType<typeof loadUserLibraryPage>> | null = null;
+  let hasError = false;
+  try {
+    data = await loadUserLibraryPage(initialFilters);
+  } catch {
+    hasError = true;
+  }
 
   return (
     <MyLibraryView
       defaultTab={defaultTab}
-      initialEntries={initialEntries}
+      hasError={hasError}
+      initialCounts={data?.counts}
+      initialEntries={data?.items ?? []}
       initialFilters={initialFilters}
-      isBackendAvailable={isBackendAvailable}
+      initialTotal={data?.total}
+      isBackendAvailable
     />
   );
 }

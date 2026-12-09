@@ -16,6 +16,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  removeLibraryEntryAction,
+  setGameOwnershipAction,
+  setLibraryStatusAction,
+} from "@/app/(authenticated)/library/actions";
+import {
   CatalogueEmptyState,
   CatalogueGridSkeleton,
   formatCatalogueMetaParts,
@@ -36,6 +41,7 @@ import {
 } from "./library-helpers";
 import type {
   LibraryContentTab,
+  LibraryCounts,
   LibraryEntryItem,
   LibraryFilterState,
   LibraryTrackingStatus,
@@ -44,8 +50,10 @@ import type {
 export interface MyLibraryViewProps {
   defaultTab?: LibraryContentTab | undefined;
   hasError?: boolean | undefined;
+  initialCounts?: LibraryCounts | undefined;
   initialEntries: readonly LibraryEntryItem[];
   initialFilters: LibraryFilterState;
+  initialTotal?: number | undefined;
   isBackendAvailable: boolean;
   isLoading?: boolean | undefined;
 }
@@ -195,8 +203,10 @@ function LibraryCardMenu({
 export function MyLibraryView({
   defaultTab = "all",
   hasError = false,
+  initialCounts,
   initialEntries,
   initialFilters,
+  initialTotal,
   isBackendAvailable,
   isLoading = false,
 }: MyLibraryViewProps) {
@@ -211,23 +221,33 @@ export function MyLibraryView({
   const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
-  const serializedIncoming = buildLibraryHref(initialFilters, defaultTab);
+  const serializedIncoming = `${buildLibraryHref(initialFilters, defaultTab)}|${initialEntries.map((e) => `${e.id}:${e.status}:${e.owned}`).join(",")}`;
   const [prevSerialized, setPrevSerialized] = useState(serializedIncoming);
   if (prevSerialized !== serializedIncoming) {
     setPrevSerialized(serializedIncoming);
+    setEntries([...initialEntries]);
     const synced = sanitizeLibraryFilterState(initialFilters);
     setFilters(synced);
     setQueryInput(synced.query);
   }
 
-  const counts = computeLibraryCounts(entries);
+  const isServerPaged =
+    initialCounts !== undefined && initialTotal !== undefined;
+  const counts = initialCounts ?? computeLibraryCounts(entries);
   const contextualStatuses = getContextualStatusFilters(filters.tab);
   const showOwnedToggle = filters.tab === "all" || filters.tab === "games";
-  const pageData = filterLibraryEntries(
-    entries,
-    filters,
-    DEFAULT_LIBRARY_PAGE_SIZE,
-  );
+  const pageData = isServerPaged
+    ? {
+        items: entries,
+        page: filters.page,
+        pageSize: DEFAULT_LIBRARY_PAGE_SIZE,
+        totalCount: initialTotal,
+        totalPages:
+          initialTotal === 0
+            ? 0
+            : Math.ceil(initialTotal / DEFAULT_LIBRARY_PAGE_SIZE),
+      }
+    : filterLibraryEntries(entries, filters, DEFAULT_LIBRARY_PAGE_SIZE);
 
   function applyFilters(next: LibraryFilterState) {
     const sanitized = sanitizeLibraryFilterState(next);
@@ -235,10 +255,12 @@ export function MyLibraryView({
     router.replace(buildLibraryHref(sanitized, defaultTab), { scroll: false });
   }
 
-  function handleSetStatus(
+  async function handleSetStatus(
     entryId: string,
     nextStatus: LibraryTrackingStatus | null,
   ) {
+    if (pendingEntryId) return;
+    const previous = entries;
     setMutationError(null);
     setPendingEntryId(entryId);
     setEntries((prev) =>
@@ -254,39 +276,97 @@ export function MyLibraryView({
         )
         .filter(isEntryActiveInLibrary),
     );
-    setPendingEntryId(null);
+    try {
+      const result = await setLibraryStatusAction({
+        titleId: entryId,
+        status: nextStatus,
+      });
+      if (!result.ok) throw new Error(result.error);
+      router.refresh();
+    } catch (error) {
+      setEntries(previous);
+      setMutationError(
+        error instanceof Error
+          ? error.message
+          : "Could not update library status.",
+      );
+    } finally {
+      setPendingEntryId(null);
+    }
   }
 
-  function handleToggleOwned(entryId: string) {
+  async function handleToggleOwned(entryId: string) {
+    if (pendingEntryId) return;
+    const target = entries.find((e) => e.id === entryId);
+    if (!target || target.item.kind !== "GAME") return;
+    const nextOwned = !target.owned;
+    const previous = entries;
     setMutationError(null);
     setPendingEntryId(entryId);
     setEntries((prev) =>
       prev
         .map((entry) =>
-          entry.id === entryId && entry.item.kind === "GAME"
+          entry.id === entryId
             ? {
                 ...entry,
-                owned: !entry.owned,
+                owned: nextOwned,
                 updatedAt: new Date().toISOString(),
               }
             : entry,
         )
         .filter(isEntryActiveInLibrary),
     );
-    setPendingEntryId(null);
+    try {
+      const result = await setGameOwnershipAction({
+        owned: nextOwned,
+        titleId: entryId,
+      });
+      if (!result.ok) throw new Error(result.error);
+      router.refresh();
+    } catch (error) {
+      setEntries(previous);
+      setMutationError(
+        error instanceof Error
+          ? error.message
+          : "Could not update game ownership.",
+      );
+    } finally {
+      setPendingEntryId(null);
+    }
   }
 
-  function handleRemoveEntry(entryId: string) {
+  async function handleRemoveEntry(entryId: string) {
+    if (pendingEntryId) return;
+    const target = entries.find((e) => e.id === entryId);
+    if (!target) return;
+    const previous = entries;
     setMutationError(null);
     setPendingEntryId(entryId);
     setEntries((prev) => prev.filter((entry) => entry.id !== entryId));
-    setPendingEntryId(null);
+    try {
+      const result = await removeLibraryEntryAction({
+        canOwn: target.item.kind === "GAME",
+        titleId: entryId,
+      });
+      if (!result.ok) throw new Error(result.error);
+      router.refresh();
+    } catch (error) {
+      setEntries(previous);
+      setMutationError(
+        error instanceof Error
+          ? error.message
+          : "Could not remove library entry.",
+      );
+    } finally {
+      setPendingEntryId(null);
+    }
   }
 
   const tabCountMap: Record<LibraryContentTab, number> = {
     all: counts.all,
     games: counts.games,
     movies: counts.movies,
+    screen: counts.screen,
     shows: counts.shows,
   };
 
@@ -312,7 +392,7 @@ export function MyLibraryView({
 
           {isBackendAvailable ? (
             <form
-              className="flex w-full items-center gap-2 rounded-lg border border-border-default bg-surface-1 px-3 py-1.5 transition-colors duration-fast focus-within:border-accent sm:w-64"
+              className="flex w-full items-center gap-2 rounded-lg border border-border-default bg-surface-1 px-3 py-1.5 transition-colors duration-fast hover:border-border-strong focus-within:border-border-strong focus-within:ring-1 focus-within:ring-foreground/20 sm:w-64"
               onSubmit={(event) => {
                 event.preventDefault();
                 applyFilters({
@@ -608,9 +688,15 @@ export function MyLibraryView({
                         <LibraryCardMenu
                           entry={entry}
                           isPending={isPending}
-                          onRemove={handleRemoveEntry}
-                          onSetStatus={handleSetStatus}
-                          onToggleOwned={handleToggleOwned}
+                          onRemove={(entryId) => {
+                            void handleRemoveEntry(entryId);
+                          }}
+                          onSetStatus={(entryId, nextStatus) => {
+                            void handleSetStatus(entryId, nextStatus);
+                          }}
+                          onToggleOwned={(entryId) => {
+                            void handleToggleOwned(entryId);
+                          }}
                         />
                       </div>
                     </div>

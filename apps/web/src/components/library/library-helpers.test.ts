@@ -147,8 +147,9 @@ test("counts owned-only games without status and filters contextually", () => {
 test("respects saved ContentFocus defaults and explicit URL tab overrides", () => {
   expect(resolveInitialLibraryTab(undefined, null)).toBe("all");
   expect(resolveInitialLibraryTab(undefined, "GAMES")).toBe("games");
-  expect(resolveInitialLibraryTab(undefined, "SCREEN")).toBe("movies");
+  expect(resolveInitialLibraryTab(undefined, "SCREEN")).toBe("screen");
   expect(resolveInitialLibraryTab("shows", "GAMES")).toBe("shows");
+  expect(resolveInitialLibraryTab("movies", "SCREEN")).toBe("movies");
   expect(buildLibraryHref({ ownedOnly: true, tab: "games" }, "games")).toBe(
     "/library?owned=1",
   );

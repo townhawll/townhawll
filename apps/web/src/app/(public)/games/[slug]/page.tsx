@@ -5,6 +5,7 @@ import { getCurrentSession } from "@/lib/current-user";
 import {
   getCanonicalTitleMetadata,
   resolveCanonicalTitleData,
+  resolveTitleLibraryState,
 } from "@/lib/public-title-route";
 
 export const dynamic = "force-dynamic";
@@ -23,11 +24,17 @@ export async function generateMetadata({
 export default async function GameTitlePage({ params }: TitleRouteProps) {
   const [{ slug }, session] = await Promise.all([params, getCurrentSession()]);
   const data = await resolveCanonicalTitleData(slug, "GAME");
+  const isAuthenticated = Boolean(session?.user.id);
+  const initialLibraryState = await resolveTitleLibraryState(
+    data.id,
+    isAuthenticated,
+  );
   return (
     <TitleDetailPage
       data={data}
-      isAuthenticated={Boolean(session?.user.id)}
-      isLibraryBackendAvailable={process.env.NODE_ENV !== "production"}
+      initialLibraryState={initialLibraryState}
+      isAuthenticated={isAuthenticated}
+      isLibraryBackendAvailable
     />
   );
 }

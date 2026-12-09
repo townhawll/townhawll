@@ -7,9 +7,10 @@ export type ScreenLibraryStatus = "INTERESTED_IN" | "WATCHED";
 
 export type LibraryTrackingStatus = GameLibraryStatus | ScreenLibraryStatus;
 
-export type LibraryContentTab = "all" | "games" | "movies" | "shows";
+export type LibraryContentTab = "all" | "games" | "screen" | "movies" | "shows";
 
 export interface LibraryEntryState {
+  allowedStatuses?: readonly LibraryTrackingStatus[] | undefined;
   owned: boolean;
   status: LibraryTrackingStatus | null;
 }
@@ -29,6 +30,7 @@ export interface LibraryCounts {
   games: number;
   movies: number;
   ownedGames: number;
+  screen: number;
   shows: number;
 }
 

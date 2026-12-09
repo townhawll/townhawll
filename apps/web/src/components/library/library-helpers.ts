@@ -48,6 +48,7 @@ export const LIBRARY_TABS: ReadonlyArray<{
 }> = [
   { label: "All", value: "all" },
   { label: "Games", value: "games" },
+  { label: "Screen", value: "screen" },
   { label: "Movies", value: "movies" },
   { label: "Shows", value: "shows" },
 ];
@@ -129,7 +130,9 @@ export function getContextualStatusFilters(
   tab: LibraryContentTab,
 ): readonly LibraryTrackingStatus[] {
   if (tab === "games") return GAME_LIBRARY_STATUSES;
-  if (tab === "movies" || tab === "shows") return SCREEN_LIBRARY_STATUSES;
+  if (tab === "screen" || tab === "movies" || tab === "shows") {
+    return SCREEN_LIBRARY_STATUSES;
+  }
   return ALL_LIBRARY_STATUSES;
 }
 
@@ -137,7 +140,7 @@ export function getDefaultLibraryTab(
   savedFocus?: ContentFocus | null,
 ): LibraryContentTab {
   if (savedFocus === "GAMES") return "games";
-  if (savedFocus === "SCREEN") return "movies";
+  if (savedFocus === "SCREEN") return "screen";
   return "all";
 }
 
@@ -148,6 +151,7 @@ export function parseLibraryTabParam(
   if (
     normalized === "all" ||
     normalized === "games" ||
+    normalized === "screen" ||
     normalized === "movies" ||
     normalized === "shows"
   ) {
@@ -202,6 +206,7 @@ export function matchesLibraryTab(
 ): boolean {
   if (tab === "all") return true;
   if (tab === "games") return kind === "GAME";
+  if (tab === "screen") return kind === "MOVIE" || kind === "SERIES";
   if (tab === "movies") return kind === "MOVIE";
   return kind === "SERIES";
 }
@@ -238,6 +243,7 @@ export function computeLibraryCounts(
     games,
     movies,
     ownedGames,
+    screen: movies + shows,
     shows,
   };
 }

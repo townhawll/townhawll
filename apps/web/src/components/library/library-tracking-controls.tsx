@@ -11,7 +11,13 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+
+import {
+  setGameOwnershipAction,
+  setLibraryStatusAction,
+} from "@/app/(authenticated)/library/actions";
 
 import {
   getAvailableStatusesForTitle,
@@ -31,8 +37,10 @@ export function LibraryTrackingControls({
   kind,
   loginHref,
   onSaveState,
+  titleId,
   titleName,
 }: LibraryTitleTrackingProps) {
+  const router = useRouter();
   const [prevInitialState, setPrevInitialState] = useState(initialState);
   const [state, setState] = useState<LibraryEntryState>(initialState);
   const [isPending, setIsPending] = useState(false);
@@ -82,8 +90,28 @@ export function LibraryTrackingControls({
     setState(nextState);
 
     try {
-      const saved = onSaveState ? await onSaveState(nextState) : nextState;
-      setState(saved);
+      if (onSaveState) {
+        const saved = await onSaveState(nextState);
+        setState(saved);
+        return;
+      }
+
+      const result =
+        nextState.owned !== previous.owned
+          ? await setGameOwnershipAction({ titleId, owned: nextState.owned })
+          : await setLibraryStatusAction({
+              titleId,
+              status: nextState.status,
+            });
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      setState({
+        allowedStatuses: result.state.allowedStatuses,
+        owned: result.state.owned,
+        status: result.state.status,
+      });
+      router.refresh();
     } catch (error) {
       setState(previous);
       setErrorMessage(
@@ -154,7 +182,9 @@ export function LibraryTrackingControls({
   }
 
   if (kind === "GAME") {
-    const gameStatuses = getAvailableStatusesForTitle("GAME", isReleased);
+    const gameStatuses = (
+      state.allowedStatuses ?? getAvailableStatusesForTitle("GAME", isReleased)
+    ).filter((s) => s !== "INTERESTED_IN" && s !== "WATCHED");
     const activeLabel = state.status
       ? LIBRARY_STATUS_LABELS[state.status]
       : "Add to Library";
@@ -275,14 +305,24 @@ export function LibraryTrackingControls({
     );
   }
 
-  // Movies and Shows (including anime): contextual to release state
-  const targetStatus: LibraryTrackingStatus = isReleased
+  // Movies and Shows (including anime): contextual to C6 allowedStatuses / release state
+  const allowedScreen =
+    state.allowedStatuses ?? getAvailableStatusesForTitle(kind, isReleased);
+  const effectiveReleased =
+    allowedScreen.includes("WATCHED") ||
+    (!allowedScreen.includes("INTERESTED_IN") && isReleased);
+  const targetStatus: LibraryTrackingStatus | null = allowedScreen.includes(
+    "WATCHED",
+  )
     ? "WATCHED"
-    : "INTERESTED_IN";
-  const isTargetSelected = state.status === targetStatus;
+    : allowedScreen.includes("INTERESTED_IN")
+      ? "INTERESTED_IN"
+      : null;
+  const isTargetSelected =
+    targetStatus !== null && state.status === targetStatus;
   const hasLegacyInterestedOnReleased =
-    isReleased && state.status === "INTERESTED_IN";
-  const buttonLabel = isReleased
+    effectiveReleased && state.status === "INTERESTED_IN";
+  const buttonLabel = effectiveReleased
     ? isTargetSelected
       ? "Watched"
       : "Mark as Watched"
@@ -293,7 +333,7 @@ export function LibraryTrackingControls({
       <Button
         aria-pressed={isTargetSelected}
         className="w-full justify-center"
-        disabled={isPending}
+        disabled={isPending || targetStatus === null}
         onClick={() =>
           void commitState({
             owned: false,
@@ -306,7 +346,7 @@ export function LibraryTrackingControls({
       >
         {isPending ? (
           <Spinner className="size-4" />
-        ) : isReleased ? (
+        ) : effectiveReleased ? (
           isTargetSelected ? (
             <Check aria-hidden="true" className="size-4" />
           ) : (

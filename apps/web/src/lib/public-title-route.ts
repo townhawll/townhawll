@@ -8,6 +8,8 @@ import {
   getCatalogueTitleHref,
   type CatalogueMediaKind,
 } from "@/components/catalogue";
+import type { LibraryEntryState } from "@/components/library";
+import { getTitleLibraryState } from "@/lib/library";
 import { toTitleDetailData } from "@/lib/public-catalogue-adapters";
 
 export const readPublicTitleBySlug = cache((slug: string) =>
@@ -58,4 +60,22 @@ export async function resolveCanonicalTitleData(
   }
 
   return toTitleDetailData(detail);
+}
+
+export async function resolveTitleLibraryState(
+  titleId: string,
+  isAuthenticated: boolean,
+): Promise<LibraryEntryState | undefined> {
+  if (!isAuthenticated) return undefined;
+  try {
+    const state = await getTitleLibraryState(titleId);
+    if (!state) return undefined;
+    return {
+      allowedStatuses: state.allowedStatuses,
+      owned: state.owned,
+      status: state.status,
+    };
+  } catch {
+    return undefined;
+  }
 }
