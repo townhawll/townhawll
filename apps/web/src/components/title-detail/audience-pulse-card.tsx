@@ -1,82 +1,110 @@
 "use client";
 
-import type { AudiencePulse } from "@townhawll/content/audience-pulse";
+import type {
+  AudiencePulse,
+  AudiencePulseCategory,
+} from "@townhawll/content/audience-pulse";
 import { Button, buttonVariants } from "@townhawll/ui";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import {
   removeTitleRatingAction,
   setTitleRatingAction,
 } from "@/lib/audience-pulse-actions";
 
-const percentage = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 2,
-  style: "percent",
-});
 const count = new Intl.NumberFormat("en");
-const meterPath = "M 15 160 A 145 145 0 0 1 305 160";
+const radius = 142;
+const meterPath = `M 18 158 A ${radius} ${radius} 0 0 1 302 158`;
+const arcLength = Math.PI * radius;
+const strokeWidth = 17;
+
+function wholeShare(category: AudiencePulseCategory, totalVotes: number) {
+  const rounded = Math.round(category.percentage);
+  if (category.votes > 0 && rounded === 0) return "<1%";
+  if (category.votes < totalVotes && rounded === 100) return ">99%";
+  return `${rounded}%`;
+}
 
 function PulseMeter({ pulse }: { pulse: AudiencePulse }) {
   const leading = pulse.dominant ?? pulse.tiedCategories[0];
   const segments = [...pulse.categories]
     .reverse()
-    .filter(({ votes }) => votes > 0);
+    .filter(({ votes }) => votes > 0)
+    .map((category) => ({
+      ...category,
+      // Give subpixel slices enough room for a visible rounded mark.
+      length: Math.max(3, (category.votes / pulse.totalVotes) * arcLength),
+    }));
+  const totalLength = segments.reduce(
+    (sum, segment) => sum + segment.length,
+    0,
+  );
 
   return (
-    <div className="relative mx-auto mt-4 max-w-sm">
-      <svg aria-hidden="true" className="block w-full" viewBox="0 0 320 164">
-        <path
-          className="stroke-border-strong"
-          d={meterPath}
-          fill="none"
-          strokeWidth="16"
-        />
-        {segments.map(({ category, colour, votes }, index) => {
-          const share = (votes / pulse.totalVotes) * 100;
-          const gap = segments.length > 1 ? Math.min(1.4, share / 4) : 0;
-          const precedingVotes = segments
-            .slice(0, index)
-            .reduce((total, segment) => total + segment.votes, 0);
-          const start = (precedingVotes / pulse.totalVotes) * 100 + gap / 2;
+    <div className="relative mx-auto w-full max-w-64 sm:max-w-[17.5rem]">
+      <svg aria-hidden="true" className="block w-full" viewBox="0 0 320 170">
+        {pulse.totalVotes === 0 && (
+          <path
+            className="stroke-border-strong"
+            d={meterPath}
+            fill="none"
+            strokeLinecap="round"
+            strokeWidth={strokeWidth}
+          />
+        )}
+        {segments.map(({ category, colour, length }, index) => {
+          const scale = arcLength / totalLength;
+          const slot = length * scale;
+          const start =
+            segments
+              .slice(0, index)
+              .reduce((sum, segment) => sum + segment.length, 0) * scale;
+          const gap = Math.min(4, slot * 0.3) / 2;
+          const before = index > 0 ? gap : 0;
+          const after = index < segments.length - 1 ? gap : 0;
+          const width = Math.min(strokeWidth, (slot - before - after) * 0.85);
+          // Keep both rounded caps within the slice so they never close a gap.
+          const dash = slot - before - after - width;
           return (
             <path
               d={meterPath}
               fill="none"
               key={category}
-              pathLength="100"
+              pathLength={arcLength}
               stroke={colour}
-              strokeDasharray={`${share - gap} 100`}
-              strokeDashoffset={-start}
-              strokeWidth="16"
+              strokeDasharray={`${dash} ${arcLength}`}
+              strokeDashoffset={-(start + before + width / 2)}
+              strokeLinecap="round"
+              strokeWidth={width}
             />
           );
         })}
       </svg>
 
-      <div className="absolute inset-x-[14%] bottom-1 text-center sm:bottom-2">
+      <div className="absolute inset-x-[14%] bottom-3 text-center sm:bottom-3.5">
         {leading ? (
           <>
             <p
-              className="text-xs font-semibold uppercase tracking-wide sm:text-sm"
+              className="text-[11px] leading-tight font-semibold tracking-wide sm:text-xs"
               style={{ color: pulse.dominant?.colour }}
             >
-              {pulse.dominant?.label ?? "Tied lead"}
+              {pulse.dominant?.label ?? "Audience divided"}
             </p>
             <p
-              className="text-3xl leading-none font-bold tabular-nums sm:text-5xl"
+              className="mt-0.5 text-3xl leading-none font-semibold tracking-tight tabular-nums sm:text-4xl"
               style={{ color: pulse.dominant?.colour }}
             >
-              {percentage.format(leading.percentage / 100)}
+              {wholeShare(leading, pulse.totalVotes)}
             </p>
-            <p className="mt-1 text-xs text-foreground-secondary sm:text-sm">
+            <p className="mt-1 text-[11px] leading-tight text-foreground-secondary sm:text-xs">
               {count.format(leading.votes)} of {count.format(pulse.totalVotes)}{" "}
               {pulse.totalVotes === 1 ? "vote" : "votes"}
               {pulse.tiedCategories.length > 1 ? " each" : ""}
             </p>
           </>
         ) : (
-          <p className="font-semibold text-foreground-secondary">
+          <p className="text-sm font-medium text-foreground-secondary">
             No votes yet
           </p>
         )}
@@ -102,10 +130,13 @@ export function AudiencePulseCard({
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [pending, startTransition] = useTransition();
+  const submitting = useRef(false);
   const pulse = updatedPulse ?? initialPulse;
 
   function vote(category: AudiencePulse["viewerRating"]) {
-    if (pending || pulse.viewerRating === category) return;
+    if (submitting.current || pending || pulse.viewerRating === category)
+      return;
+    submitting.current = true;
     setError(null);
     setAnnouncement("");
     startTransition(async () => {
@@ -126,6 +157,8 @@ export function AudiencePulseCard({
         );
       } catch {
         setError("Could not update your rating. Please try again.");
+      } finally {
+        submitting.current = false;
       }
     });
   }
@@ -135,70 +168,75 @@ export function AudiencePulseCard({
       <PulseMeter pulse={pulse} />
       <ul
         aria-label="Vote distribution"
-        className="mt-4 grid grid-cols-2 gap-3 text-center sm:grid-cols-4"
+        className="mx-auto grid max-w-xl grid-cols-2 gap-x-3 gap-y-3 text-center min-[440px]:grid-cols-4"
       >
-        {pulse.categories.map(
-          ({ category, colour, label, percentage: share, votes }) => (
-            <li key={category}>
-              <p
-                className="text-lg font-semibold tabular-nums"
-                style={{ color: colour }}
-              >
-                {percentage.format(share / 100)}
-              </p>
-              <p className="text-xs font-medium">{label}</p>
-              <p className="text-xs text-foreground-secondary">
-                {count.format(votes)} {votes === 1 ? "vote" : "votes"}
-                {pulse.tiedCategories.some(
-                  (leader) => leader.category === category,
-                )
-                  ? " · Tied lead"
-                  : ""}
-              </p>
-            </li>
-          ),
-        )}
+        {pulse.categories.map((entry) => (
+          <li
+            className="flex min-w-0 flex-col items-center gap-0.5 text-xs"
+            key={entry.category}
+          >
+            <span
+              aria-hidden="true"
+              className="text-sm font-semibold tabular-nums"
+            >
+              {wholeShare(entry, pulse.totalVotes)}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-foreground-secondary">
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: entry.colour }}
+              />
+              {entry.label}
+            </span>
+            <span className="sr-only">
+              {entry.percentage}% · {count.format(entry.votes)}{" "}
+              {entry.votes === 1 ? "vote" : "votes"}
+              {pulse.tiedCategories.some(
+                (leader) => leader.category === entry.category,
+              )
+                ? " · Shares the most votes"
+                : ""}
+            </span>
+          </li>
+        ))}
       </ul>
 
       <div
         aria-busy={pending}
-        className="mt-5 space-y-3 border-t border-border-default pt-4"
+        className="@container mt-4 flex flex-col items-center gap-1.5 border-t border-border-subtle pt-3 text-center text-[11px] font-medium"
       >
+        <h3 className="text-sm font-semibold" id="audience-pulse-your-rating">
+          What’s your take?
+        </h3>
         {canRate ? (
-          <>
-            <h3
-              className="text-sm font-semibold"
-              id="audience-pulse-your-rating"
-            >
-              What’s your take?
-            </h3>
-            <div
-              aria-labelledby="audience-pulse-your-rating"
-              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-              role="group"
-            >
-              {pulse.categories.map(({ category, colour, label }) => {
-                const selected = pulse.viewerRating === category;
-                return (
-                  <Button
-                    aria-pressed={selected}
-                    className="h-auto min-h-10 px-2 py-2 text-xs whitespace-normal"
-                    disabled={pending}
-                    key={category}
-                    onClick={() => vote(category)}
-                    style={
-                      selected
-                        ? { backgroundColor: colour, color: "#050505" }
-                        : undefined
-                    }
-                    variant="secondary"
-                  >
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
-          </>
+          <div
+            aria-labelledby="audience-pulse-your-rating"
+            className="grid w-fit max-w-full grid-cols-2 gap-0.5 rounded-2xl border border-border-default bg-surface-1 p-0.5 @[20rem]:flex @[20rem]:rounded-full"
+            role="group"
+          >
+            {pulse.categories.map(({ category, colour, label }) => {
+              const selected = pulse.viewerRating === category;
+              return (
+                <Button
+                  aria-pressed={selected}
+                  className="h-7 rounded-full px-2 text-[11px] font-medium focus-visible:ring-offset-0"
+                  disabled={pending}
+                  key={category}
+                  onClick={() => vote(category)}
+                  style={
+                    selected
+                      ? { backgroundColor: colour, color: "#050505" }
+                      : undefined
+                  }
+                  size="sm"
+                  variant="ghost"
+                >
+                  {label}
+                </Button>
+              );
+            })}
+          </div>
         ) : signInHref ? (
           <Link
             className={buttonVariants({ size: "sm", variant: "secondary" })}
@@ -220,12 +258,13 @@ export function AudiencePulseCard({
         )}
         {canRemove && pulse.viewerRating ? (
           <Button
+            className="h-7 px-1.5 text-[11px] font-medium text-foreground-muted"
             disabled={pending}
             onClick={() => vote(null)}
             size="sm"
             variant="ghost"
           >
-            Remove your rating
+            Remove rating
           </Button>
         ) : null}
         {error ? (
