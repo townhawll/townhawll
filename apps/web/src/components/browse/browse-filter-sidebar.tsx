@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Checkbox, cn } from "@townhawll/ui";
+import { Badge, Checkbox, cn, Select } from "@townhawll/ui";
 import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
@@ -15,7 +15,6 @@ import type {
   BrowseFilterOption,
   BrowseFilterState,
   BrowseRuntimeBucket,
-  BrowseSortOption,
 } from "./browse-types";
 
 interface FilterSectionProps {
@@ -163,7 +162,7 @@ function FilterSelectorList({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-1.5 rounded-md border border-border-default bg-surface-2 px-2.5 py-1.5 transition-colors duration-fast focus-within:border-accent">
+      <div className="flex items-center gap-1.5 rounded-md border border-border-default bg-surface-1 px-2.5 py-1.5 transition-colors duration-fast hover:border-border-strong focus-within:border-border-strong focus-within:ring-1 focus-within:ring-foreground/20">
         <Search
           aria-hidden="true"
           className="size-3.5 shrink-0 text-foreground-muted"
@@ -314,31 +313,17 @@ export function BrowseFilterPanel({
 
       {/* Sort By inside Filter Panel */}
       <FilterSection defaultOpen title="Sort by">
-        <div className="relative">
-          <select
-            aria-label="Sort titles"
-            className="h-9 w-full cursor-pointer appearance-none rounded-md border border-border-default bg-surface-2 pr-8 pl-3 text-xs font-medium text-foreground transition-colors duration-fast hover:border-border-strong focus:border-accent focus:outline-none"
-            id={sortSelectId}
-            onChange={(event) =>
-              update({ sort: event.target.value as BrowseSortOption })
-            }
-            value={state.sort}
-          >
-            {facets.supportedSorts.map((sortKey) => (
-              <option
-                className="bg-surface-2 text-foreground"
-                key={sortKey}
-                value={sortKey}
-              >
-                {BROWSE_SORT_LABELS[sortKey]}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-foreground-muted"
-          />
-        </div>
+        <Select
+          aria-label="Sort titles"
+          className="h-9 bg-surface-1 text-xs"
+          id={sortSelectId}
+          onValueChange={(value) => update({ sort: value })}
+          options={facets.supportedSorts.map((sortKey) => ({
+            value: sortKey,
+            label: BROWSE_SORT_LABELS[sortKey],
+          }))}
+          value={state.sort}
+        />
       </FilterSection>
 
       {/* Content Type */}
@@ -440,7 +425,8 @@ export function BrowseFilterPanel({
               Release year
             </label>
             <input
-              className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+              className="h-8 w-full rounded-md border border-border-default bg-surface-1 px-2.5 text-xs text-foreground transition-colors duration-fast placeholder:text-foreground-muted hover:border-border-strong"
+              data-slot="input"
               id={singleYearId}
               inputMode="numeric"
               max={2100}
@@ -494,7 +480,8 @@ export function BrowseFilterPanel({
                   From year
                 </label>
                 <input
-                  className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+                  className="h-8 w-full rounded-md border border-border-default bg-surface-1 px-2.5 text-xs text-foreground transition-colors duration-fast placeholder:text-foreground-muted hover:border-border-strong"
+                  data-slot="input"
                   id={yearFromId}
                   inputMode="numeric"
                   max={2100}
@@ -519,7 +506,8 @@ export function BrowseFilterPanel({
                   To year
                 </label>
                 <input
-                  className="h-8 w-full rounded-md border border-border-default bg-surface-2 px-2.5 text-xs text-foreground placeholder:text-foreground-disabled focus:border-accent focus:outline-none"
+                  className="h-8 w-full rounded-md border border-border-default bg-surface-1 px-2.5 text-xs text-foreground transition-colors duration-fast placeholder:text-foreground-muted hover:border-border-strong"
+                  data-slot="input"
                   id={yearToId}
                   inputMode="numeric"
                   max={2100}

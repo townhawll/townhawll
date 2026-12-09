@@ -79,7 +79,7 @@ export function FranchisesDirectoryView({
           </h1>
 
           {isBackendAvailable ? (
-            <div className="flex w-full items-center gap-2 rounded-lg border border-border-default bg-surface-1 px-3 py-1.5 transition-colors duration-fast focus-within:border-accent sm:w-64">
+            <div className="flex w-full items-center gap-2 rounded-lg border border-border-default bg-surface-1 px-3 py-1.5 transition-colors duration-fast hover:border-border-strong focus-within:border-border-strong focus-within:ring-1 focus-within:ring-foreground/20 sm:w-64">
               <Search
                 aria-hidden="true"
                 className="size-3.5 shrink-0 text-foreground-muted"

@@ -33,8 +33,50 @@
 }
 
 /* Integrated command/search bars show focus on their outer container instead of the bare input. */
+.search-command-input:focus,
 .search-command-input:focus-visible {
   outline: none;
+}
+
+/* Public web uses a single subtle monochrome focus treatment instead of double white outlines. */
+:is(
+  input[data-slot="input"],
+  textarea[data-slot="textarea"],
+  button[data-slot="select"]
+):focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+:is(
+  input[data-slot="input"],
+  textarea[data-slot="textarea"],
+  button[data-slot="select"]
+):focus-visible {
+  border-color: var(--border-strong);
+  outline: 1px solid rgb(245 245 245 / 35%);
+  outline-offset: 0;
+}
+
+:is(
+    input[data-slot="input"],
+    textarea[data-slot="textarea"],
+    button[data-slot="select"]
+  )[aria-invalid="true"]:focus-visible {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
+/* Hide native number spinners on filter year inputs. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* Scoped dark scrollbar for filter panels and bounded checklist regions. */

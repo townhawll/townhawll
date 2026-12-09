@@ -2,7 +2,6 @@ import { Badge, cn } from "@townhawll/ui";
 import Image from "next/image";
 
 import { getCatalogueKindLabel, TitleArtwork } from "@/components/catalogue";
-import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import { TitleActionPanel, TitleTrailerButton } from "./title-action-panel";
 import { buildTitleHeroMetaItems } from "./title-detail-format";
 import type { TitleDetailData, TitleDetailFact } from "./title-detail-types";
@@ -91,10 +90,10 @@ export function TitleHero({
   return (
     <section aria-label={`${data.title} overview`} className="w-full">
       {hasBackdrop && trimmedBackdrop ? (
-        <div className="relative h-[260px] w-full overflow-hidden bg-surface-1 sm:h-[380px] md:h-[460px] lg:h-[520px] xl:h-[560px]">
+        <div className="relative left-1/2 -mt-6 h-[280px] w-screen -translate-x-1/2 overflow-hidden bg-background sm:h-[400px] md:-mt-8 md:h-[480px] lg:h-[540px] xl:h-[600px]">
           <Image
             alt=""
-            className="object-cover object-center"
+            className="object-cover object-[50%_15%]"
             fill
             priority
             sizes="100vw"
@@ -103,24 +102,11 @@ export function TitleHero({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-background/55 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-background via-background/55 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-background/65 via-background/20 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-background via-background/65 via-40% to-transparent"
           />
 
           {data.hasTrailer ? (
-            <div
-              className={cn(
-                "relative z-10 flex h-full items-start justify-end pt-4 sm:items-center sm:justify-center sm:pt-0",
-                PUBLIC_CONTAINER_CLASS,
-              )}
-            >
+            <div className="relative z-10 flex h-full items-center justify-center">
               <TitleTrailerButton />
             </div>
           ) : null}
@@ -130,8 +116,7 @@ export function TitleHero({
       <div
         className={cn(
           "relative z-10",
-          PUBLIC_CONTAINER_CLASS,
-          hasBackdrop ? "-mt-24 sm:-mt-32 lg:-mt-36" : "pt-6 md:pt-10",
+          hasBackdrop ? "-mt-24 sm:-mt-32 lg:-mt-36" : "pt-2 md:pt-4",
         )}
       >
         <div className="flex flex-col gap-6 border-b border-border-subtle pb-8 lg:flex-row lg:items-end lg:justify-between lg:gap-10">

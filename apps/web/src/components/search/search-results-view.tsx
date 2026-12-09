@@ -67,7 +67,7 @@ export function SearchResultsView({
         </h1>
 
         <form
-          className="flex max-w-2xl items-center gap-2.5 rounded-md border border-border-default bg-surface-1 px-3 py-2 transition-colors duration-fast focus-within:border-accent"
+          className="flex max-w-2xl items-center gap-2.5 rounded-md border border-border-default bg-surface-1 px-3 py-2 transition-colors duration-fast hover:border-border-strong focus-within:border-border-strong focus-within:ring-1 focus-within:ring-foreground/20"
           onSubmit={handleSubmit}
           role="search"
         >

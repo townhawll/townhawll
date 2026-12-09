@@ -26,19 +26,21 @@ export function TitleTrailerButton({
   className?: string | undefined;
 }) {
   return (
-    <Button
+    <button
+      aria-label="Watch trailer"
       className={cn(
-        "border-border-default bg-background/80 text-foreground hover:bg-surface-2",
+        "inline-flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white backdrop-blur-sm transition-transform duration-fast hover:scale-105 hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 disabled:cursor-not-allowed disabled:opacity-80 sm:size-14",
         className,
       )}
       disabled
-      size="sm"
+      title="Watch trailer"
       type="button"
-      variant="secondary"
     >
-      <Play aria-hidden="true" className="size-3.5 fill-current" />
-      <span>Watch trailer</span>
-    </Button>
+      <Play
+        aria-hidden="true"
+        className="ml-0.5 size-5 fill-current sm:size-6"
+      />
+    </button>
   );
 }
 

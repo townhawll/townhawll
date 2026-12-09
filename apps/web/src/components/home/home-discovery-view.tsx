@@ -133,12 +133,16 @@ export function HomeDiscoveryView({
             focus={focus}
             heading="Recently Released"
             items={recentlyReleasedItems}
+            maxItems={10}
+            viewAllHref="/browse?sort=recent"
           />
 
           <HomeDiscoverySection
             focus={focus}
             heading="Discover More"
             items={discoverMoreItems}
+            maxItems={10}
+            viewAllHref="/browse"
           />
         </div>
 
