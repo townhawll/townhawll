@@ -3,7 +3,6 @@ import { appendAuditEvent } from "@townhawll/audit/server";
 import { PERMISSION, requirePermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import { Prisma, type PrismaClient } from "@townhawll/db/runtime-client";
-import { releaseDateSchema } from "@townhawll/integrations/contracts";
 import { normalizeName } from "@townhawll/integrations/normalization";
 import { z } from "zod";
 import {
@@ -19,6 +18,11 @@ import {
   titlePosterSelect,
 } from "./catalogue-media.ts";
 import { catalogueArtworkUrl } from "./catalogue-library.ts";
+import {
+  publicCatalogueSlug,
+  publicCatalogueVisibility,
+  readCatalogueRelease as release,
+} from "./public-catalogue.ts";
 import { lockTaxonomy } from "./taxonomy/repository.ts";
 import { watchUrlError } from "./watch-availability.ts";
 import { isSeasonPromotion } from "@townhawll/integrations/selection";
@@ -83,13 +87,6 @@ function defined<T extends object>(input: T) {
 
 function day(value: Date | null | undefined) {
   return value?.toISOString().slice(0, 10) ?? null;
-}
-
-function release(date: Date | null, partial: Prisma.JsonValue): Release | null {
-  const result = releaseDateSchema.safeParse(
-    date ? { precision: "DAY", date: day(date) } : partial,
-  );
-  return result.success ? result.data : null;
 }
 
 function releaseColumns(value: Release | null) {
@@ -1597,13 +1594,11 @@ export async function findPublishedCatalogueTitle(
   db: PrismaClient,
   slug: string,
 ) {
-  if (!/^[a-z0-9-]{1,200}$/.test(slug)) return null;
+  if (!publicCatalogueSlug.safeParse(slug).success) return null;
   const title = await db.title.findFirst({
     where: {
       slug,
-      publicationStatus: "PUBLISHED",
-      reviewStatus: "APPROVED",
-      deletedAt: null,
+      ...publicCatalogueVisibility,
     },
     select: {
       id: true,
