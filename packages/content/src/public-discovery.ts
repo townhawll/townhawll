@@ -32,7 +32,7 @@ function textMatch(query: string) {
   } as const;
 }
 
-function matchingTitles(query: string): Prisma.TitleWhereInput {
+export function matchingTitles(query: string): Prisma.TitleWhereInput {
   const text = textMatch(query);
   return {
     OR: [

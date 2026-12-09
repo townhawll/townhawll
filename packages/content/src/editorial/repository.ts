@@ -55,6 +55,7 @@ import {
   withEditorialPerson,
   currentEditorialEdits,
   materializeEditorial,
+  providerDraftSelections,
   editorialContentChanged,
   values,
   biographyInputField,
@@ -246,10 +247,13 @@ export function createEditorialRepository(database: Database) {
           providerIdentityKey(entry.person.identity) ===
           providerIdentityKey(reference.identity),
       );
-      if (!row)
-        return cached && !cached.existingPersonId
+      if (!row) {
+        // Unchanged provider people are already in the source snapshot.
+        if (!cached) return null;
+        return !cached.existingPersonId
           ? cached
           : { person: reference, existingPersonId: null };
+      }
       const field = <T>(value: T | null) =>
         value === null
           ? missing
@@ -278,7 +282,9 @@ export function createEditorialRepository(database: Database) {
         },
       };
     });
-    return personDetails.reduce(withEditorialPerson, document);
+    return personDetails
+      .filter((detail) => detail !== null)
+      .reduce(withEditorialPerson, document);
   }
   async function resolvedView(
     row: Row,
@@ -1134,6 +1140,43 @@ export function createEditorialRepository(database: Database) {
       ? persist(aiContext.transaction)
       : database.$transaction(persist);
   }
+  async function prepareProviderSelections(
+    staff: StaffContext,
+    id: string,
+    requestId: string,
+  ) {
+    const row = await load(staff, id, true);
+    const draft = view(row);
+    // A prior save can represent an intentional removal, even with an empty selection.
+    if (
+      row.importedTitleId ||
+      row.status !== "WORKING" ||
+      row.currentStep !== 1 ||
+      (await database.adminAuditEvent.findFirst({
+        where: {
+          targetType: "editorialDraft",
+          targetId: id,
+          action: "catalogue.draft.saved",
+        },
+        select: { id: true },
+      }))
+    )
+      return { draft, applied: false };
+
+    const edits = providerDraftSelections(
+      draft.document,
+      await readTaxonomy(database),
+    );
+    if (!editorialContentChanged(draft.document.edits, edits))
+      return { draft, applied: false };
+    const saved = await save(
+      staff,
+      { id, edits, revision: draft.revision, currentStep: draft.currentStep },
+      requestId,
+    );
+    return { draft: saved, applied: true };
+  }
+
   async function transition(
     staff: StaffContext,
     id: string,
@@ -1261,6 +1304,7 @@ export function createEditorialRepository(database: Database) {
     active,
     create,
     save,
+    prepareProviderSelections,
     transition,
     submit,
     mediaStatus: async (staff: StaffContext, id: string) => {

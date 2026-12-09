@@ -138,6 +138,7 @@ model Title {
   incomingRelations TitleRelation[]            @relation("RelationTarget")
   importOperations  CatalogueImportOperation[]
   editorialImport   EditorialImportDraft?
+  libraryEntries    LibraryEntry[]
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])

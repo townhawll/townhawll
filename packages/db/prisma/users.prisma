@@ -34,6 +34,7 @@ model User {
   createdEditorialDrafts    EditorialImportDraft[]     @relation("EditorialDraftCreator")
   editedEditorialDrafts     EditorialImportDraft[]     @relation("EditorialDraftEditor")
   enrichmentOperations      AiEnrichmentOperation[]
+  libraryEntries            LibraryEntry[]
 
   @@map("users")
 }
