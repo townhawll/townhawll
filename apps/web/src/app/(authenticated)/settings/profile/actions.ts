@@ -6,12 +6,17 @@ import {
   getOrCreateRequestId,
   withRequestId,
 } from "@townhawll/observability";
-import { profileDetailsSchema, usernameChangeSchema } from "@townhawll/profile";
+import {
+  contentFocusSchema,
+  profileDetailsSchema,
+  usernameChangeSchema,
+} from "@townhawll/profile";
 import { getPublicProfilePath } from "@townhawll/profile/public-profile";
 import {
   changeUsername,
   getEditableProfile,
   updateBasicProfile,
+  updateUserContentFocus,
 } from "@townhawll/profile/repository";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -23,7 +28,11 @@ const logger = createLogger("web");
 
 export interface ProfileEditActionState {
   error?: string;
-  fields?: { displayName?: string[]; bio?: string[] };
+  fields?: {
+    displayName?: string[];
+    bio?: string[];
+    contentFocus?: string[];
+  };
 }
 
 export interface UsernameChangeActionState {
@@ -45,13 +54,29 @@ export async function updateProfileAction(
     displayName: getString(formData, "displayName"),
     bio: getString(formData, "bio"),
   });
-  if (!parsed.success) {
-    return { fields: parsed.error.flatten().fieldErrors };
+  const rawFocus = formData.get("contentFocus");
+  const parsedFocus =
+    typeof rawFocus === "string" && rawFocus.trim()
+      ? contentFocusSchema.safeParse(rawFocus)
+      : null;
+
+  if (!parsed.success || (parsedFocus && !parsedFocus.success)) {
+    return {
+      fields: {
+        ...(parsed.success ? {} : parsed.error.flatten().fieldErrors),
+        ...(parsedFocus && !parsedFocus.success
+          ? { contentFocus: ["Select a valid content focus."] }
+          : {}),
+      },
+    };
   }
 
   let result;
   try {
     result = await updateBasicProfile(user.id, parsed.data);
+    if (result.status === "saved" && parsedFocus?.success) {
+      result = await updateUserContentFocus(user.id, parsedFocus.data);
+    }
   } catch (error) {
     const requestLogger = withRequestId(
       logger,
@@ -81,6 +106,7 @@ export async function updateProfileAction(
     };
   }
 
+  revalidatePath("/", "layout");
   revalidatePath(getPublicProfilePath(profile.username));
   revalidatePath("/u/[username]", "page");
   revalidatePath("/settings/profile");

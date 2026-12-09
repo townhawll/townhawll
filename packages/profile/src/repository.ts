@@ -1,8 +1,10 @@
 import {
+  contentFocusSchema,
   onboardingFocusSchema,
   onboardingProfileSchema,
   profileDetailsSchema,
   usernameSchema,
+  type ContentFocus,
   type OnboardingProfileInput,
   type ProfileDetailsInput,
 } from "./index.ts";
@@ -62,6 +64,7 @@ export interface EditableProfile {
   displayName: string;
   avatarUrl: string | null;
   bio: string | null;
+  contentFocus: ContentFocus | null;
 }
 
 export async function getEditableProfile(
@@ -76,6 +79,7 @@ export async function getEditableProfile(
       avatarUrl: true,
       avatarObjectKey: true,
       bio: true,
+      contentFocus: true,
     },
   });
 
@@ -85,6 +89,7 @@ export async function getEditableProfile(
     displayName: profile.displayName,
     avatarUrl: await resolveProfileAvatarUrl(profile),
     bio: profile.bio,
+    contentFocus: profile.contentFocus,
   };
 }
 
@@ -126,6 +131,40 @@ export async function updateBasicProfile(
     repository ?? (await createBasicProfileRepository());
 
   const updated = await resolvedRepository.updateForUser(userId, parsed);
+  return updated ? { status: "saved" } : { status: "profile_missing" };
+}
+
+export interface ContentFocusRepository {
+  updateContentFocus(
+    userId: string,
+    contentFocus: ContentFocus,
+  ): Promise<boolean>;
+}
+
+async function createContentFocusRepository(): Promise<ContentFocusRepository> {
+  const { db } = await import("@townhawll/db");
+
+  return {
+    async updateContentFocus(userId, contentFocus) {
+      const updated = await db.profile.updateMany({
+        where: { userId, onboardingCompletedAt: { not: null } },
+        data: { contentFocus },
+      });
+      return updated.count === 1;
+    },
+  };
+}
+
+export async function updateUserContentFocus(
+  userId: string,
+  contentFocus: unknown,
+  repository?: ContentFocusRepository,
+): Promise<UpdateBasicProfileResult> {
+  const parsed = contentFocusSchema.parse(contentFocus);
+  const resolvedRepository =
+    repository ?? (await createContentFocusRepository());
+
+  const updated = await resolvedRepository.updateContentFocus(userId, parsed);
   return updated ? { status: "saved" } : { status: "profile_missing" };
 }
 

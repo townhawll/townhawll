@@ -33,36 +33,35 @@ export default async function ProfileSettingsPage({
   if (!profile) notFound();
 
   return (
-    <main className="min-h-screen">
-      <div className="mx-auto w-[min(100%-2rem,42rem)] py-6 sm:py-10">
-        <Link
-          className="inline-flex rounded-sm text-sm font-semibold tracking-wide text-accent hover:text-accent-hover focus-visible:outline-none"
-          href={getPublicProfilePath(profile.username)}
-        >
-          Back to profile
-        </Link>
+    <div className="mx-auto w-full max-w-2xl py-2 sm:py-4">
+      <Link
+        className="inline-flex rounded-sm text-sm font-semibold tracking-wide text-accent hover:text-accent-hover focus-visible:outline-none"
+        href={getPublicProfilePath(profile.username)}
+      >
+        Back to profile
+      </Link>
 
-        <header className="mt-8 border-b border-border-subtle pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight">Profile</h1>
-          <p className="mt-2 text-sm leading-6 text-foreground-secondary">
-            Update the public identity people see across TownHawll.
-          </p>
-        </header>
+      <header className="mt-8 border-b border-border-subtle pb-6">
+        <h1 className="text-3xl font-semibold tracking-tight">Profile</h1>
+        <p className="mt-2 text-sm leading-6 text-foreground-secondary">
+          Update the public identity people see across TownHawll.
+        </p>
+      </header>
 
-        <section aria-labelledby="profile-details-heading" className="py-8">
-          <h2 className="sr-only" id="profile-details-heading">
-            Profile details
-          </h2>
-          <ProfileForm
-            initialAvatarUrl={getProfileAvatarUrl(profile.avatarUrl)}
-            initialValues={{
-              username: profile.username,
-              displayName: profile.displayName,
-              bio: profile.bio ?? "",
-            }}
-          />
-        </section>
-      </div>
-    </main>
+      <section aria-labelledby="profile-details-heading" className="py-8">
+        <h2 className="sr-only" id="profile-details-heading">
+          Profile details
+        </h2>
+        <ProfileForm
+          initialAvatarUrl={getProfileAvatarUrl(profile.avatarUrl)}
+          initialValues={{
+            username: profile.username,
+            displayName: profile.displayName,
+            bio: profile.bio ?? "",
+            contentFocus: profile.contentFocus ?? "BOTH",
+          }}
+        />
+      </section>
+    </div>
   );
 }

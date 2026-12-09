@@ -102,12 +102,23 @@ TownHawll is dark-only for the current MVP. Do not build or maintain an unused
 light theme. Keep the architecture compatible with a future theme without adding
 present-day theme complexity.
 
-The application uses neutral near-black surfaces with purple as a controlled
-accent. Use the accent for primary actions, selected states, active navigation,
-keyboard focus, and important interactive emphasis. Neutral controls and
-surfaces should remain neutral.
+Both applications share the same `@townhawll/ui` primitives and semantic token
+architecture, while allowing application-specific `:root` token overrides:
 
-The canonical tokens live in `packages/ui/src/styles/tokens.css`:
+- **`apps/admin`** inherits the shared default tokens from
+  `packages/ui/src/styles/tokens.css`, which use near-black neutral surfaces
+  with a purple accent (`#7c3aed`) for operational clarity.
+- **`apps/web`** overrides the surface, foreground, border, and accent tokens in
+  `apps/web/src/app/globals.css` to establish a black-first monochrome palette
+  (`#050505` background with `#ffffff` / `#e5e5e5` accents) that complements the
+  white and metallic TownHawll branding while letting catalogue artwork carry
+  most of the visual color.
+
+Use the accent for primary actions, selected states, active navigation, keyboard
+focus, and important interactive emphasis. Neutral controls and surfaces should
+remain neutral.
+
+The shared default tokens live in `packages/ui/src/styles/tokens.css`:
 
 ```css
 :root {
@@ -131,6 +142,7 @@ The canonical tokens live in `packages/ui/src/styles/tokens.css`:
 
   --accent: #7c3aed;
   --accent-hover: #8b5cf6;
+  --accent-foreground: #ffffff;
   --accent-muted: rgb(139 92 246 / 14%);
 
   --success: #22c55e;
@@ -140,14 +152,48 @@ The canonical tokens live in `packages/ui/src/styles/tokens.css`:
 }
 ```
 
-Use semantic Tailwind utilities such as `bg-background`, `bg-surface-2`,
-`text-foreground-muted`, `border-border-default`, and `bg-accent`. Do not
-scatter palette-specific classes or raw color values through feature code when a
-semantic token exists.
+The public web monochrome overrides live in `apps/web/src/app/globals.css`:
 
-These colors establish the development palette rather than permanent brand
-values. Change shared tokens when tuning the system; do not patch individual
-components to approximate a new palette.
+```css
+:root {
+  --background: #050505;
+  --surface-1: #0b0b0b;
+  --surface-2: #111111;
+  --surface-3: #161616;
+  --surface-hover: #1c1c1c;
+
+  --foreground: #f5f5f5;
+  --foreground-secondary: #b3b3b3;
+  --foreground-muted: #7a7a7a;
+  --foreground-disabled: #525252;
+
+  --border-subtle: #1b1b1b;
+  --border-default: #232323;
+  --border-strong: #353535;
+
+  --accent: #ffffff;
+  --accent-hover: #e5e5e5;
+  --accent-foreground: #050505;
+  --accent-muted: rgb(255 255 255 / 10%);
+}
+```
+
+### Contrast rules across themes
+
+- Always pair `bg-accent` with `text-accent-foreground` (never hardcode
+  `text-white` on accent-filled surfaces) so primary buttons, checked controls,
+  and filled indicators remain legible on both purple (`#ffffff` foreground) and
+  monochrome white (`#050505` foreground) themes.
+- Keep `text-white` only where the background is guaranteed dark or semantic
+  (such as `bg-danger` destructive buttons or dark image overlays).
+- Use semantic Tailwind utilities such as `bg-background`, `bg-surface-2`,
+  `text-foreground-muted`, `border-border-default`, `bg-accent`, and
+  `text-accent-foreground`. Do not scatter palette-specific classes or raw color
+  values through feature code when a semantic token exists.
+
+These tokens establish the current palette rather than permanent hardcoded
+values. Change shared or application-level tokens when tuning the system; do not
+patch individual components to approximate a new palette.
 
 ## 5. Typography
 
@@ -179,10 +225,18 @@ Use the shared spacing scale whenever practical:
 4, 8, 12, 16, 20, 24, 32, 40, 48, 64px
 ```
 
-TownHawll uses compact-to-medium density. Desktop layouts may be dense; mobile
-layouts must remain readable and touch-friendly. Avoid oversized controls,
+TownHawll uses compact-to-medium density. Public shell layouts center content
+within a `1240px` maximum width (`PUBLIC_CONTAINER_CLASS`) with `28–36px`
+vertical rhythm between major catalogue sections. Desktop layouts may be dense;
+mobile layouts must remain readable and touch-friendly (preserving two-column
+portrait catalogue browsing on narrow screens). Avoid oversized controls,
 excessive vertical whitespace, unnecessarily tall navigation, and large cards
 that contain little information.
+
+Catalogue cards (`TitleCard`) are artwork-first (`2:3` portrait or `16:9`
+landscape) with `6px` (`rounded-sm`) corners, no surrounding card box, and
+single-line truncated titles (`13–14px`) above concise secondary metadata
+(`11–12px`) so dense container-aware grids stay aligned.
 
 Use soft corners without making the interface look bubbly:
 
@@ -437,6 +491,28 @@ including:
 - repeated generic software-dashboard layouts.
 
 ## 18. Implementation and review checklist
+
+### Component-reuse and UI implementation policy
+
+Every public UI task must follow this sequence before and during implementation:
+
+1. Read `AGENTS.md`, this document, and relevant feature specs.
+2. Inspect existing primitives in `packages/ui` and approved components in
+   `apps/web/src/components` before writing new UI.
+3. Prefer composition and reuse of existing components (`TitleArtwork`,
+   `TitleCard`, `CompactTitleCard`, `CatalogueGrid`, `CatalogueRow`,
+   `PublicShell`, `Button`, `Input`, `Avatar`, `Badge`, `Separator`) over
+   duplicating markup or creating parallel variants.
+4. Use existing semantic design tokens (`bg-surface-*`, `text-foreground*`,
+   `border-border-*`, `bg-accent`, `text-accent-foreground`) rather than
+   hardcoded colours.
+5. Preserve established typography, spacing, radii, underline tab conventions,
+   and accessible focus-visible treatments.
+6. Justify any new reusable component by a concrete, non-duplicated requirement.
+7. Verify responsive layouts (mobile and desktop) and visual consistency against
+   existing public surfaces.
+8. Explicitly report any visual or browser verification limitations rather than
+   treating HTTP 200 or build success as visual verification.
 
 Before completing UI work, verify that:
 

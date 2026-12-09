@@ -1,10 +1,13 @@
 import { expect, test } from "vitest";
 
+import type { ContentFocus } from "./index.ts";
 import {
   type BasicProfileRepository,
+  type ContentFocusRepository,
   changeUsername,
   type UsernameChangeRepository,
   updateBasicProfile,
+  updateUserContentFocus,
 } from "./repository.ts";
 
 function createDetailsRepository(options?: {
@@ -60,6 +63,32 @@ test("missing or incomplete profiles are not updated", async () => {
     repository,
   );
   expect(result).toStrictEqual({ status: "profile_missing" });
+});
+
+function createContentFocusRepository(options?: { updateResult?: boolean }) {
+  const calls: Array<{ userId: string; contentFocus: ContentFocus }> = [];
+  const repository: ContentFocusRepository = {
+    updateContentFocus(userId, contentFocus) {
+      calls.push({ userId, contentFocus });
+      return Promise.resolve(options?.updateResult ?? true);
+    },
+  };
+  return { calls, repository };
+}
+
+test("updates content focus using canonical ContentFocus values", async () => {
+  const { calls, repository } = createContentFocusRepository();
+  const result = await updateUserContentFocus("user_1", "SCREEN", repository);
+  expect(result).toStrictEqual({ status: "saved" });
+  expect(calls).toStrictEqual([{ userId: "user_1", contentFocus: "SCREEN" }]);
+});
+
+test("rejects invalid content focus values before persistence", async () => {
+  const { calls, repository } = createContentFocusRepository();
+  await expect(
+    updateUserContentFocus("user_1", "ANIME_ONLY", repository),
+  ).rejects.toThrow();
+  expect(calls).toHaveLength(0);
 });
 
 function createUsernameRepository(options?: {

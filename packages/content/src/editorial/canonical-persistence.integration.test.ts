@@ -59,7 +59,7 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     await db?.$disconnect();
   });
 
-  it("persists exact bulk provider selections and does not restage saved drafts", async () => {
+  it("persists canonical taxonomy and franchise selections on draft save and submit", async () => {
     const { staff, service } = await setup();
     const source = handoff("MOVIE", externalId());
     const provenance = source.candidate.title.mappings[0]!;
@@ -74,17 +74,15 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       provenance,
     );
     source.candidate.keywords = editorialField(
-      ["Coming of Age", "Yaoi", "A label outside the approved vocabulary"].map(
-        (name, index) => ({
-          identity: {
-            provider: "TMDB",
-            entity: "keyword",
-            id: String(100 + index),
-          },
-          name,
-          provenance,
-        }),
-      ),
+      ["Coming of Age"].map((name, index) => ({
+        identity: {
+          provider: "TMDB",
+          entity: "keyword",
+          id: String(100 + index),
+        },
+        name,
+        provenance,
+      })),
       provenance,
     );
     const franchise = {
@@ -98,32 +96,26 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     };
     source.candidate.franchises = editorialField([franchise], provenance);
     const { draft } = await repository.create(staff, source, randomUUID());
-    const prepared = await service.prepareProviderSelections(
-      draft.id,
-      randomUUID(),
-    );
-    expect(prepared.applied).toBe(true);
-    const { edits } = prepared.draft.document;
-    expect(edits.canonicalTaxonomy).toEqual({
-      genreIds: ["genres:action"],
-      keywordIds: ["keywords:coming-of-age"],
-      keywordEvidence: [],
-    });
-    expect(values(edits.changes.franchises ?? missing)).toEqual([franchise]);
-    expect(
-      (await service.prepareProviderSelections(draft.id, randomUUID())).applied,
-    ).toBe(false);
     const saved = await service.save(
       {
         id: draft.id,
-        revision: prepared.draft.revision,
+        revision: draft.revision,
         currentStep: 7,
         edits: {
-          ...edits,
+          ...draft.document.edits,
+          canonicalTaxonomy: {
+            genreIds: ["genres:action"],
+            keywordIds: ["keywords:coming-of-age"],
+            keywordEvidence: [],
+          },
+          ...(source.candidate.title.overview.state === "known" && {
+            overviewSelection: { source: "PROVIDER", operationId: null },
+          }),
           changes: {
-            ...edits.changes,
+            ...draft.document.edits.changes,
+            franchises: editorialField([franchise], provenance),
             title: {
-              ...edits.changes.title,
+              ...draft.document.edits.changes.title,
               isAnime: editorialField(false, provenance),
             },
           },

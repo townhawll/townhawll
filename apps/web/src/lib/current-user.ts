@@ -11,6 +11,7 @@ import {
 } from "@townhawll/auth/session";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getPostAuthDestination } from "@townhawll/auth/onboarding";
 import { getOnboardingCompletedAt } from "@townhawll/profile/repository";
 
@@ -21,9 +22,7 @@ export async function getCurrentUser() {
   return session === null ? null : requireUser(session);
 }
 
-export async function getCurrentSession() {
-  return auth();
-}
+export const getCurrentSession = cache(async () => auth());
 
 export async function requireCurrentUser(callbackUrl: string) {
   const session = await getCurrentSession();
