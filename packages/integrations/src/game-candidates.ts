@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import { titleDetailsCandidateSchema } from "./catalogue-candidates.js";
+import { titleDetailsCandidateSchema } from "./catalogue-candidates.ts";
 import {
   candidateFieldSchema,
   provenanceSchema,
   releaseDateSchema,
   titleCandidateSchema,
-} from "./contracts.js";
-import { providerIdentityKey, providerIdentitySchema } from "./identity.js";
+} from "./contracts.ts";
+import { providerIdentityKey, providerIdentitySchema } from "./identity.ts";
 
 const text = z.string().trim().min(1);
 const count = z.number().int().nonnegative().safe();

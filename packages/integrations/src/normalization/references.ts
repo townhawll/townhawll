@@ -1,10 +1,10 @@
 import type {
   CreditCandidate,
   TitleDetailsCandidate,
-} from "../catalogue-candidates.js";
-import type { GameRelationshipCandidate } from "../game-candidates.js";
-import { providerIdentityKey, type ProviderIdentity } from "../identity.js";
-import { cleanText, normalizeName } from "./text.js";
+} from "../catalogue-candidates.ts";
+import type { GameRelationshipCandidate } from "../game-candidates.ts";
+import { providerIdentityKey, type ProviderIdentity } from "../identity.ts";
+import { cleanText, normalizeName } from "./text.ts";
 
 /** Exact scoped identities plus semantic context; names never establish entity identity. */
 export function normalizeNamedReferences<

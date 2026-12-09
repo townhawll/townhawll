@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { known, mapField, missing } from "../candidate-fields.js";
+import { known, mapField, missing } from "../candidate-fields.ts";
+import { aliasCandidateSchema, type Provenance } from "../contracts.ts";
 import {
-  aliasCandidateSchema,
-  type CandidateField,
-  type Provenance,
-} from "../contracts.js";
-import {
-  classifyAnime,
   comparisonKey,
   exactCalendarDate,
   inferGameReleaseStatus,
@@ -18,7 +13,7 @@ import {
   normalizeLanguageCode,
   normalizeReleaseDate,
   releaseDateField,
-} from "./index.js";
+} from "./index.ts";
 
 const source: Provenance = {
   identity: { provider: "TMDB", entity: "movie", id: "1" },
@@ -249,86 +244,7 @@ describe("dates and status provenance", () => {
   });
 });
 
-describe("anime evidence and language metadata", () => {
-  const evidence = (
-    genres: string[],
-    keywords: CandidateField<string[]> = missing(),
-    originalLanguage: CandidateField<string> = missing(),
-    countries: CandidateField<string[]> = missing(),
-  ) => ({
-    genres: known(genres, source),
-    keywords,
-    originalLanguage,
-    countries,
-  });
-  it("does not equate Animation with anime", () => {
-    expect(classifyAnime(evidence(["Animation"]), source)).toEqual(missing());
-    expect(
-      classifyAnime(
-        evidence(["Animation"], missing(), known("ja", source)),
-        source,
-      ),
-    ).toEqual(missing());
-    expect(
-      classifyAnime(
-        evidence(["Animation"], missing(), missing(), known(["JP"], source)),
-        source,
-      ),
-    ).toEqual(missing());
-  });
-  it("requires explicit anime evidence or Japanese language plus origin", () => {
-    expect(
-      classifyAnime(evidence(["Animation"], known(["anime"], source)), source),
-    ).toMatchObject({ value: true, certainty: "INFERRED" });
-    expect(
-      classifyAnime(
-        evidence(
-          ["Animation"],
-          missing(),
-          known("ja", source),
-          known(["JP"], source),
-        ),
-        source,
-      ),
-    ).toMatchObject({
-      value: true,
-      certainty: "INFERRED",
-      evidence: [expect.any(String), expect.any(String)],
-    });
-  });
-  it("avoids Japanese live-action, Western animation and anime-inspired false positives", () => {
-    expect(
-      classifyAnime(
-        evidence(
-          ["Drama"],
-          known([], source),
-          known("ja", source),
-          known(["JP"], source),
-        ),
-        source,
-      ),
-    ).toMatchObject({ value: false });
-    expect(
-      classifyAnime(
-        evidence(
-          ["Animation"],
-          known(["anime inspired"], source),
-          known("en", source),
-          known(["US"], source),
-        ),
-        source,
-      ),
-    ).toMatchObject({ value: false });
-    expect(
-      classifyAnime(evidence(["Drama"], known(["anime"], source)), source),
-    ).toEqual(missing("UNSUPPORTED"));
-    expect(
-      classifyAnime(
-        { ...evidence([]), genres: missing("UNAVAILABLE") },
-        source,
-      ),
-    ).toEqual(missing("UNAVAILABLE"));
-  });
+describe("language metadata", () => {
   it.each([
     ["ENG", "en"],
     ["jpn", "ja"],

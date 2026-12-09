@@ -138,3 +138,31 @@ test("permission and owner guards fail closed", () => {
   expect(() => requireOwner(["ADMIN"])).toThrow(OwnerRequiredError);
   expect(() => requireOwner(["OWNER"])).not.toThrow();
 });
+
+test("global taxonomy management is stronger than editorial selection and separate from audit reading", () => {
+  for (const role of [
+    "CONTENT_EDITOR",
+    "TECHNICAL_ADMIN",
+    "MODERATOR",
+  ] as const)
+    for (const permission of [
+      PERMISSION.TAXONOMY_CREATE,
+      PERMISSION.TAXONOMY_UPDATE,
+      PERMISSION.TAXONOMY_RETIRE,
+      PERMISSION.TAXONOMY_MERGE,
+    ])
+      expect(hasPermission([role], permission)).toBe(false);
+  for (const role of ["ADMIN", "OWNER"] as const)
+    for (const permission of [
+      PERMISSION.TAXONOMY_READ,
+      PERMISSION.TAXONOMY_CREATE,
+      PERMISSION.TAXONOMY_UPDATE,
+      PERMISSION.TAXONOMY_RETIRE,
+      PERMISSION.TAXONOMY_MERGE,
+    ])
+      expect(hasPermission([role], permission)).toBe(true);
+  expect(hasPermission(["CONTENT_EDITOR"], PERMISSION.CONTENT_CREATE)).toBe(
+    true,
+  );
+  expect(hasPermission(["TECHNICAL_ADMIN"], PERMISSION.AUDIT_READ)).toBe(true);
+});

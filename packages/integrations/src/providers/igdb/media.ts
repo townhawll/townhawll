@@ -2,9 +2,10 @@ import type {
   MediaCandidate,
   Provenance,
   VideoCandidate,
-} from "../../contracts.js";
-import type { IgdbGame } from "./schemas.js";
-import { clean, known, missing } from "./values.js";
+} from "../../contracts.ts";
+import type { IgdbGame } from "./schemas.ts";
+import { classifyVideoLabel } from "../../selection/videos.ts";
+import { clean, known, missing } from "./values.ts";
 
 export function media(raw: IgdbGame, source: Provenance): MediaCandidate[] {
   const candidates: MediaCandidate[] = [];
@@ -34,17 +35,29 @@ export function media(raw: IgdbGame, source: Provenance): MediaCandidate[] {
 export function videos(raw: IgdbGame, source: Provenance) {
   if (raw.videos == null) return missing();
   return known<VideoCandidate[]>(
-    raw.videos.map((video) => ({
-      platform: "YouTube",
-      externalKey: video.video_id,
-      providerVideoId: String(video.id),
-      name: clean(video.name),
-      // Names alone do not verify trailer type, publisher authenticity or audio language.
-      type: missing("UNSUPPORTED"),
-      official: missing("UNSUPPORTED"),
-      languageCode: missing("UNSUPPORTED"),
-      provenance: source,
-    })),
+    raw.videos.map((video): VideoCandidate => {
+      const label = classifyVideoLabel(video.name ?? "");
+      return {
+        platform: "YouTube",
+        externalKey: video.video_id,
+        providerVideoId: String(video.id),
+        name: clean(video.name),
+        type:
+          label &&
+          label.category !== "OTHER" &&
+          (label.category === "GAMEPLAY" ||
+            !["Trailer", "Teaser"].includes(label.label))
+            ? {
+                ...known(label.category, source),
+                certainty: "INFERRED",
+                evidence: [`IGDB video title suggests ${label.label}.`],
+              }
+            : missing("UNSUPPORTED"),
+        official: missing("UNSUPPORTED"),
+        languageCode: missing("UNSUPPORTED"),
+        provenance: source,
+      };
+    }),
     source,
   );
 }

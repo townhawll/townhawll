@@ -243,7 +243,9 @@ tooltip.
 Inputs should use a dark surface, clear boundary, visible label, readable text,
 and concise error feedback. Keep the focus treatment visible and restrained; use
 the browser-compatible shared focus outline rather than glows or oversized
-rings. Never remove keyboard focus without an accessible replacement.
+rings. Input outlines follow the control's edge without a detached outer frame;
+invalid fields retain the danger color while focused. Never remove keyboard
+focus without an accessible replacement.
 
 Forms must:
 

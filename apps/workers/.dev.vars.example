@@ -1,0 +1,12 @@
+# Server-only development secrets. Do not use production resources locally.
+REDIS_URL=redis://127.0.0.1:6379
+GROQ_CREDENTIALS_JSON=
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_MODEL_PRICING_JSON=
+MEDIA_PROCESSOR_ORIGIN=http://127.0.0.1:8080
+MEDIA_PROCESSOR_INVOCATION_SECRET=
+# MEDIA_PROCESSING_ENABLED=false
+# MEDIA_MAINTENANCE_ENABLED=false
+# Set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in the root .env
+# or shell to the local, migrated PostgreSQL database. Wrangler reads it before
+# loading these Worker secrets.

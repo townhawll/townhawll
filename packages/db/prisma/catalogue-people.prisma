@@ -41,6 +41,7 @@ model Credit {
   job           String?
   department    String?
   displayOrder  Int?       @map("display_order")
+  featuredOrder Int?       @map("featured_order")
   title         Title      @relation(fields: [titleId], references: [id], onDelete: Cascade)
   person        Person     @relation(fields: [personId], references: [id], onDelete: Restrict)
 

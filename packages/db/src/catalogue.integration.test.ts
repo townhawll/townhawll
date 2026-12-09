@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Prisma } from "./client.ts";
@@ -50,6 +51,53 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
   afterAll(async () => {
     await db?.$disconnect();
   });
+  it("renames only legacy display buckets and preserves original certification data", async () => {
+    await rollback(async (tx) => {
+      const legacy = await tx.title.create({
+        data: {
+          ...titleInput("MOVIE"),
+          normalizedAgeRating: "All ages",
+          effectiveCertification: "G",
+          effectiveCertificationSystem: "MPA",
+          effectiveCertificationCountry: "US",
+          movie: { create: {} },
+        },
+      });
+      const higher = await tx.title.create({
+        data: {
+          ...titleInput(),
+          normalizedAgeRating: "18+",
+          game: { create: {} },
+        },
+      });
+      const unknown = await tx.title.create({
+        data: { ...titleInput("SERIES"), series: { create: {} } },
+      });
+      // Execute the actual, fixed repository migration against this rollback-only test transaction.
+      const sql = readFileSync(
+        new URL(
+          "../prisma/migrations/20261114010000_rename_lowest_age_rating_bucket/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      await tx.$executeRawUnsafe(sql);
+      expect(
+        await tx.title.findUniqueOrThrow({ where: { id: legacy.id } }),
+      ).toEqual({ ...legacy, normalizedAgeRating: "3+" });
+      expect(
+        await tx.title.findUniqueOrThrow({ where: { id: higher.id } }),
+      ).toEqual(higher);
+      expect(
+        await tx.title.findUniqueOrThrow({ where: { id: unknown.id } }),
+      ).toEqual(unknown);
+      await tx.$executeRawUnsafe(sql);
+      expect(
+        (await tx.title.findUniqueOrThrow({ where: { id: legacy.id } }))
+          .normalizedAgeRating,
+      ).toBe("3+");
+    });
+  });
 
   it("creates all title types with matching one-to-one metadata and date-only values", async () => {
     await rollback(async (tx) => {
@@ -62,7 +110,6 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
           effectiveCertification: "R",
           effectiveCertificationSystem: "MPA",
           effectiveCertificationCountry: "US",
-          providerCertifications: { US: "R" },
           movie: {
             create: { runtimeMinutes: 100, dubbedLanguageCodes: ["hi"] },
           },
@@ -89,6 +136,19 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
       });
       expect(series.series?.status).toBe("UNKNOWN");
       expect(game.game?.modes).toEqual(["SINGLE_PLAYER", "CO_OP"]);
+      expect(game.game?.audioLanguageCodes).toEqual([]);
+      const audio = await tx.gameMetadata.update({
+        where: { titleId: game.id },
+        data: { primaryLanguageCode: "en", audioLanguageCodes: ["en", "hi"] },
+      });
+      expect(audio.audioLanguageCodes).toEqual(["en", "hi"]);
+      expect(
+        (
+          await tx.gameMetadata.findUniqueOrThrow({
+            where: { titleId: game.id },
+          })
+        ).audioLanguageCodes,
+      ).toEqual(["en", "hi"]);
       expect(
         await tx.movieMetadata.count({ where: { titleId: movie.id } }),
       ).toBe(1);
@@ -276,6 +336,64 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
     });
   });
 
+  it("defaults franchise types and preserves multiple memberships when types change", async () => {
+    await rollback(async (tx) => {
+      const generic = await tx.franchise.create({
+        data: { name: "Star Wars" },
+      });
+      expect(generic.type).toBe("FRANCHISE");
+      const series = await tx.franchise.create({
+        data: {
+          name: "Deadpool",
+          type: "SERIES",
+          mappings: {
+            create: { provider: "tmdb", providerFranchiseId: randomUUID() },
+          },
+        },
+      });
+      const universe = await tx.franchise.create({
+        data: { name: "Marvel Cinematic Universe", type: "FRANCHISE" },
+      });
+      const title = await tx.title.create({
+        data: {
+          ...titleInput("MOVIE"),
+          title: "Deadpool & Wolverine",
+          franchises: {
+            create: [{ franchiseId: series.id }, { franchiseId: universe.id }],
+          },
+        },
+      });
+      await tx.franchise.update({
+        where: { id: universe.id },
+        data: { type: "SHARED_UNIVERSE" },
+      });
+      expect(
+        await tx.franchise.findUniqueOrThrow({ where: { id: universe.id } }),
+      ).toMatchObject({
+        name: "Marvel Cinematic Universe",
+        type: "SHARED_UNIVERSE",
+      });
+      const stored = await tx.titleFranchise.findMany({
+        where: { titleId: title.id },
+        include: { franchise: { include: { mappings: true } } },
+      });
+      expect(stored.map((row) => row.franchise.type).sort()).toEqual([
+        "SERIES",
+        "SHARED_UNIVERSE",
+      ]);
+      expect(
+        stored.find((row) => row.franchiseId === series.id)?.franchise.mappings,
+      ).toHaveLength(1);
+      // Duplicate membership remains prohibited, regardless of franchise type.
+      expect(
+        await tx.titleFranchise.createMany({
+          data: [{ titleId: title.id, franchiseId: series.id }],
+          skipDuplicates: true,
+        }),
+      ).toEqual({ count: 0 });
+    });
+  });
+
   it("rejects duplicate normalized aliases and external video references", async () => {
     await expect(
       rollback(async (tx) => {
@@ -445,12 +563,30 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
             watchProviderId: provider.id,
             regionCode: "US",
             accessType,
+            watchUrl:
+              accessType === "rent"
+                ? "https://www.netflix.com/title/80000001"
+                : null,
           },
         });
       }
       expect(
         await tx.titleWatchProvider.count({ where: { titleId: title.id } }),
       ).toBe(3);
+      expect(
+        await tx.titleWatchProvider.findMany({
+          where: { titleId: title.id },
+          select: { accessType: true, watchUrl: true },
+        }),
+      ).toEqual(
+        expect.arrayContaining([
+          { accessType: null, watchUrl: null },
+          {
+            accessType: "rent",
+            watchUrl: "https://www.netflix.com/title/80000001",
+          },
+        ]),
+      );
     });
     await expect(
       rollback(async (tx) => {

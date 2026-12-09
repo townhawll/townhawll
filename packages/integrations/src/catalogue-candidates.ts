@@ -8,9 +8,9 @@ import {
   releaseDateSchema,
   sourceUrlSchema,
   titleCandidateSchema,
-} from "./contracts.js";
-import { providerIdentitySchema } from "./identity.js";
-import { catalogueRecommendationsSchema } from "./selection/contracts.js";
+} from "./contracts.ts";
+import { providerIdentitySchema } from "./identity.ts";
+import { catalogueRecommendationsSchema } from "./selection/contracts.ts";
 
 const text = z.string().trim().min(1);
 const count = z.number().int().nonnegative();
@@ -24,7 +24,26 @@ export const personCandidateSchema = z.strictObject({
   identity: personIdentity,
   name: text,
   originalName: candidateFieldSchema(text),
+  aliases: z.array(text).max(100).optional(),
   biography: candidateFieldSchema(text),
+  careerCredits: candidateFieldSchema(
+    z
+      .array(
+        z.strictObject({
+          personIdentity,
+          titleIdentity: providerIdentitySchema.refine((identity) =>
+            ["movie", "series"].includes(identity.entity),
+          ),
+          title: text,
+          type: z.enum(["CAST", "CREW"]),
+          job: text.nullable(),
+          characterName: text.nullable(),
+          releaseDate: calendarDateSchema.nullable(),
+          provenance: provenanceSchema,
+        }),
+      )
+      .max(100),
+  ).optional(),
   birthday: candidateFieldSchema(calendarDateSchema),
   deathday: candidateFieldSchema(calendarDateSchema),
   placeOfBirth: candidateFieldSchema(text),
@@ -42,6 +61,7 @@ export const creditCandidateSchema = z.strictObject({
   displayOrder: count.nullable(),
   providerCreditId: text.nullable(),
   episodeCount: count.nullable(),
+  seriesEpisodeCount: count.optional(),
   provenance: provenanceSchema,
 });
 
@@ -68,11 +88,18 @@ const companySchema = z.strictObject({
   logoUrl: sourceUrlSchema.nullable(),
   provenance: provenanceSchema,
 });
+export const franchiseTypeSchema = z.enum([
+  "SERIES",
+  "SHARED_UNIVERSE",
+  "FRANCHISE",
+]);
 const franchiseSchema = z.strictObject({
   identity: providerIdentitySchema.refine((identity) =>
     ["collection", "franchise"].includes(identity.entity),
   ),
   name: text,
+  // Editorial classification is optional in provider data and older drafts.
+  type: franchiseTypeSchema.optional(),
   provenance: provenanceSchema,
 });
 export const seasonCandidateSchema = z.strictObject({
@@ -86,16 +113,62 @@ export const seasonCandidateSchema = z.strictObject({
   name: text.nullable(),
   airDate: candidateFieldSchema(calendarDateSchema),
   episodeCount: candidateFieldSchema(count),
+  overview: candidateFieldSchema(
+    z.string().trim().min(1).max(20000),
+  ).optional(),
+  averageEpisodeRuntime: candidateFieldSchema(
+    z.number().int().positive(),
+  ).optional(),
   media: candidateFieldSchema(z.array(mediaCandidateSchema)),
   provenance: provenanceSchema,
 });
+/** An editor-managed destination, never inferred from the provider's sourceUrl. */
+export const watchUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .transform((value, ctx) => {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (
+        /^https:\/\//i.test(value) &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.port &&
+        !/[\s\\]/u.test(value) &&
+        !Array.from(value).some(
+          (character) =>
+            character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+        )
+      )
+        return url.href;
+    } catch {
+      /* Validate syntax only; never request the destination. */
+    }
+    ctx.addIssue({
+      code: "custom",
+      message: "Enter an absolute HTTPS watch URL without credentials.",
+    });
+    return z.NEVER;
+  })
+  .nullable();
+export const watchAccessTypeSchema = z.enum([
+  "SUBSCRIPTION",
+  "FREE",
+  "ADS",
+  "RENT",
+  "BUY",
+]);
 const watchAvailabilitySchema = z.strictObject({
   identity: providerIdentitySchema.refine(
     (identity) => identity.entity === "watch_provider",
   ),
   name: text,
   regionCode: country,
-  accessType: z.enum(["SUBSCRIPTION", "FREE", "ADS", "RENT", "BUY"]),
+  accessType: watchAccessTypeSchema,
+  watchUrl: watchUrlSchema.optional(),
   sourceUrl: sourceUrlSchema.nullable(),
   logoUrl: sourceUrlSchema.nullable(),
   displayPriority: count.nullable(),
@@ -117,6 +190,7 @@ export const titleDetailsCandidateSchema = z.strictObject({
   watchProviders: candidateFieldSchema(z.array(watchAvailabilitySchema)),
   sourceStatus: candidateFieldSchema(text),
   sourceSpokenLanguageCodes: candidateFieldSchema(z.array(language)),
+  sourceSeriesLanguageCodes: candidateFieldSchema(z.array(language)).optional(),
   sourceEpisodeRuntimes: candidateFieldSchema(z.array(count)),
   providerPopularity: candidateFieldSchema(z.number().finite().nonnegative()),
   issues: z.array(

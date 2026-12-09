@@ -1,5 +1,14 @@
-import type { Permission } from "@townhawll/auth/permissions";
-import { LayoutDashboard, type LucideIcon } from "lucide-react";
+import { PERMISSION, type Permission } from "@townhawll/auth/permissions";
+import {
+  Library,
+  LayoutDashboard,
+  ListPlus,
+  Tags,
+  ScrollText,
+  Activity,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 
 export type AdminNavigationRequirement =
   | { mode: "all"; permissions: readonly Permission[] }
@@ -19,6 +28,48 @@ export const ADMIN_NAVIGATION = [
     href: "/dashboard",
     icon: LayoutDashboard,
     label: "Dashboard",
+  },
+  {
+    group: "Catalogue",
+    href: "/content/catalogue",
+    icon: Library,
+    label: "Catalogue Library",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
+  },
+  {
+    group: "Content",
+    href: "/content/new",
+    icon: ListPlus,
+    label: "Import Content",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_CREATE] },
+  },
+  {
+    group: "Catalogue",
+    href: "/content/taxonomy",
+    icon: Tags,
+    label: "Taxonomy Management",
+    requirement: { mode: "all", permissions: [PERMISSION.TAXONOMY_READ] },
+  },
+  {
+    group: "Operations",
+    href: "/operations/jobs",
+    icon: Activity,
+    label: "Catalogue operations",
+    requirement: { mode: "all", permissions: [PERMISSION.OPERATIONS_READ] },
+  },
+  {
+    group: "System",
+    href: "/system/staff",
+    icon: UsersRound,
+    label: "Staff & roles",
+    requirement: { mode: "all", permissions: [PERMISSION.STAFF_READ] },
+  },
+  {
+    group: "System",
+    href: "/system/audit",
+    icon: ScrollText,
+    label: "Activity & audit",
+    requirement: { mode: "all", permissions: [PERMISSION.AUDIT_READ] },
   },
 ] as const satisfies readonly AdminNavigationItem[];
 

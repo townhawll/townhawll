@@ -5,7 +5,6 @@ enum MediaPurpose {
   AVATAR
   COLLECTION_COVER
   PROFILE_BANNER
-  LOGO
 }
 
 enum MediaSourceType {
@@ -14,7 +13,7 @@ enum MediaSourceType {
   ARTWORK
   COVER
   PROFILE
-  LOGO
+  SCREENSHOT
   UPLOAD
 }
 
@@ -28,12 +27,29 @@ enum MediaProcessingStatus {
   PROCESSING
   READY
   FAILED
+  DELETING
+  DELETED
 }
 
 enum MediaVariantType {
   CARD
   MASTER
   OPTIMIZED
+}
+
+enum CatalogueMediaSwitch {
+  INGESTION
+  PROCESSING
+  MAINTENANCE
+}
+
+model CatalogueMediaControl {
+  key       CatalogueMediaSwitch @id
+  paused    Boolean
+  revision  Int                  @default(1)
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  @@map("catalogue_media_controls")
 }
 
 enum VideoType {
@@ -59,6 +75,7 @@ model MediaAsset {
   selectionReason   String?             @map("selection_reason")
   visibility        MediaVisibility     @default(PUBLIC)
   currentVersionId  String?             @map("current_version_id")
+  lifecycleRevision Int                 @default(0) @map("lifecycle_revision")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
   title             Title?              @relation(fields: [titleId], references: [id], onDelete: Restrict)
@@ -68,9 +85,9 @@ model MediaAsset {
   currentVersion    MediaAssetVersion?  @relation("CurrentMediaVersion", fields: [currentVersionId, id], references: [id, mediaAssetId], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([currentVersionId, id])
-  @@index([titleId, purpose])
-  @@index([seasonId, purpose])
-  @@index([personId, purpose])
+  @@unique([titleId, purpose])
+  @@unique([seasonId, purpose])
+  @@unique([personId, purpose])
   @@map("media_assets")
 }
 
@@ -81,8 +98,19 @@ model MediaAssetVersion {
   processingVersion String                @map("processing_version")
   status            MediaProcessingStatus @default(PENDING)
   sourceHash        String?               @map("source_hash")
+  providerSourceUrl String?               @map("provider_source_url")
+  sourceByteSize    BigInt?               @map("source_byte_size")
+  sourceWidth       Int?                  @map("source_width")
+  sourceHeight      Int?                  @map("source_height")
+  claimToken        String?               @map("claim_token")
+  claimExpiresAt    DateTime?             @map("claim_expires_at")
+  cleanupBlocked    Boolean               @default(false) @map("cleanup_blocked")
+  deletedAt         DateTime?             @map("deleted_at")
   failureStage      String?               @map("failure_stage")
   failureMessage    String?               @map("failure_message")
+  failureRetryable  Boolean?              @map("failure_retryable")
+  selectionRevision Int?                  @map("selection_revision")
+  dispatchAfter     DateTime?             @map("dispatch_after")
   activatedAt       DateTime?             @map("activated_at")
   replacedAt        DateTime?             @map("replaced_at")
   deleteAfter       DateTime?             @map("delete_after")
@@ -95,6 +123,7 @@ model MediaAssetVersion {
   @@unique([id, mediaAssetId])
   @@index([mediaAssetId, createdAt])
   @@index([deleteAfter])
+  @@index([dispatchAfter])
   @@map("media_asset_versions")
 }
 
@@ -126,6 +155,7 @@ model VideoAsset {
   name            String?
   official        Boolean?
   selected        Boolean   @default(false)
+  isPrimary       Boolean   @default(false) @map("is_primary")
   languageCode    String?   @map("language_code")
   title           Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
 

@@ -7,7 +7,7 @@ import {
   retryAfterMilliseconds,
   validateProviderResponse,
   type ProviderHttpOptions,
-} from "./index.js";
+} from "./index.ts";
 
 const json = () => Response.json({ ok: true });
 function setup(

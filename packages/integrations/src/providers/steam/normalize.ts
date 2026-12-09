@@ -1,21 +1,21 @@
 import { z } from "zod";
-import { normalizeName } from "../../normalization/text.js";
+import { normalizeName } from "../../normalization/text.ts";
 
-import { field, known, missing } from "../../candidate-fields.js";
-import type { CandidateField, Provenance } from "../../contracts.js";
+import { field, known, missing } from "../../candidate-fields.ts";
+import type { CandidateField, Provenance } from "../../contracts.ts";
 import type {
   GameSupplementCandidate,
   GameSystemRequirementCandidate,
   SystemPlatform,
-} from "../../game-supplements.js";
-import type { SteamAppIdentity } from "../../identity.js";
-import { parseSystemRequirement } from "./requirements.js";
+} from "../../game-supplements.ts";
+import type { SteamAppIdentity } from "../../identity.ts";
+import { parseSystemRequirement } from "./requirements.ts";
 import {
   platformsSchema,
   requirementBlockSchema,
   requirementTextSchema,
   type SteamAppDetails,
-} from "./schemas.js";
+} from "./schemas.ts";
 
 export function normalizeSteamApp(
   raw: SteamAppDetails,
@@ -107,6 +107,17 @@ export function normalizeSteamApp(
     name: field(raw.name ? normalizeName(raw.name) || null : null, source),
     appType: types.get(raw.type.toLowerCase()) ?? "OTHER",
     sourceAppType: raw.type,
+    ...(raw.release_date?.date?.trim()
+      ? {
+          sourceRelease: known(
+            {
+              label: raw.release_date.date.trim(),
+              comingSoon: raw.release_date.coming_soon ?? null,
+            },
+            source,
+          ),
+        }
+      : {}),
     requestedCountryCode: countryCode,
     requestedLanguageCode: "en",
     platformSupport,

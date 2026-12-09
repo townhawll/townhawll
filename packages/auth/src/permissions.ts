@@ -2,6 +2,11 @@ import type { StaffRole } from "@townhawll/db";
 import { z } from "zod";
 
 export const PERMISSION = {
+  TAXONOMY_READ: "taxonomy.read",
+  TAXONOMY_CREATE: "taxonomy.create",
+  TAXONOMY_UPDATE: "taxonomy.update",
+  TAXONOMY_RETIRE: "taxonomy.retire",
+  TAXONOMY_MERGE: "taxonomy.merge",
   CONTENT_READ: "content.read",
   CONTENT_CREATE: "content.create",
   CONTENT_UPDATE: "content.update",
@@ -88,6 +93,11 @@ export const ROLE_PERMISSIONS = {
     PERMISSION.AUDIT_READ,
   ],
   ADMIN: [
+    PERMISSION.TAXONOMY_READ,
+    PERMISSION.TAXONOMY_CREATE,
+    PERMISSION.TAXONOMY_UPDATE,
+    PERMISSION.TAXONOMY_RETIRE,
+    PERMISSION.TAXONOMY_MERGE,
     PERMISSION.CONTENT_READ,
     PERMISSION.CONTENT_CREATE,
     PERMISSION.CONTENT_UPDATE,

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { missing } from "../candidate-fields.js";
-import { createTmdbAdapter } from "../providers/tmdb/adapter.js";
-import { movie } from "../providers/tmdb/fixtures.js";
-import { createIgdbAdapter } from "../providers/igdb/adapter.js";
-import { game } from "../providers/igdb/fixtures.js";
-import { instant } from "./fixtures.js";
-import { representativeFixtures } from "./representative-fixtures.js";
-import { recommendCatalogueMedia } from "./index.js";
+import { missing } from "../candidate-fields.ts";
+import { createTmdbAdapter } from "../providers/tmdb/adapter.ts";
+import { movie } from "../providers/tmdb/fixtures.ts";
+import { createIgdbAdapter } from "../providers/igdb/adapter.ts";
+import { game } from "../providers/igdb/fixtures.ts";
+import { instant } from "./fixtures.ts";
+import { representativeFixtures } from "./representative-fixtures.ts";
+import { recommendCatalogueMedia } from "./index.ts";
 
 describe("provider recommendation orchestration", () => {
   it("exposes movie recommendations without changing media or adding HTTP calls", async () => {

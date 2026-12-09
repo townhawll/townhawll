@@ -45,6 +45,12 @@ test("the current admin navigation exposes only implemented routes", () => {
   ]);
 });
 
+test("staff with catalogue read access can open the library", () => {
+  expect(
+    labels(getVisibleAdminNavigation(getEffectivePermissions(["MODERATOR"]))),
+  ).toContain("Catalogue Library");
+});
+
 test("navigation excludes links without the required permission", () => {
   const moderatorPermissions = getEffectivePermissions(["MODERATOR"]);
 
@@ -67,4 +73,39 @@ test("OWNER can see every currently configured navigation item", () => {
   expect(
     labels(getVisibleAdminNavigation(permissions, testNavigation)),
   ).toStrictEqual(labels(testNavigation));
+});
+
+test.each(["CONTENT_EDITOR", "ADMIN", "OWNER"] as const)(
+  "%s can navigate to content import",
+  (role) => {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).toContain("Import Content");
+  },
+);
+
+test.each(["TECHNICAL_ADMIN", "MODERATOR"] as const)(
+  "%s does not receive editorial import navigation",
+  (role) => {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).not.toContain("Import Content");
+  },
+);
+
+test("staff management navigation requires staff read access", () => {
+  for (const role of ["ADMIN", "OWNER"] as const) {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).toContain("Staff & roles");
+  }
+  for (const role of [
+    "CONTENT_EDITOR",
+    "MODERATOR",
+    "TECHNICAL_ADMIN",
+  ] as const) {
+    expect(
+      labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
+    ).not.toContain("Staff & roles");
+  }
 });

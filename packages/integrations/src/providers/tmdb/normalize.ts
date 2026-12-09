@@ -4,20 +4,19 @@ import type {
   TitleDetailsCandidate,
   TitleSearchPage,
   SeasonCandidate,
-} from "../../catalogue-candidates.js";
+} from "../../catalogue-candidates.ts";
 import {
   sourceUrlSchema,
   type CandidateField,
   type Provenance,
   type TitleCandidate,
-} from "../../contracts.js";
-import { normalizeImages, normalizeVideos } from "./media.js";
-import { normalizeCredits } from "./people.js";
+} from "../../contracts.ts";
+import { normalizeImages, normalizeVideos } from "./media.ts";
+import { normalizeCredits } from "./people.ts";
 import {
-  classifyAnime,
   exactCalendarDate,
   mapProvidedStatus,
-  normalizeAliases as sharedAliases,
+  selectEnglishAliases,
   normalizeCodes,
   normalizeCompanyReferences,
   normalizeNamedReferences,
@@ -25,7 +24,7 @@ import {
   releaseDateField,
   selectAgeRating,
   type NormalizationPolicy,
-} from "../../normalization/index.js";
+} from "../../normalization/index.ts";
 import {
   aliasesSchema,
   contentRatingsSchema,
@@ -38,7 +37,7 @@ import {
   watchSchema,
   type TmdbMovie,
   type TmdbSeries,
-} from "./schemas.js";
+} from "./schemas.ts";
 import {
   clean,
   country,
@@ -52,7 +51,7 @@ import {
   section,
   tmdbIdentity,
   type NormalizationContext,
-} from "./values.js";
+} from "./values.ts";
 
 function normalizeAliases(
   raw: unknown,
@@ -62,7 +61,7 @@ function normalizeAliases(
   return mapField(
     section(aliasesSchema, raw, "alternative_titles", context),
     (data) =>
-      sharedAliases(
+      selectEnglishAliases(
         ("titles" in data ? data.titles : data.results).flatMap((alias) => {
           const name = clean(alias.title);
           return name
@@ -184,9 +183,10 @@ function normalizeSeasons(
       identity,
       seriesIdentity: context.provenance.identity,
       seasonNumber: season.season_number,
-      name: season.name ? normalizeName(season.name) : null,
+      name: clean(normalizeName(season.name ?? "")),
       airDate: field(exactCalendarDate(season.air_date), source),
       episodeCount: field(season.episode_count, source),
+      overview: field(clean(season.overview)?.slice(0, 20000), source),
       media: normalizeImages(
         known({ posters: [] }, source),
         { kind: "SEASON", identity },
@@ -337,17 +337,7 @@ export function normalizeTitle(
       movie ? data.release_date : data.first_air_date,
       source,
     ),
-    isAnime: classifyAnime(
-      {
-        genres: mapField(genres, (values) => values.map((value) => value.name)),
-        keywords: mapField(keywords, (values) =>
-          values.map((value) => value.name),
-        ),
-        originalLanguage,
-        countries,
-      },
-      source,
-    ),
+    isAnime: missing("UNSUPPORTED"),
     aliases: normalizeAliases(
       data.alternative_titles,
       [name, original ?? name],
@@ -462,6 +452,14 @@ export function normalizeTitle(
         : null,
       source,
     ),
+    ...(!movie && data.languages
+      ? {
+          sourceSeriesLanguageCodes: known(
+            normalizeCodes(data.languages, language),
+            source,
+          ),
+        }
+      : {}),
     sourceEpisodeRuntimes: movie
       ? missing("UNSUPPORTED")
       : field(data.episode_run_time, source),

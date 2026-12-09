@@ -125,10 +125,16 @@ const storageEnvironmentSchema = runtimeEnvironmentSchema.extend({
     z
       .string()
       .url()
-      .refine(
-        (value) => value.startsWith("https://") || value.startsWith("http://"),
-        "R2_PUBLIC_URL must use the http:// or https:// protocol.",
-      )
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          ["https:", "http:"].includes(url.protocol) &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        );
+      }, "R2_PUBLIC_URL must be an HTTP(S) base URL without credentials, query parameters or a fragment.")
       .optional(),
   ),
 });
@@ -137,8 +143,32 @@ const serverEnvironmentSchema = dbEnvironmentSchema.extend(
   redisEnvironmentSchema.shape,
 );
 
+const mediaProcessorEnvironmentSchema = z.object({
+  MEDIA_PROCESSOR_INVOCATION_SECRET: z
+    .string()
+    .regex(
+      /^[a-zA-Z0-9_-]{32,256}$/,
+      "Use a dedicated base64url or hex secret of at least 32 characters.",
+    ),
+  MEDIA_PROCESSOR_HOST: z.string().trim().min(1).default("0.0.0.0"),
+  PORT: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(65535))
+    .prefault("8080"),
+});
+
 function invalidEnvironment(error: z.ZodError): Error {
   return new Error(`Invalid server environment:\n${z.prettifyError(error)}`);
+}
+
+export function loadMediaProcessorEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  const result = mediaProcessorEnvironmentSchema.safeParse(environment);
+  if (!result.success) throw invalidEnvironment(result.error);
+  return result.data;
 }
 
 export function loadDbEnvironment(
@@ -154,7 +184,7 @@ export function loadDbEnvironment(
 }
 
 export function loadRedisEnvironment(
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: Record<string, string | undefined> = process.env,
 ) {
   const result = redisEnvironmentSchema.safeParse(environment);
 
@@ -273,6 +303,14 @@ export function loadStorageEnvironment(
       "Invalid server environment: the r2 storage driver requires all R2 variables.",
     );
   }
+
+  if (
+    values.NODE_ENV === "production" &&
+    !values.R2_PUBLIC_URL!.startsWith("https://")
+  )
+    throw new Error(
+      "Invalid server environment: production R2_PUBLIC_URL must use HTTPS.",
+    );
 
   return {
     driver,

@@ -1,6 +1,7 @@
-import type { MediaCandidate } from "../contracts.js";
-import { providerIdentityKey } from "../identity.js";
-import { normalizeLanguageCode } from "../normalization/text.js";
+import type { MediaCandidate } from "../contracts.ts";
+import { catalogueImageProvider } from "../media-source.ts";
+import { providerIdentityKey } from "../identity.ts";
+import { normalizeLanguageCode } from "../normalization/text.ts";
 import {
   belongsToTitle,
   clamp,
@@ -10,13 +11,13 @@ import {
   languagePreference,
   round,
   type SelectionContext,
-} from "./common.js";
+} from "./common.ts";
 import type {
   MediaEvaluation,
   MediaSelection,
   ScoreFactor,
   SelectionReason,
-} from "./contracts.js";
+} from "./contracts.ts";
 import {
   mediaCandidateKey,
   validateSelectionEvidence,
@@ -24,7 +25,7 @@ import {
   type MediaEvidence,
   type SelectionPolicy,
   type VisualSignals,
-} from "./evidence.js";
+} from "./evidence.ts";
 
 type Purpose = MediaEvaluation["purpose"];
 const targetRatio = 16 / 9;
@@ -34,32 +35,15 @@ function manualHeroComposition(signals?: VisualSignals): string | null {
       return "Posed promotional portrait";
     case "PROMOTIONAL_KEY_ART":
       return "Promotional key art or character montage";
-    case "LOGO_CARD":
-      return "Logo-only title card";
     default:
       return null;
   }
 }
-function supportedUrl(candidate: MediaCandidate): boolean {
+export function isSupportedMediaSource(candidate: MediaCandidate): boolean {
   try {
-    const url = new URL(candidate.sourceUrl);
-    if (url.protocol !== "https:" || url.port || url.username || url.password)
-      return false;
-    if (candidate.provenance.identity.provider === "TMDB")
-      return (
-        url.hostname === "image.tmdb.org" && url.pathname.startsWith("/t/p/")
-      );
-    if (candidate.provenance.identity.provider === "IGDB")
-      return (
-        url.hostname === "images.igdb.com" &&
-        url.pathname.startsWith("/igdb/image/upload/")
-      );
     return (
-      [
-        "shared.steamstatic.com",
-        "cdn.akamai.steamstatic.com",
-        "cdn.cloudflare.steamstatic.com",
-      ].includes(url.hostname) && /^\/steam\/apps\//.test(url.pathname)
+      catalogueImageProvider(new URL(candidate.sourceUrl)) ===
+      candidate.provenance.identity.provider
     );
   } catch {
     return false;
@@ -80,7 +64,7 @@ function eligibility(
     !belongsToTitle(candidate.provenance.identity, context)
   )
     reject("OWNER_MISMATCH", "The image is not mapped to this title.");
-  if (!supportedUrl(candidate))
+  if (!isSupportedMediaSource(candidate))
     reject(
       "UNSUPPORTED_SOURCE_URL",
       "Use a supported provider image origin over HTTPS.",
@@ -95,6 +79,11 @@ function eligibility(
     reject(
       "UNSUITABLE_SOURCE_TYPE",
       `This source type is not suitable for ${purpose}.`,
+    );
+  if (signals?.composition === "LOGO_CARD")
+    reject(
+      "TITLE_LOGO_EXCLUDED",
+      "Standalone title wordmarks are outside the catalogue artwork scope.",
     );
   if (
     candidate.provenance.identity.provider === "STEAM" &&

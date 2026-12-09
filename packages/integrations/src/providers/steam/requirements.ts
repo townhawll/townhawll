@@ -1,6 +1,6 @@
 import { Parser } from "htmlparser2";
 
-import type { GameSystemRequirementCandidate } from "../../game-supplements.js";
+import type { GameSystemRequirementCandidate } from "../../game-supplements.ts";
 
 const blocks = new Set([
   "li",
@@ -92,6 +92,8 @@ const labels = new Map<string, Field>([
   ["storage", "storageMb"],
   ["hard drive", "storageMb"],
   ["hard disk", "storageMb"],
+  ["hard disk space", "storageMb"],
+  ["hard drive space", "storageMb"],
   ["disk space", "storageMb"],
   ["hdd", "storageMb"],
   ["directx", "directX"],
@@ -105,15 +107,25 @@ export function capacityMb(
   value: string,
   kind: "ramMb" | "storageMb",
 ): number | null {
-  const match = /^(\d+(?:\.\d+)?)\s*(MB|MiB|GB|GiB|TB|TiB)(.*)$/i.exec(
-    value.trim(),
-  );
+  const input =
+    kind === "storageMb"
+      ? value
+          .trim()
+          .replace(
+            /^(\d+(?:\.\d+)?)\s+(?:SSD|HDD|HD)\s+(?=(?:MB|MiB|GB|GiB|TB|TiB)\b)/iu,
+            "$1 ",
+          )
+      : value.trim();
+  const match =
+    /^(?:at least\s+)?(\d+(?:\.\d+)?)\s*(MB|MiB|GB|GiB|TB|TiB)(.*)$/i.exec(
+      input,
+    );
   if (!match) return null;
   const [, amount, unit, suffix = ""] = match;
   const allowed =
     kind === "ramMb"
       ? /^(?:\s+(?:of\s+)?(?:RAM|memory))?$/i
-      : /^(?:\s+(?:of\s+)?(?:available space|free space|free disk space|disk space))?$/i;
+      : /^(?:\s+(?:of\s+)?(?:(?:available|free)\s+)?(?:(?:SSD|HDD|HD|disk|hard drive|hard disk)\s+)?space)?$/i;
   if (!allowed.test(suffix)) return null;
   const multiplier = unit?.toUpperCase().startsWith("T")
     ? 1024 ** 2
@@ -186,7 +198,8 @@ export function parseSystemRequirement(
   const ramMb = memory ? capacityMb(memory, "ramMb") : null;
   const storageMb = storage ? capacityMb(storage, "storageMb") : null;
   if (memory && ramMb === null) notes.push(`Memory: ${memory}`);
-  if (storage && storageMb === null) notes.push(`Storage: ${storage}`);
+  if (storage && (storageMb === null || /\b(?:SSD|HDD|HD)\b/iu.test(storage)))
+    notes.push(`Storage: ${storage}`);
   const os = unique("os"),
     cpu = unique("cpu"),
     gpu = unique("gpu"),

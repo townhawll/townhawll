@@ -1,32 +1,32 @@
 import { createLogger } from "@townhawll/observability/logger";
 
-import { known, missing } from "../../candidate-fields.js";
+import { known, missing } from "../../candidate-fields.ts";
 import {
   gameDetailsCandidateSchema,
   type GameDetailsCandidate,
-} from "../../game-candidates.js";
+} from "../../game-candidates.ts";
 import {
   gameEnrichmentResultSchema,
   gameSupplementCandidateSchema,
   type GameEnrichmentResult,
-} from "../../game-supplements.js";
+} from "../../game-supplements.ts";
 import {
   ProviderHttpError,
   validateProviderResponse,
-} from "../../http/index.js";
+} from "../../http/index.ts";
 import {
   providerIdentityKey,
   steamAppIdentitySchema,
   type SteamAppIdentity,
-} from "../../identity.js";
+} from "../../identity.ts";
 import {
   createSteamClient,
   requestOptionsSchema,
   validateInput,
   type SteamClientOptions,
   type SteamRequestOptions,
-} from "./client.js";
-import { normalizeSteamApp } from "./normalize.js";
+} from "./client.ts";
+import { normalizeSteamApp } from "./normalize.ts";
 
 const enrichmentOptionsSchema = requestOptionsSchema.extend({
   identity: steamAppIdentitySchema.optional(),

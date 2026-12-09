@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { titleDetailsCandidateSchema } from "./catalogue-candidates.js";
-import { candidateFieldSchema, provenanceSchema } from "./contracts.js";
-import { gameDetailsCandidateSchema } from "./game-candidates.js";
-import { providerIdentityKey, providerIdentitySchema } from "./identity.js";
+import { titleDetailsCandidateSchema } from "./catalogue-candidates.ts";
+import { candidateFieldSchema, provenanceSchema } from "./contracts.ts";
+import { gameDetailsCandidateSchema } from "./game-candidates.ts";
+import { providerIdentityKey, providerIdentitySchema } from "./identity.ts";
 
 const text = z.string().trim().min(1).max(65_536);
 const nullableText = text.nullable();
@@ -36,6 +36,12 @@ export const gameSupplementCandidateSchema = z
     name: candidateFieldSchema(text),
     appType: z.enum(["GAME", "DLC", "DEMO", "OTHER"]),
     sourceAppType: text,
+    sourceRelease: candidateFieldSchema(
+      z.strictObject({
+        label: text,
+        comingSoon: z.boolean().nullable(),
+      }),
+    ).optional(),
     requestedCountryCode: z.string().regex(/^[A-Z]{2}$/),
     requestedLanguageCode: z.string().regex(/^[a-z]{2,3}$/),
     platformSupport: z

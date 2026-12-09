@@ -1,4 +1,4 @@
-# Catalogue integrations
+# Provider integrations
 
 Server-side provider adapters belong here. The package provides TMDB, IGDB and
 Steam adapters, transport, identities and normalized review-candidate contracts.
@@ -78,7 +78,7 @@ does not need its own emitted build or custom Turbo task.
 ## Shared normalization
 
 `src/normalization` contains deterministic alias, certification, date/status,
-anime, code and reference helpers. Import them from
+code and reference helpers. Import them from
 `@townhawll/integrations/normalization`. They perform no I/O and never produce
 Prisma inputs, accepted taxonomy or canonical entity IDs. Adapters retain their
 own provider status vocabulary, date-format interpretation and relationship
@@ -87,8 +87,14 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
 - Alias comparison uses NFKC, Unicode letters/numbers/combining marks,
   normalized spacing and punctuation. Trademarks are removed before
   compatibility folding. Canonical titles, executable/file labels, placeholders
-  and obvious noise are excluded. Multilingual alternatives and romanizations
-  remain eligible. When duplicate keys have differing
+  and obvious noise are excluded. Provider detail adapters select up to 30
+  English aliases: explicit English language/labels or neutral abbreviations.
+  Unknown-language prose, non-English localizations and unlabeled romanizations
+  are omitted. IGDB also permits Latin-script alternative, stylized or working
+  names sharing meaningful canonical-title words; their language remains
+  unknown. Country alone never establishes English. The lower-level
+  `normalizeAliases` utility remains language-neutral for explicit editorial
+  data. When retained duplicate keys have differing
   names/languages/regions/types, `sourceVariants` preserves those variants;
   conflicting language/region values remain null on the merged alias. Neither
   script nor country proves a language.
@@ -98,11 +104,15 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
   detail adapters populate it. It is inferred, never provider-approved or a
   legal age gate. Supported MPA, CBFC, US TV, BBFC, ESRB, PEGI, CERO, USK, GRAC,
   ClassInd, ACB and FSK labels map explicitly to the catalogue's coarse display
-  buckets (`All ages`, `7+`, `13+`, `16+`, `18+`). Intermediate numeric
-  thresholds round upward to an available bucket. Advisory labels use explicit
-  editorial mappings; systems are not interchangeable. Legacy CBFC `UA`/`U/A`,
-  specialist `S`, pending/unrated labels and unsupported systems remain unknown.
-  No general digit extraction or default-to-all-ages rule is used.
+  buckets (`3+`, `7+`, `13+`, `16+`, `18+`). The lowest bucket was previously
+  labelled `All ages`; legacy saved candidates normalize to `3+` on read. This
+  is a display grouping, not an assertion that every underlying authority
+  specifies a minimum age of three. Original certifications remain intact.
+  Intermediate numeric thresholds round upward to an available bucket. Advisory
+  labels use explicit editorial mappings; systems are not interchangeable.
+  Legacy CBFC `UA`/`U/A`, specialist `S`, pending/unrated labels and unsupported
+  systems remain unknown. No general digit extraction or
+  default-to-lowest-bucket rule is used.
 - Configure
   `{ normalization: { preferredMarket: "IN", fallbackMarkets: ["US", "GB"] } }`
   on `createTmdbAdapter` or `createIgdbAdapter`. There is **no implicit
@@ -118,10 +128,11 @@ directions; Steam remains supplementary and never overwrites IGDB metadata.
   provider labels, take precedence. Game inference requires an exact first
   release day and compares it with the fixed UTC fetch date, marking evidence
   and certainty separately from the original provider status.
-- Anime requires Animation plus either an explicit anime keyword or Japanese
-  original language **and** Japanese origin. Animation alone stays uncertain;
-  conflicting genre/keyword evidence stays unsupported. Results are inferred.
-  Language/country helpers normalize well-formed codes and explicit common
+- Anime classification is manual. Provider adapters return `isAnime` as missing
+  (`UNSUPPORTED`); genres, keywords, languages and countries remain available as
+  metadata without determining the flag. The editorial Basics control owns the
+  explicit decision for movies, series and games.
+- Language/country helpers normalize well-formed codes and explicit common
   aliases; they are not a complete ISO registry. Spoken-language lists never
   establish verified dubbing, which remains unsupported in these adapters.
 - Credits preserve scoped person IDs, characters, jobs, departments and credit
@@ -179,12 +190,13 @@ const recommendations = recommendCatalogueMedia(candidate, {
   text/HUD requires manual review and receives no automatic recommendation.
   Every other eligible reference remains selectable. Confirmed Steam screenshots
   can be fallback suggestions only when no recommendable IGDB image exists.
-- An explicit `PROMOTIONAL_PORTRAIT`, `PROMOTIONAL_KEY_ART` or `LOGO_CARD`
-  composition assessment also makes a hero manual-only, even if no better
-  alternative exists. Prefer an in-scene backdrop over a posed studio promo,
-  character montage or logo card. Clean scene artwork remains recommendable.
-  This assessment must come from actual visual review/analysis; dimensions, URLs
-  and title names do not establish it.
+- An explicit `PROMOTIONAL_PORTRAIT` or `PROMOTIONAL_KEY_ART` composition
+  assessment also makes a hero manual-only, even if no better alternative
+  exists. Prefer an in-scene backdrop over a posed studio promo, or character
+  montage. An explicit `LOGO_CARD` assessment excludes the standalone wordmark
+  from catalogue selection. Clean scene artwork remains recommendable. This
+  assessment must come from actual visual review/analysis; dimensions, URLs and
+  title names do not establish it.
 - Optional `evidence.media` accepts keyed, externally measured signals through
   `mediaCandidateKey`, including the analysis method. This module does **not**
   download images, perform OCR/pixel analysis, extract video frames or run
@@ -259,28 +271,33 @@ provider identities. Nothing is persisted or published.
 People are references by default. Request `peopleLimit: 1` through `10` for
 bounded detail enrichment, or call `getPerson` explicitly. All requests share
 the HTTP client's concurrency/rate limits; one title operation has a 60-second
-deadline. There is no per-season, collection-member or episode request fan-out.
-A failed supplement leaves the title usable and adds a safe `issues` entry.
-Missing and invalid appended sections are diagnosed separately from known empty
-arrays.
+deadline. Editorial imports opt into runtime lookup for up to four recent aired
+seasons within a separate eight-second budget. There are no individual episode
+requests. Optional runtime lookup failures leave existing data usable. Failed
+person supplements add a safe `issues` entry. Missing and invalid appended
+sections are diagnosed separately from known empty arrays.
 
 `titleDetailsCandidateSchema` defines the public envelope: core `title`, genres,
 keywords, credits, people, companies, franchises, seasons and watch providers.
 Provider schemas and pure normalization remain inside `src/providers/tmdb`. The
-envelope also retains source status, spoken-language codes, episode-runtime
+envelope also retains source status, spoken-language codes, TMDB's separate
+series language listing, season synopses for editorial review, episode-runtime
 values and provider popularity for later review. Video metadata and image paths,
 dimensions, provider language, primary flags and vote signals remain candidates.
 Raw candidates are not mutated or accepted, downloaded or activated.
 Recommendations are evaluated separately after normalization.
 
 Calendar dates stay date-only. New/unknown statuses remain `UNKNOWN`, with the
-original status preserved. Series runtime is the rounded mean of positive
-`episode_run_time` values; multiple values are explicitly marked inferred.
+original status preserved. Runtime averages use released regular episodes with
+recorded runtimes and matching season identities and episode counts. Season 0
+and explicitly tagged specials are excluded. Without complete regular-season
+coverage, a series keeps TMDB's existing `episode_run_time` value or mean.
 Spoken languages do not prove dubbed releases; dubbing and verified video audio
 stay unknown. Certification values, countries and release-event context are
 preserved; TMDB does not normally identify an authority system, so it remains
 null in the raw evidence. The shared normalization policy separately derives
-effective certification/age selection and evidence-based anime classification.
+effective certification/age selection. Anime classification is left to the
+editor.
 
 Detail language is optional. Supplying a language can filter TMDB images/videos;
 use `imageLanguages`, such as `["en", "ja", "null"]`, to expand image coverage.
@@ -411,7 +428,8 @@ guarantee; runtime validation and bounded partial failures are essential.
 English is requested for requirement labels; `countryCode` defaults to `US` and
 is preserved in the supplement. No automatic country fallback is performed.
 
-One app is requested at a time with `basic,platforms` filters. Live verification
+One app is requested at a time with `basic,platforms,release_date` filters. The
+storefront date stays tied to that app as review evidence. Live verification
 confirmed that `basic` includes identity/type and requirement blocks; individual
 requirement-field filters do not return those fields. Unrelated descriptions and
 media in the response are discarded. The response key and `steam_appid` must
@@ -458,3 +476,73 @@ normalization, text parsing and orchestration are separate modules.
 
 Editorial acceptance/persistence remains separate; this adapter does not write
 Prisma records or merge approved canonical fields.
+
+## Verification and import handoff
+
+`src/verification/provider-flows.test.ts` exercises 14 synthetic provider-flow
+scenarios through mocked native HTTP: popular/older/Indian/anime films,
+ongoing/completed/incomplete series, popular/older/upcoming/DLC-heavy/DLC games,
+an incomplete game and a game with unavailable supplements. It covers
+validation, normalization, recommendations and optional Steam enrichment
+together, checks request counts and verifies contract enums against the
+committed Prisma schema. These fixtures are deliberately synthetic scenarios,
+not live metadata audits. The independent recorded selection replay remains a
+separate visual regression sample. Normal tests require no provider credentials
+or network access.
+
+From the repository root:
+
+```sh
+pnpm --filter @townhawll/integrations test
+pnpm exec turbo run lint typecheck test build --output-logs=errors-only
+pnpm run format:check
+```
+
+An optional live smoke test checks King Kong, Cowboy Bebop, Red Dead Redemption
+2 and Portal 2, including one person per screen title and confirmed Steam
+mappings. It shares adapter instances, allows one HTTP attempt per request, caps
+the entire sample at 12 requests and never writes catalogue data. It needs the
+existing TMDB/IGDB credentials in the root `.env`. Explicitly opt in from
+PowerShell at the repository root:
+
+```powershell
+$env:TOWNHAWLL_PROVIDER_SMOKE = "1"
+pnpm exec node --env-file=.env packages/integrations/node_modules/vitest/vitest.mjs run --root packages/integrations src/verification/provider-live.test.ts
+Remove-Item Env:TOWNHAWLL_PROVIDER_SMOKE
+```
+
+The flag controls tests only; it is not application configuration. Keep live
+checks outside the cached Turbo pipeline. Provider outages or changed metadata
+can fail the opt-in test independently of the offline regression suite.
+
+Consumers must validate the selected candidate and authorize the import on the
+server. Candidates are **not Prisma create inputs**:
+
+- Allocate TownHawll IDs and resolve references through `providerMappingKey`.
+  The entity prefix is required because numeric TMDB movie/series IDs overlap.
+- Persist exact calendar days using date-only database semantics. Year, month
+  and quarter evidence must not be coerced into invented days; retain it in the
+  eventual review/source-evidence workflow. Do not interpret unknown values as
+  explicit clearing instructions on provider refresh.
+- `SCREENSHOT` is an integration source classification, absent from the current
+  persistent `MediaSourceType` enum. Map an accepted screenshot hero explicitly
+  to the existing `BACKDROP` source and `HERO_ART` purpose; retain original
+  source classification in import evidence. Do not pass it directly to Prisma or
+  add a migration merely to persist provider candidates.
+- Resolve taxonomy and related titles before creating joins. Do not create
+  placeholder titles or automatically approve provider taxonomy.
+- Recommendations remain unapproved references. Geometry-only image scores
+  cannot establish semantic scene quality; promotional-composition assessments
+  require actual visual evidence. Verified video metadata/uploader evidence is
+  optional and externally supplied; generic provider labels remain uncertain.
+- Only final accepted selections proceed to secure downloading, processing,
+  upload verification and conditional activation. This package performs none of
+  those operations. Provider attribution/licensing, refresh policy, durable
+  import recovery and deployment-wide throttling remain separate work.
+
+Sources:
+[Catalogue Schema](https://www.notion.so/3f170306b84280138eb8ecf292dade9f),
+[Provider Boundary](https://www.notion.so/3ca70306b84281d08b58e625128ef05d), and
+[Catalogue Media Data Architecture](https://www.notion.so/3fd70306b84281728994e79b4b3552c7).
+The newer schema uses `SERIES`; the older boundary page's `SHOW` terminology
+does not override it.

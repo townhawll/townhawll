@@ -3,8 +3,8 @@
 TownHawll is an entertainment discovery and community platform for games,
 movies, and shows.
 
-The repository currently contains the monorepo and local infrastructure
-foundations. Product features are added only when their MVP step needs them.
+The pnpm and Turborepo monorepo contains the public app, admin editorial tools,
+background Workers and shared domain packages.
 
 ## Prerequisites
 
@@ -34,6 +34,10 @@ Create future development migrations with a concise description:
 Start both applications:
 
     pnpm dev
+
+This starts web and admin only. Run `pnpm dev:workers` in a separate terminal
+when developing background processing, after configuring the
+[Worker's local services and secrets](apps/workers/README.md#development-and-tests).
 
 PostgreSQL is permanent application state. Local Redis is intentionally
 ephemeral and must only contain temporary caches, locks, limits, quotas, and

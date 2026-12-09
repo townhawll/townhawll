@@ -1,17 +1,18 @@
 import type { z } from "zod";
 import { describe, expect, it } from "vitest";
 
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import {
   ageRatingSelectionSchema,
+  ageRatingBucketSchema,
   certificationSchema,
   type Provenance,
-} from "../contracts.js";
+} from "../contracts.ts";
 import {
   normalizeCertification,
   selectAgeRating,
   validateNormalizationPolicy,
-} from "./ratings.js";
+} from "./ratings.ts";
 
 const source: Provenance = {
   identity: { provider: "TMDB", entity: "movie", id: "1" },
@@ -29,25 +30,52 @@ function rating(
 }
 
 describe("system-aware age buckets", () => {
+  it("exposes only current buckets and upgrades legacy derived labels without altering certifications", () => {
+    expect(ageRatingBucketSchema.options).toEqual([
+      "3+",
+      "7+",
+      "13+",
+      "16+",
+      "18+",
+    ]);
+    expect(ageRatingBucketSchema.safeParse("All ages").success).toBe(false);
+    const legacy = {
+      normalizedAgeRating: "All ages",
+      effectiveCertification: "G",
+      effectiveCertificationSystem: "MPA",
+      effectiveCertificationCountry: "US",
+    };
+    expect(ageRatingSelectionSchema.parse(legacy)).toEqual({
+      ...legacy,
+      normalizedAgeRating: "3+",
+    });
+    expect(legacy.normalizedAgeRating).toBe("All ages");
+    expect(
+      ageRatingSelectionSchema.safeParse({
+        ...legacy,
+        normalizedAgeRating: "Unknown",
+      }).success,
+    ).toBe(false);
+  });
   it.each([
     ["MPA", "PG-13", "MOVIE", "13+"],
-    ["MPAA", "G", "MOVIE", "All ages"],
+    ["MPAA", "G", "MOVIE", "3+"],
     ["MPA", "R", "MOVIE", "18+"],
-    ["CBFC", "U", "MOVIE", "All ages"],
+    ["CBFC", "U", "MOVIE", "3+"],
     ["CBFC", "UA 7+", "MOVIE", "7+"],
     ["CBFC", "U/A 13+", "MOVIE", "13+"],
     ["CBFC", "UA16+", "MOVIE", "16+"],
     ["CBFC", "A", "MOVIE", "18+"],
-    ["ESRB", "E", "GAME", "All ages"],
+    ["ESRB", "E", "GAME", "3+"],
     ["ESRB", "E10+", "GAME", "13+"],
     ["ESRB", "Teen", "GAME", "13+"],
     ["ESRB", "Mature 17+", "GAME", "18+"],
-    ["PEGI", "3", "GAME", "All ages"],
+    ["PEGI", "3", "GAME", "3+"],
     ["PEGI", "7", "GAME", "7+"],
     ["PEGI", "12", "GAME", "13+"],
     ["PEGI", "16", "GAME", "16+"],
     ["PEGI", "18", "GAME", "18+"],
-    ["CERO", "A", "GAME", "All ages"],
+    ["CERO", "A", "GAME", "3+"],
     ["CERO", "B", "GAME", "13+"],
     ["CERO", "C", "GAME", "16+"],
     ["CERO", "D", "GAME", "18+"],
@@ -58,9 +86,17 @@ describe("system-aware age buckets", () => {
     ["BBFC", "12A", "MOVIE", "13+"],
     ["USK", "6", "GAME", "7+"],
     ["GRAC", "15", "GAME", "16+"],
-    ["CLASS_IND", "L", "GAME", "All ages"],
+    ["CLASS_IND", "L", "GAME", "3+"],
     ["ACB", "MA15+", "GAME", "16+"],
     ["FSK", "12", "MOVIE", "13+"],
+    ["BBFC", "U", "MOVIE", "3+"],
+    ["US_TV", "TV-Y", "SERIES", "3+"],
+    ["US_TV", "TV-G", "SERIES", "3+"],
+    ["ESRB", "EC", "GAME", "3+"],
+    ["USK", "0", "GAME", "3+"],
+    ["GRAC", "ALL", "GAME", "3+"],
+    ["ACB", "G", "MOVIE", "3+"],
+    ["FSK", "0", "MOVIE", "3+"],
   ] as const)(
     "maps %s %s (%s) to %s without changing the source",
     (system, label, kind, expected) => {
@@ -103,7 +139,7 @@ describe("system-aware age buckets", () => {
       "18+",
     );
     expect(normalizeCertification(rating("A", "CERO"), "GAME")?.bucket).toBe(
-      "All ages",
+      "3+",
     );
     expect(normalizeCertification(rating("12", "PEGI"), "GAME")?.bucket).toBe(
       "13+",
@@ -149,6 +185,84 @@ describe("market selection and missing data", () => {
     rating("PG-13", "MPA", "US"),
     rating("U", "BBFC", "GB"),
   ];
+  it.each([
+    ["MOVIE", rating("R", "MPA", "US"), rating("UA13+", null, "IN")],
+    ["SERIES", rating("TV-MA", "US_TV", "US"), rating("U/A 13+", null, "IN")],
+  ] as const)(
+    "uses India first for %s even when another market is stricter",
+    (kind, us, india) => {
+      const all = [rating("U", null, "IN"), us, india];
+      const result = selectAgeRating(known(all, source), kind);
+      expect(result).toMatchObject({
+        value: {
+          effectiveCertification: india.certification,
+          effectiveCertificationCountry: "IN",
+          source: "AUTOMATIC",
+        },
+      });
+      expect(
+        result.state === "known" && result.value.reviewRecommended,
+      ).toBeUndefined();
+      expect(
+        selectAgeRating(known([rating("NR", null, "IN"), us], source), kind),
+      ).toMatchObject({
+        value: { effectiveCertificationCountry: "US" },
+      });
+    },
+  );
+  it("checks the UK, Australia, and Germany in order before flagging an out-of-market fallback", () => {
+    const all = [
+      rating("PG", null, "GB"),
+      rating("M", null, "AU"),
+      rating("16", null, "DE"),
+      rating("NC-17", "MPA", "CA"),
+    ];
+    for (const [index, country] of ["GB", "AU", "DE", "CA"].entries()) {
+      const result = selectAgeRating(known(all.slice(index), source), "MOVIE");
+      expect(result).toMatchObject({
+        value: { effectiveCertificationCountry: country },
+      });
+      expect(result.state === "known" && result.value.reviewRecommended).toBe(
+        country === "CA" ? true : undefined,
+      );
+    }
+    expect(
+      selectAgeRating(known([rating("NR", "MPA", "US")], source), "MOVIE"),
+    ).toEqual(missing("UNSUPPORTED"));
+  });
+  it("checks game authorities in order and takes their strictest supported certificate", () => {
+    const all = [
+      rating("E", "ESRB"),
+      rating("T", "ESRB", "CA"),
+      rating("12", "PEGI"),
+      rating("16", "USK"),
+      rating("R18+", "ACB"),
+      rating("D", "CERO"),
+      rating("18", "GRAC"),
+    ];
+    for (const [index, system] of [
+      "ESRB",
+      "PEGI",
+      "USK",
+      "ACB",
+      "CERO",
+      "GRAC",
+    ].entries()) {
+      const result = selectAgeRating(
+        known(all.slice(index === 0 ? 0 : index + 1), source),
+        "GAME",
+      );
+      expect(result).toMatchObject({
+        value: { effectiveCertificationSystem: system },
+      });
+      expect(result.state === "known" && result.value.reviewRecommended).toBe(
+        system === "GRAC" ? true : undefined,
+      );
+    }
+    expect(selectAgeRating(known(all, source), "GAME")).toMatchObject({
+      value: { effectiveCertification: "T" },
+    });
+  });
   it("uses a configured preferred market before conservative global fallback", () => {
     expect(
       selectAgeRating(known(originals, source), "MOVIE", {
@@ -182,7 +296,7 @@ describe("market selection and missing data", () => {
       }),
     ).toMatchObject({
       value: {
-        normalizedAgeRating: "All ages",
+        normalizedAgeRating: "3+",
         effectiveCertificationCountry: "GB",
       },
     });
@@ -202,7 +316,7 @@ describe("market selection and missing data", () => {
       selectAgeRating(values, "GAME", { preferredMarket: "US" }),
     ).toMatchObject({
       value: {
-        normalizedAgeRating: "All ages",
+        normalizedAgeRating: "3+",
         effectiveCertificationCountry: null,
         effectiveCertificationSystem: "ESRB",
       },

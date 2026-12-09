@@ -1,6 +1,10 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
+  "globalPassThroughEnv": [
+    "MEDIA_PROCESSOR_ORIGIN",
+    "MEDIA_PROCESSOR_INVOCATION_SECRET"
+  ],
   "globalEnv": [
     "APP_URL",
     "AUTH_GOOGLE_ID",
@@ -9,6 +13,9 @@
     "DATABASE_URL",
     "EMAIL_FROM",
     "LOG_LEVEL",
+    "MEDIA_INGESTION_ENABLED",
+    "MEDIA_PROCESSING_ENABLED",
+    "MEDIA_MAINTENANCE_ENABLED",
     "NODE_ENV",
     "OWNER_BOOTSTRAP_ENABLED",
     "REDIS_URL",
@@ -23,7 +30,13 @@
     "IGDB_CLIENT_ID",
     "IGDB_CLIENT_SECRET",
     "STEAM_API_KEY",
-    "TOWNHAWLL_DB_INTEGRATION"
+    "TOWNHAWLL_DB_INTEGRATION",
+    "GROQ_CREDENTIALS_JSON",
+    "GROQ_MODEL",
+    "GROQ_MODEL_PRICING_JSON",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_QUEUES_API_TOKEN",
+    "AI_ENRICHMENT_QUEUE_ID"
   ],
   "tasks": {
     "build": {
@@ -43,6 +56,10 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
+    "@townhawll/media-processor#build": {
+      "dependsOn": ["^build", "@townhawll/db#generate"],
+      "outputs": ["dist/**"]
+    },
     "generate": {
       "outputs": ["generated/**"]
     },
@@ -54,8 +71,24 @@
       "dependsOn": ["^test"],
       "outputs": []
     },
+    "@townhawll/integrations#test": {
+      "dependsOn": ["^test"],
+      "env": ["TOWNHAWLL_PROVIDER_SMOKE"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/db/prisma/*.prisma"],
+      "outputs": []
+    },
     "@townhawll/db#test": {
       "dependsOn": ["generate"],
+      "cache": false,
+      "outputs": []
+    },
+    "@townhawll/media-processor#test": {
+      "dependsOn": ["^test"],
+      "env": ["TOWNHAWLL_R2_SMOKE", "TOWNHAWLL_R2_SHARED_DEV_SMOKE"],
+      "outputs": []
+    },
+    "@townhawll/content#test": {
+      "dependsOn": ["^test"],
       "cache": false,
       "outputs": []
     },
@@ -80,10 +113,56 @@
       "env": ["NEXT_PUBLIC_SENTRY_DSN_WEB"],
       "persistent": true
     },
+    "@townhawll/media-processor#dev": {
+      "cache": false,
+      "env": [
+        "MEDIA_PROCESSOR_INVOCATION_SECRET",
+        "MEDIA_PROCESSOR_HOST",
+        "PORT"
+      ],
+      "persistent": true
+    },
     "@townhawll/admin#dev": {
       "cache": false,
       "env": ["NEXT_PUBLIC_SENTRY_DSN_ADMIN"],
       "persistent": true
+    },
+    "@townhawll/workers#dev": {
+      "cache": false,
+      "env": [
+        "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+        "WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE"
+      ],
+      "persistent": true
+    },
+    "@townhawll/ai#test": {
+      "dependsOn": ["^test"],
+      "cache": false,
+      "outputs": []
+    },
+    "@townhawll/workers#build": {
+      "dependsOn": ["@townhawll/db#generate"],
+      "outputs": ["dist/**"]
+    },
+    "@townhawll/workers#test": {
+      "dependsOn": ["@townhawll/db#generate", "@townhawll/ai#test"],
+      "env": [
+        "TOWNHAWLL_WORKER_INTEGRATION",
+        "WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE",
+        "TOWNHAWLL_AI_LIVE",
+        "TOWNHAWLL_EDITORIAL_AI_LIVE",
+        "TOWNHAWLL_KEYWORD_AI_LIVE",
+        "AI_STAGING_DATABASE_URL",
+        "AI_STAGING_ACTOR_ID",
+        "AI_STAGING_DRAFT_ID",
+        "CLOUDFLARE_API_TOKEN"
+      ],
+      "cache": false,
+      "outputs": []
+    },
+    "@townhawll/workers#typecheck": {
+      "dependsOn": ["^typecheck", "@townhawll/db#generate"],
+      "outputs": []
     }
   }
 }

@@ -80,7 +80,7 @@ export default async function PublicProfilePage({
             <div className="min-w-0 flex-1">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <h1 className="break-words text-3xl font-semibold tracking-tight">
+                  <h1 className="wrap-break-word text-3xl font-semibold tracking-tight">
                     {profile.displayName}
                   </h1>
                   <p className="mt-1 break-all text-sm text-foreground-muted">
@@ -101,7 +101,7 @@ export default async function PublicProfilePage({
               </div>
 
               {profile.bio ? (
-                <p className="mt-5 max-w-2xl whitespace-pre-wrap break-words text-sm leading-6 text-foreground-secondary sm:text-base">
+                <p className="mt-5 max-w-2xl whitespace-pre-wrap wrap-break-word text-sm leading-6 text-foreground-secondary sm:text-base">
                   {profile.bio}
                 </p>
               ) : null}

@@ -80,6 +80,7 @@ const cast = personReference.extend({
   character: optionalText,
   credit_id: optionalText,
   order: count.nullish(),
+  total_episode_count: count.nullish().catch(null),
   roles: z
     .array(
       z.object({
@@ -198,6 +199,7 @@ export const seriesSchema = common.extend({
   first_air_date: date,
   last_air_date: date,
   episode_run_time: z.array(count).nullish(),
+  languages: z.array(z.string()).nullish(),
   number_of_seasons: count.nullish(),
   number_of_episodes: count.nullish(),
   origin_country: z.array(z.string()).nullish(),
@@ -213,18 +215,55 @@ export const seriesSchema = common.extend({
         name: optionalText,
         air_date: date,
         episode_count: count.nullish(),
+        overview: optionalText,
         poster_path: path,
       }),
     )
     .nullish(),
 });
+export const seasonEpisodesSchema = z.object({
+  id: idSchema,
+  season_number: count,
+  episodes: z
+    .array(
+      z.object({
+        show_id: idSchema.optional(),
+        season_number: count,
+        episode_number: count,
+        air_date: date,
+        episode_type: optionalText,
+        runtime: count.nullish(),
+      }),
+    )
+    .max(1000),
+});
 export const personSchema = personReference.extend({
   biography: optionalText,
+  also_known_as: z.array(z.string()).nullish(),
   birthday: date,
   deathday: date,
   place_of_birth: optionalText,
   images: z.unknown().optional(),
+  combined_credits: z.unknown().optional(),
 });
+const careerCredit = z.object({
+  vote_count: count.nullish(),
+  id: idSchema,
+  media_type: z.enum(["movie", "tv"]),
+  title: optionalText,
+  name: optionalText,
+  release_date: date,
+  first_air_date: date,
+  character: optionalText,
+  job: optionalText,
+});
+export const personCareerSchema = z.object({
+  // Appended sections omit the ID; a standalone credits response can include it.
+  id: idSchema.optional(),
+  cast: z.array(z.unknown()),
+  crew: z.array(z.unknown()),
+});
+export const personCareerCreditSchema = careerCredit;
 const searchCommon = z.object({
   id: idSchema,
   overview: optionalText,

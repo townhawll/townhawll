@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import {
   ageRatingSelectionSchema,
   certificationSchema,
   type CandidateField,
-} from "../contracts.js";
-import { providerIdentityKey } from "../identity.js";
-import { cleanText, normalizeCountryCode } from "./text.js";
+} from "../contracts.ts";
+import { providerIdentityKey } from "../identity.ts";
+import { cleanText, normalizeCountryCode } from "./text.ts";
 
 type Certification = z.infer<typeof certificationSchema>;
 type Selection = z.infer<typeof ageRatingSelectionSchema>;
@@ -40,6 +40,7 @@ const systems = new Map([
   ["MPAA", "MPA"],
   ["MOTIONPICTUREASSOCIATION", "MPA"],
   ["CBFC", "CBFC"],
+  ["INOTT", "IN_OTT"],
   ["CENTRALBOARDOFFILMCERTIFICATION", "CBFC"],
   ["USTV", "US_TV"],
   ["TVPARENTALGUIDELINES", "US_TV"],
@@ -62,39 +63,48 @@ const gameBoards = new Set([
   "CLASS_IND",
   "ACB",
 ]);
-const screenBoards = new Set(["MPA", "CBFC", "US_TV", "BBFC", "ACB", "FSK"]);
+const screenBoards = new Set([
+  "MPA",
+  "CBFC",
+  "IN_OTT",
+  "US_TV",
+  "BBFC",
+  "ACB",
+  "FSK",
+]);
+const ratingBoards = (kind: Kind) =>
+  kind === "GAME" ? gameBoards : screenBoards;
 const authority = (value: string) =>
   systems.get(value.toUpperCase().replace(/[\s_.-]+/g, "")) ?? null;
 
-/** Explicit labels only. No extracting arbitrary digits or interpreting one board's letters as another's. */
+const indianBuckets = new Map<string, Bucket>([
+  ["U", "3+"],
+  ["UA7+", "7+"],
+  ["UA13+", "13+"],
+  ["UA16+", "16+"],
+  ["A", "18+"],
+]);
+/** Explicit labels only, ordered by strictness within each system. */
 const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "MPA",
     new Map<string, Bucket>([
-      ["G", "All ages"],
+      ["G", "3+"],
       ["PG", "7+"],
       ["PG13", "13+"],
       ["R", "18+"],
       ["NC17", "18+"],
     ]),
   ],
-  [
-    "CBFC",
-    new Map<string, Bucket>([
-      ["U", "All ages"],
-      ["UA7+", "7+"],
-      ["UA13+", "13+"],
-      ["UA16+", "16+"],
-      ["A", "18+"],
-    ]),
-  ],
+  ["CBFC", indianBuckets],
+  ["IN_OTT", indianBuckets],
   [
     "US_TV",
     new Map<string, Bucket>([
-      ["TVY", "All ages"],
+      ["TVY", "3+"],
       ["TVY7", "7+"],
       ["TVY7FV", "7+"],
-      ["TVG", "All ages"],
+      ["TVG", "3+"],
       ["TVPG", "7+"],
       ["TV14", "16+"],
       ["TVMA", "18+"],
@@ -103,10 +113,10 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "BBFC",
     new Map<string, Bucket>([
-      ["U", "All ages"],
+      ["U", "3+"],
       ["PG", "7+"],
-      ["12", "13+"],
       ["12A", "13+"],
+      ["12", "13+"],
       ["15", "16+"],
       ["18", "18+"],
       ["R18", "18+"],
@@ -115,10 +125,10 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "ESRB",
     new Map<string, Bucket>([
-      ["EC", "All ages"],
-      ["EARLYCHILDHOOD", "All ages"],
-      ["E", "All ages"],
-      ["EVERYONE", "All ages"],
+      ["EC", "3+"],
+      ["EARLYCHILDHOOD", "3+"],
+      ["E", "3+"],
+      ["EVERYONE", "3+"],
       ["E10", "13+"],
       ["E10+", "13+"],
       ["EVERYONE10+", "13+"],
@@ -133,7 +143,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "PEGI",
     new Map<string, Bucket>([
-      ["3", "All ages"],
+      ["3", "3+"],
       ["7", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -143,7 +153,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "CERO",
     new Map<string, Bucket>([
-      ["A", "All ages"],
+      ["A", "3+"],
       ["B", "13+"],
       ["C", "16+"],
       ["D", "18+"],
@@ -153,7 +163,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "USK",
     new Map<string, Bucket>([
-      ["0", "All ages"],
+      ["0", "3+"],
       ["6", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -163,7 +173,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "GRAC",
     new Map<string, Bucket>([
-      ["ALL", "All ages"],
+      ["ALL", "3+"],
       ["12", "13+"],
       ["15", "16+"],
       ["18", "18+"],
@@ -172,7 +182,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "CLASS_IND",
     new Map<string, Bucket>([
-      ["L", "All ages"],
+      ["L", "3+"],
       ["10", "13+"],
       ["12", "13+"],
       ["14", "16+"],
@@ -183,7 +193,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "ACB",
     new Map<string, Bucket>([
-      ["G", "All ages"],
+      ["G", "3+"],
       ["PG", "7+"],
       ["M", "16+"],
       ["MA15+", "16+"],
@@ -196,7 +206,7 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
   [
     "FSK",
     new Map<string, Bucket>([
-      ["0", "All ages"],
+      ["0", "3+"],
       ["6", "7+"],
       ["12", "13+"],
       ["16", "16+"],
@@ -204,12 +214,21 @@ const buckets: ReadonlyMap<string, ReadonlyMap<string, Bucket>> = new Map([
     ]),
   ],
 ]);
+/** Supported labels from the same rules used by catalogue normalization. */
+export function ageRatingMappings(kind: Kind) {
+  return [...buckets]
+    .filter(([system]) => ratingBoards(kind).has(system))
+    .map(([system, labels]) => ({ system, labels: [...labels] }));
+}
+
 function label(value: string, system: string): string {
   const cleaned = value
     .trim()
     .toUpperCase()
     .replace(/[\s_.-]+/g, "");
-  return system === "CBFC" ? cleaned.replace(/^U\/A/, "UA") : cleaned;
+  return system === "CBFC" || system === "IN_OTT"
+    ? cleaned.replace(/^U\/A/, "UA")
+    : cleaned;
 }
 export function normalizeCertification(
   certification: Certification,
@@ -221,31 +240,31 @@ export function normalizeCertification(
   if (!providedSystem) {
     const country = normalizeCountryCode(certification.country);
     // Region/domain establishes a narrowly supported context; raw system is never overwritten.
-    if (kind === "MOVIE")
+    if (kind !== "GAME")
       system =
         new Map([
-          ["US", "MPA"],
-          ["IN", "CBFC"],
+          ["US", kind === "MOVIE" ? "MPA" : "US_TV"],
+          ["IN", kind === "MOVIE" ? "CBFC" : "IN_OTT"],
           ["GB", "BBFC"],
           ["AU", "ACB"],
           ["DE", "FSK"],
         ]).get(country ?? "") ?? null;
-    else if (kind === "SERIES" && country === "US") system = "US_TV";
   }
-  if (!system || !(kind === "GAME" ? gameBoards : screenBoards).has(system))
-    return null;
+  if (!system || !ratingBoards(kind).has(system)) return null;
   const bucket = buckets
     .get(system)
     ?.get(label(certification.certification, system));
   return bucket ? { system, bucket, systemInferred: !providedSystem } : null;
 }
 const severity = new Map<Bucket, number>([
-  ["All ages", 0],
+  ["3+", 0],
   ["7+", 1],
   ["13+", 2],
   ["16+", 3],
   ["18+", 4],
 ]);
+const screenMarkets = ["IN", "US", "GB", "AU", "DE"];
+const gameAuthorities = ["ESRB", "PEGI", "USK", "ACB", "CERO"];
 const pegiMarkets = new Set(
   "AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LT LU MT NL NO PL PT RO SK SI ES SE CH GB".split(
     " ",
@@ -259,6 +278,12 @@ function marketRank(
   const country = normalizeCountryCode(original.country);
   if (country) return country === market ? 0 : null;
   const associations = new Map([
+    ["CBFC", ["IN"]],
+    ["IN_OTT", ["IN"]],
+    ["MPA", ["US"]],
+    ["US_TV", ["US"]],
+    ["BBFC", ["GB"]],
+    ["FSK", ["DE"]],
     ["ESRB", ["US", "CA"]],
     ["CERO", ["JP"]],
     ["USK", ["DE"]],
@@ -286,16 +311,28 @@ export function selectAgeRating(
     return missing(
       certifications.value.length ? "UNSUPPORTED" : "NOT_PROVIDED",
     );
-  let eligible = candidates;
-  let selectionEvidence =
-    "Used the supported-certification fallback; no matching configured market.";
   const markets = [
     ...new Set([
       ...(options.preferredMarket ? [options.preferredMarket] : []),
       ...(options.fallbackMarkets ?? []),
     ]),
   ];
-  for (const market of markets) {
+  let eligible = candidates;
+  let preference: string | undefined;
+  if (kind === "GAME" && !markets.length) {
+    const system = gameAuthorities.find((authority) =>
+      candidates.some((candidate) => candidate.system === authority),
+    );
+    if (system) {
+      eligible = candidates.filter((candidate) => candidate.system === system);
+      preference = `Used preferred game rating authority ${system}.`;
+    }
+  }
+  for (const market of markets.length
+    ? markets
+    : kind === "GAME"
+      ? []
+      : screenMarkets) {
     const matches = candidates.flatMap((candidate) => {
       const rank = marketRank(candidate.original, candidate.system, market);
       return rank === null ? [] : [{ candidate, rank }];
@@ -303,9 +340,9 @@ export function selectAgeRating(
     if (!matches.length) continue;
     const rank = Math.min(...matches.map((value) => value.rank));
     eligible = matches
-      .filter((value) => value.rank === rank)
+      .filter((value) => !markets.length || value.rank === rank)
       .map((value) => value.candidate);
-    selectionEvidence = `Used configured market ${market}${rank === 1 ? " through its rating authority; country remains provider-supplied" : ""}.`;
+    preference = `Used preferred market ${market}${rank === 1 ? " through its rating authority; country remains provider-supplied" : ""}.`;
     break;
   }
   function stableKey(value: (typeof candidates)[number]): string {
@@ -327,6 +364,12 @@ export function selectAgeRating(
   const selected = [...eligible].sort((a, b) => {
     const order = (severity.get(b.bucket) ?? 0) - (severity.get(a.bucket) ?? 0);
     if (order) return order;
+    if (a.system !== b.system) return a.system < b.system ? -1 : 1;
+    const labels = [...(buckets.get(a.system)?.keys() ?? [])];
+    const strictness =
+      labels.indexOf(label(b.original.certification, b.system)) -
+      labels.indexOf(label(a.original.certification, a.system));
+    if (strictness) return strictness;
     const left = stableKey(a),
       right = stableKey(b);
     return left < right ? -1 : left > right ? 1 : 0;
@@ -339,12 +382,15 @@ export function selectAgeRating(
         effectiveCertification: selected.original.certification.trim(),
         effectiveCertificationSystem: selected.system,
         effectiveCertificationCountry: selected.original.country,
+        source: "AUTOMATIC" as const,
+        ...(!preference ? { reviewRecommended: true } : {}),
       },
       selected.original.provenance,
     ),
     certainty: "INFERRED",
     evidence: [
-      selectionEvidence,
+      preference ??
+        "No preferred market or authority matched. Review the strictest supported fallback.",
       `Mapped ${selected.system} classification to TownHawll's display bucket; the highest bucket wins conflicts within the chosen market.`,
       ...(selected.systemInferred
         ? [

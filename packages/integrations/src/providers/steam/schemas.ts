@@ -4,6 +4,13 @@ export const appDetailsSchema = z.object({
   steam_appid: z.number().int().positive().max(4_294_967_295),
   type: z.string().trim().min(1).max(80),
   name: z.string().max(1000).nullish(),
+  release_date: z
+    .object({
+      date: z.string().max(200).nullish(),
+      coming_soon: z.boolean().nullish(),
+    })
+    .nullish()
+    .catch(null),
   platforms: z.unknown().optional(),
   pc_requirements: z.unknown().optional(),
   mac_requirements: z.unknown().optional(),

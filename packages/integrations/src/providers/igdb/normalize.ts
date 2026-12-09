@@ -2,26 +2,28 @@ import type {
   CandidateField,
   Provenance,
   TitleCandidate,
-} from "../../contracts.js";
-import type { GameDetailsCandidate } from "../../game-candidates.js";
-import type { ProviderIdentity } from "../../identity.js";
-import { media, videos } from "./media.js";
+} from "../../contracts.ts";
+import type { GameDetailsCandidate } from "../../game-candidates.ts";
+import type { ProviderIdentity } from "../../identity.ts";
+import { media, videos } from "./media.ts";
 import {
-  normalizeAliases,
+  selectEnglishAliases,
+  gameAudioLanguages,
   normalizeCompanyReferences,
   normalizeNamedReferences,
   normalizeName,
   selectAgeRating,
+  supportedProviderGameModes,
   type NormalizationPolicy,
-} from "../../normalization/index.js";
-import { normalizeRatings } from "./ratings.js";
-import { gameType, relationships } from "./relations.js";
+} from "../../normalization/index.ts";
+import { normalizeRatings } from "./ratings.ts";
+import { gameType, relationships } from "./relations.ts";
 import {
   primaryReleaseDate,
   releaseEvents,
   releaseStatus,
-} from "./releases.js";
-import type { IgdbCompletion, IgdbGame, IgdbReference } from "./schemas.js";
+} from "./releases.ts";
+import type { IgdbCompletion, IgdbGame, IgdbReference } from "./schemas.ts";
 import {
   clean,
   field,
@@ -30,9 +32,49 @@ import {
   known,
   missing,
   provenance,
-} from "./values.js";
+} from "./values.ts";
 
 type GameTitle = Extract<TitleCandidate, { type: "GAME" }>;
+
+/** Search projection only: no taxonomy, credits, relationships, ratings or recommendations. */
+export function normalizeGameSummary(
+  raw: IgdbGame,
+  fetchedAt: string,
+): GameTitle {
+  const source = provenance(
+    identity("game", raw.id),
+    fetchedAt,
+    raw.updated_at,
+  );
+  const release = primaryReleaseDate(raw, releaseEvents(raw, source));
+  const status = releaseStatus(raw, release, source);
+  return {
+    type: "GAME",
+    identity: source.identity,
+    mappings: [source],
+    title: normalizeName(raw.name),
+    originalTitle: missing("UNSUPPORTED"),
+    overview: field(clean(raw.summary), source),
+    primaryReleaseDate: release,
+    isAnime: missing("NOT_REQUESTED"),
+    aliases: missing("NOT_REQUESTED"),
+    certifications: missing("NOT_REQUESTED"),
+    videos: missing("NOT_REQUESTED"),
+    media: raw.cover
+      ? known(
+          media({ id: raw.id, name: raw.name, cover: raw.cover }, source),
+          source,
+        )
+      : missing(),
+    metadata: {
+      releaseStatus: status.state === "known" ? status.value : "UNKNOWN",
+      gameType: gameType(raw),
+      primaryLanguageCode: missing("NOT_REQUESTED"),
+      audioLanguageCodes: missing("NOT_REQUESTED"),
+      modes: missing("NOT_REQUESTED"),
+    },
+  };
+}
 function modes(
   raw: IgdbGame,
   source: Provenance,
@@ -65,7 +107,7 @@ function modes(
 function aliases(raw: IgdbGame, source: Provenance): GameTitle["aliases"] {
   if (raw.alternative_names == null) return missing();
   return known(
-    normalizeAliases(
+    selectEnglishAliases(
       raw.alternative_names.flatMap((alias) => {
         const name = clean(alias.name);
         return name
@@ -81,6 +123,7 @@ function aliases(raw: IgdbGame, source: Provenance): GameTitle["aliases"] {
           : [];
       }),
       [raw.name],
+      { gameNameVariants: true },
     ),
     source,
   );
@@ -141,7 +184,11 @@ export function normalizeGame(
   const keywords = namedReferences(raw.keywords, "keyword", "keywords");
   const themes = namedReferences(raw.themes, "theme", "themes");
   const franchises = [
-    ...namedReferences(raw.franchises, "franchise", "franchises"),
+    ...namedReferences(
+      [...(raw.franchises ?? []), ...(raw.franchise ? [raw.franchise] : [])],
+      "franchise",
+      "franchises",
+    ),
     ...namedReferences(raw.collections, "collection", "collections"),
   ];
   const companies: Extract<
@@ -231,7 +278,14 @@ export function normalizeGame(
       releaseStatus: status.state === "known" ? status.value : "UNKNOWN",
       gameType: gameType(raw),
       primaryLanguageCode: missing("UNSUPPORTED"),
-      modes: modes(raw, source),
+      audioLanguageCodes:
+        raw.language_supports == null
+          ? missing()
+          : known(gameAudioLanguages(raw.language_supports), source),
+      modes: supportedProviderGameModes(
+        modes(raw, source),
+        field(clean(raw.summary), source),
+      ),
     },
   };
   return {
@@ -245,7 +299,7 @@ export function normalizeGame(
         ? missing()
         : known(normalizeCompanyReferences(companies), source),
     franchises:
-      raw.franchises == null && raw.collections == null
+      raw.franchise == null && raw.franchises == null && raw.collections == null
         ? missing()
         : known(franchises, source),
     seasons: missing("UNSUPPORTED"),

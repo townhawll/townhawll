@@ -1,0 +1,564 @@
+// @vitest-environment happy-dom
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import {
+  initialEditorialDocument,
+  editorialField,
+} from "@townhawll/content/editorial";
+import { handoff } from "../../../../../packages/content/src/editorial/fixtures.ts";
+import { OverviewEditor } from "./overview-editor";
+import { GenreProposals } from "./genre-proposals";
+import { bootstrapSnapshot } from "../../../../../packages/content/src/taxonomy/fixtures.ts";
+import type { EditorialAiControls } from "./use-editorial-ai";
+import { useEditorialAi } from "./use-editorial-ai";
+import { EditorialWizard } from "./editorial-wizard";
+import type {
+  EditorialDraft,
+  EditorialEdits,
+} from "@townhawll/content/editorial-contracts";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+let root: Root, container: HTMLDivElement;
+async function update(run: () => void) {
+  await act(() => {
+    run();
+    return Promise.resolve();
+  });
+}
+const data = () => {
+  const document = initialEditorialDocument(handoff());
+  document.source.title.overview = editorialField(
+    "The original provider description stays available for comparison.",
+    document.source.title.mappings[0]!,
+  );
+  return document;
+};
+const controls = (): EditorialAiControls => ({
+  state: {
+    operationId: crypto.randomUUID(),
+    status: "COMPLETED",
+    actionable: true,
+    stale: false,
+    error: null,
+    proposal: {
+      version: 1,
+      overview: {
+        status: "PROPOSED",
+        text: "The AI proposal remains read-only until an explicit selection.",
+        evidenceIds: ["TMDB:movie:123:overview"],
+        diagnostics: [],
+      },
+      genres: {
+        suggestions: [
+          {
+            id: "genres:drama",
+            rationale: "Supported personal conflict.",
+            evidenceIds: ["TMDB:movie:123:overview"],
+          },
+        ],
+        diagnostics: [],
+      },
+    },
+  },
+  pending: false,
+  dirty: false,
+  error: null,
+  onGenerate: vi.fn(() => Promise.resolve()),
+  onDecide: vi.fn(() => Promise.resolve()),
+});
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await update(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+async function click(text: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (node) => node.textContent === text,
+  );
+  if (!button) throw new Error(`Missing button: ${text}`);
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+}
+describe("overview comparison interactions", () => {
+  it("saves an unsaved anime choice before accepting the existing AI overview", async () => {
+    const document = data(),
+      state = controls().state!,
+      initial: EditorialDraft = {
+        id: crypto.randomUUID(),
+        creatorId: "editor",
+        revision: 0,
+        currentStep: 1,
+        status: "WORKING",
+        document,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    let savedEdits = document.edits;
+    const operations: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>((url, init) => {
+        if (typeof init?.body !== "string")
+          throw new Error("Expected request body.");
+        const body = JSON.parse(init.body) as {
+          action: string;
+          edits?: EditorialEdits;
+        };
+        if (body.action !== "status") operations.push(body);
+        if (body.action === "save") savedEdits = body.edits!;
+        const receipt = {
+          id: initial.id,
+          currentStep: 1,
+          status: "WORKING",
+          updatedAt: initial.updatedAt,
+        };
+        if (url === "/api/content/enrichment")
+          return Promise.resolve(
+            Response.json({
+              ok: true,
+              data: {
+                state,
+                ...(body.action === "decide"
+                  ? {
+                      draft: {
+                        ...receipt,
+                        revision: 2,
+                        edits: {
+                          ...savedEdits,
+                          overviewSelection: {
+                            source: "AI",
+                            operationId: state.operationId,
+                          },
+                          changes: {
+                            ...savedEdits.changes,
+                            title: {
+                              ...savedEdits.changes.title,
+                              overview: editorialField(
+                                state.proposal!.overview.text!,
+                                document.source.title.mappings[0]!,
+                              ),
+                            },
+                          },
+                        },
+                      },
+                    }
+                  : {}),
+              },
+            }),
+          );
+        return Promise.resolve(
+          Response.json({
+            ok: true,
+            data: { ...receipt, revision: 1, edits: savedEdits },
+          }),
+        );
+      }),
+    );
+    await update(() =>
+      root.render(
+        <EditorialWizard
+          initial={initial}
+          initialTaxonomy={bootstrapSnapshot}
+        />,
+      ),
+    );
+    await update(() =>
+      container
+        .querySelector<HTMLInputElement>('input[type="radio"][value="false"]')!
+        .click(),
+    );
+    await click("Use AI overview");
+    expect(operations).toMatchObject([
+      {
+        action: "save",
+        revision: 0,
+        edits: { changes: { title: { isAnime: { value: false } } } },
+      },
+      {
+        action: "decide",
+        revision: 1,
+        operationId: state.operationId,
+        field: "overview",
+        decision: "ACCEPTED",
+      },
+    ]);
+    expect(container.querySelector("textarea")?.value).toBe(
+      state.proposal!.overview.text,
+    );
+  });
+
+  it("accepts an AI genre after navigation and retains wizard progress for saving", async () => {
+    const document = data(),
+      state = controls().state!,
+      initial: EditorialDraft = {
+        id: crypto.randomUUID(),
+        creatorId: "editor",
+        revision: 0,
+        currentStep: 1,
+        status: "WORKING",
+        document,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    const receipt = {
+      id: initial.id,
+      revision: 1,
+      currentStep: 1,
+      status: "WORKING",
+      updatedAt: initial.updatedAt,
+      edits: {
+        ...document.edits,
+        canonicalTaxonomy: {
+          genreIds: ["genres:drama"],
+          keywordIds: [],
+          keywordEvidence: [],
+        },
+      },
+    };
+    const requests: unknown[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>((url, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("Expected request body.");
+      const body = JSON.parse(init.body) as { action: string };
+      requests.push(JSON.parse(init.body) as unknown);
+      if (url === "/api/content/enrichment")
+        return Promise.resolve(
+          Response.json({
+            ok: true,
+            data: {
+              state,
+              ...(body.action === "decide" ? { draft: receipt } : {}),
+            },
+          }),
+        );
+      return Promise.resolve(Response.json({ ok: true, data: receipt }));
+    });
+    vi.stubGlobal("fetch", fetch);
+    await update(() =>
+      root.render(
+        <EditorialWizard
+          initial={initial}
+          initialTaxonomy={bootstrapSnapshot}
+        />,
+      ),
+    );
+    await update(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="3. Taxonomy & Classification"]',
+        )!
+        .click(),
+    );
+    const add = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add",
+    )!;
+    expect(add.disabled).toBe(false);
+    await click("Add");
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        action: "decide",
+        field: "genre",
+        genreId: "genres:drama",
+        revision: 0,
+      }),
+    );
+    expect(
+      container
+        .querySelector('[aria-current="step"]')
+        ?.getAttribute("aria-label"),
+    ).toBe("3. Taxonomy & Classification");
+    await click("Save draft");
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        action: "save",
+        currentStep: 3,
+        revision: 1,
+        edits: { ...receipt.edits, visitedSteps: [1, 3] },
+      }),
+    );
+  });
+  it("polls only status every two seconds and stops after completion", async () => {
+    vi.useFakeTimers();
+    const completed = controls().state!,
+      pending = { ...completed, status: "PENDING", proposal: null };
+    let done = false;
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(
+        Response.json({
+          ok: true,
+          data: { state: done ? completed : pending },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const saved = vi.fn();
+    function Probe() {
+      useEditorialAi("00000000-0000-4000-8000-000000000000", 0, saved);
+      return null;
+    }
+    await update(() => root.render(<Probe />));
+    const initial = fetch.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(fetch).toHaveBeenCalledTimes(initial);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(fetch).toHaveBeenCalledTimes(initial + 1);
+    done = true;
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    const finished = fetch.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(fetch).toHaveBeenCalledTimes(finished);
+    for (const [, init] of fetch.mock.calls) {
+      if (typeof init?.body !== "string")
+        throw new Error("Expected a JSON request body.");
+      expect(JSON.parse(init.body) as unknown).toEqual({
+        action: "status",
+        task: "OVERVIEW_GENRES",
+        draftId: "00000000-0000-4000-8000-000000000000",
+      });
+    }
+    expect(saved).not.toHaveBeenCalled();
+  });
+  it("ignores a stale status response when a different draft is opened", async () => {
+    let resolveOld!: (response: Response) => void;
+    const newer = controls().state!,
+      older = controls().state!;
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockResolvedValue(Response.json({ ok: true, data: { state: newer } }));
+    vi.stubGlobal("fetch", fetch);
+    const saved = vi.fn();
+    function Probe({ id }: { id: string }) {
+      const ai = useEditorialAi(id, 0, saved);
+      return <span>{ai.state?.operationId}</span>;
+    }
+    await update(() => root.render(<Probe id={crypto.randomUUID()} />));
+    await update(() => root.render(<Probe id={crypto.randomUUID()} />));
+    expect(container.textContent).toBe(newer.operationId);
+    await act(async () => {
+      resolveOld(Response.json({ ok: true, data: { state: older } }));
+      await Promise.resolve();
+    });
+    expect(container.textContent).toBe(newer.operationId);
+    expect(saved).not.toHaveBeenCalled();
+  });
+  it("keeps both sources read-only, reveals the final field after selection and preserves edits on regeneration", async () => {
+    const doc = data(),
+      ai = controls();
+    function Editor() {
+      const [edits, setEdits] = useState(doc.edits);
+      return (
+        <OverviewEditor
+          document={doc}
+          edits={edits}
+          onChange={setEdits}
+          enrichment={ai}
+        />
+      );
+    }
+    await update(() => root.render(<Editor />));
+    expect(container.textContent).toContain("TMDB Overview");
+    expect(container.textContent).toContain("AI-Generated Overview");
+    expect(container.querySelector("textarea")).toBeNull();
+    await click("Use provider overview");
+    const textarea = container.querySelector("textarea")!;
+    expect(textarea.value).toContain("original provider description");
+    await update(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(textarea, "The editor's custom final wording.");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Regenerate overview & genres");
+    expect(ai.onGenerate).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("textarea")!.value).toBe(
+      "The editor's custom final wording.",
+    );
+    await click("Write custom overview");
+    expect(container.querySelector("dialog")!.open).toBe(true);
+    await click("Keep current text");
+    expect(container.querySelector("textarea")!.value).toBe(
+      "The editor's custom final wording.",
+    );
+    await click("Write custom overview");
+    await click("Replace overview");
+    expect(container.querySelector("textarea")!.value).toBe("");
+  });
+  it("uses a server-side persisted proposal decision rather than copying AI text locally", async () => {
+    const doc = data(),
+      ai = controls(),
+      changed = vi.fn();
+    await update(() =>
+      root.render(
+        <OverviewEditor
+          document={doc}
+          edits={doc.edits}
+          onChange={changed}
+          enrichment={ai}
+        />,
+      ),
+    );
+    await click("Use AI overview");
+    expect(ai.onDecide).toHaveBeenCalledWith(
+      "overview",
+      "ACCEPTED",
+      undefined,
+      false,
+    );
+    expect(changed).not.toHaveBeenCalled();
+  });
+  it("does not show a regenerated proposal as selected or replace an older edited AI overview", async () => {
+    const doc = data(),
+      ai = controls();
+    doc.edits.overviewSelection = {
+      source: "AI",
+      operationId: crypto.randomUUID(),
+    };
+    doc.edits.changes.title = {
+      overview: editorialField(
+        "Previously accepted and manually edited final overview.",
+        doc.source.title.mappings[0]!,
+      ),
+    };
+    await update(() =>
+      root.render(
+        <OverviewEditor
+          document={doc}
+          edits={doc.edits}
+          onChange={vi.fn()}
+          enrichment={ai}
+        />,
+      ),
+    );
+    expect(
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Use AI overview")!
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(container.querySelector("textarea")!.value).toBe(
+      "Previously accepted and manually edited final overview.",
+    );
+  });
+  it("retains manual editing when AI fails and disables stale acceptance", async () => {
+    const doc = data(),
+      ai = controls();
+    ai.state = {
+      ...ai.state!,
+      status: "FAILED",
+      actionable: false,
+      proposal: null,
+    };
+    await update(() =>
+      root.render(
+        <OverviewEditor
+          document={doc}
+          edits={doc.edits}
+          onChange={vi.fn()}
+          enrichment={ai}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Generation failed");
+    expect(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Use provider overview",
+      )!.disabled,
+    ).toBe(false);
+    ai.state = { ...controls().state!, stale: true, actionable: false };
+    ai.dirty = true;
+    await update(() =>
+      root.render(
+        <OverviewEditor
+          document={doc}
+          edits={doc.edits}
+          onChange={vi.fn()}
+          enrichment={ai}
+        />,
+      ),
+    );
+    expect(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Use AI overview",
+      )!.disabled,
+    ).toBe(true);
+  });
+  it("retries a failed status read without requesting another generation", async () => {
+    const doc = data(),
+      ai = controls(),
+      retry = vi.fn();
+    ai.error = "Status could not be loaded.";
+    ai.onRetry = retry;
+    ai.state = {
+      ...ai.state!,
+      status: "PENDING",
+      actionable: false,
+      proposal: null,
+    };
+    await update(() =>
+      root.render(
+        <OverviewEditor
+          document={doc}
+          edits={doc.edits}
+          onChange={vi.fn()}
+          enrichment={ai}
+        />,
+      ),
+    );
+    await click("Retry status");
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(ai.onGenerate).not.toHaveBeenCalled();
+    expect(ai.onDecide).not.toHaveBeenCalled();
+  });
+  it("displays actual genre rationale and evidence with individual accept/reject actions", async () => {
+    const doc = data(),
+      ai = controls();
+    await update(() =>
+      root.render(
+        <GenreProposals
+          enrichment={ai}
+          taxonomy={bootstrapSnapshot}
+          edits={doc.edits}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Drama");
+    expect(container.textContent).toContain("Supported personal conflict");
+    await click("Add");
+    expect(ai.onDecide).toHaveBeenCalledWith(
+      "genre",
+      "ACCEPTED",
+      "genres:drama",
+    );
+    await click("Reject");
+    expect(ai.onDecide).toHaveBeenCalledWith(
+      "genre",
+      "REJECTED",
+      "genres:drama",
+    );
+  });
+});

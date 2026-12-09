@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { normalizeEmail } from "./account.ts";
+import { lockStaffRoles } from "./staff-administration.ts";
 
 const ownerEmailSchema = z.string().trim().email();
 
@@ -30,6 +31,7 @@ async function createOwnerBootstrapDependencies(): Promise<OwnerBootstrapDepende
     assignFirstOwner: (email) =>
       db.$transaction(
         async (transaction) => {
+          await lockStaffRoles(transaction);
           const existingOwner = await transaction.staffRoleAssignment.findFirst(
             {
               where: { role: "OWNER" },
@@ -77,7 +79,7 @@ async function createOwnerBootstrapDependencies(): Promise<OwnerBootstrapDepende
           });
           return { userId: user.id };
         },
-        { isolationLevel: "Serializable" },
+        { isolationLevel: "ReadCommitted" },
       ),
   };
 }

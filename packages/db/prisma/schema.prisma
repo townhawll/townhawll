@@ -5,6 +5,15 @@ generator client {
   importFileExtension = "ts"
 }
 
+// Same catalogue schema and migrations; static WASM loading for the Worker runtime.
+generator workerClient {
+  provider            = "prisma-client"
+  output              = "../generated/prisma-worker"
+  runtime             = "cloudflare"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
 datasource db {
   provider = "postgresql"
 }
