@@ -18,6 +18,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
+    "./markup-text": "./src/markup-text.ts",
     "./media-urls": "./src/media-urls.ts",
     "./media-source": "./src/media-source.ts",
     "./catalogue-candidates": "./src/catalogue-candidates.ts",

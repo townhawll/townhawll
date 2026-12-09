@@ -105,7 +105,7 @@ export function validateFranchiseProposal(
     source.franchises.state === "known" ? source.franchises.value : [];
   const exact = new Set(groups.map(({ name }) => franchiseNameKey(name)));
   const subseriesKey = (name: string) =>
-    franchiseNameKey(name.replace(/\s*\((?:reboot|original)\)/giu, "")).replace(
+    franchiseNameKey(name.replace(/\((?:reboot|original)\)/giu, "")).replace(
       / (?:(?:film|movie) )?(?:collection|trilogy|series)$/u,
       "",
     );
@@ -147,7 +147,7 @@ export function validateFranchiseProposal(
     }),
     suggestions: suggestions.flatMap((lead) => {
       const continuityKey = franchiseNameKey(
-        lead.name.replace(/\s+\(phase [a-z0-9]+\)$/iu, ""),
+        lead.name.replace(/(?<=\s)\(phase [a-z0-9]+\)$/iu, ""),
       );
       const key = franchiseNameKey(lead.name);
       if (

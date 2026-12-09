@@ -3,6 +3,7 @@ import type {
   CreditCandidate,
 } from "@townhawll/integrations/catalogue-candidates";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
+import { extractMarkupText } from "@townhawll/integrations/markup-text";
 import {
   BIOGRAPHY_RULES_VERSION,
   type BiographyResult,
@@ -106,13 +107,7 @@ function matchesName(
 }
 
 function clean(text: string) {
-  return text
-    .replace(
-      /<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,
-      " ",
-    )
-    .replace(/<\/?(?:p|br|div)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
+  return extractMarkupText(text, true)
     .replace(
       /&(?:amp|quot|apos|nbsp);/g,
       (entity) =>

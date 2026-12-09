@@ -40,7 +40,9 @@ export function isPublicMediaObjectKey(key: string): boolean {
 }
 
 export function buildPublicObjectUrl(baseUrl: string, key: string): string {
-  return `${baseUrl.replace(/\/+$/, "")}/${encodeObjectKey(key)}`;
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl[end - 1] === "/") end -= 1;
+  return `${baseUrl.slice(0, end)}/${encodeObjectKey(key)}`;
 }
 
 function trimForwardSlashes(value: string): string {

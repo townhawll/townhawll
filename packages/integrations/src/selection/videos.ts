@@ -172,7 +172,7 @@ function association(
   const actual = ` ${comparisonKey(title)} `;
   let otherInstallment = false;
   for (const name of names) {
-    const expected = comparisonKey(name.replace(/\s*\(\d{4}\)\s*$/, ""));
+    const expected = comparisonKey(name.trimEnd().replace(/\(\d{4}\)$/, ""));
     let start = actual.indexOf(` ${expected} `);
     let suffix =
       start >= 0 ? actual.slice(start + expected.length + 2).trim() : "";
@@ -206,7 +206,7 @@ function association(
     const namesByWords = names
       .map(comparisonKey)
       .map((name) => name.split(" "));
-    const segments = title.split(/\s*[|:]\s*|\s+[–—-]\s+/u);
+    const segments = title.split(/[|:]|(?<=\s)[–—-](?=\s)/u);
     const heading = comparisonKey(segments[0] ?? "");
     if (
       /^(?:[\p{L}\p{N}]+ ){1,7}[\p{L}\p{N}]+$/u.test(heading) &&

@@ -809,8 +809,9 @@ describe("TMDB title normalization", () => {
     const availability = value((await adapter.getMovie("254")).watchProviders);
     expect(availability.every((entry) => entry.watchUrl == null)).toBe(true);
     expect(
-      availability.some((entry) =>
-        entry.sourceUrl?.includes("themoviedb.org/"),
+      availability.some(
+        (entry) =>
+          URL.parse(entry.sourceUrl ?? "")?.hostname === "www.themoviedb.org",
       ),
     ).toBe(true);
     expect(

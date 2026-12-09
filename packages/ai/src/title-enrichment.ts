@@ -4,15 +4,12 @@ import { taxonomySearchKey } from "@townhawll/content/taxonomy";
 import { originalReleaseYear } from "@townhawll/content/title-slugs";
 import { overviewWritingGuide } from "@townhawll/content/overview-guidance";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
+import { extractMarkupText } from "@townhawll/integrations/markup-text";
 import { supportedProviderGameModes } from "@townhawll/integrations/normalization";
 import { titleProposalSchema, type TitleProposal } from "./title-proposal.ts";
 
 const clean = (text: string, limit: number) =>
-  text
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, limit);
+  extractMarkupText(text).replace(/\s+/g, " ").trim().slice(0, limit);
 export function titleEvidence(
   document: EditorialDocument,
   includeStoryline = true,

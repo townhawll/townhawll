@@ -5,6 +5,7 @@ import {
   type GenerationTaxonomySnapshot,
 } from "@townhawll/content/taxonomy";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
+import { extractMarkupText } from "@townhawll/integrations/markup-text";
 import { originalReleaseYear } from "@townhawll/content/title-slugs";
 import {
   keywordResponseSchema,
@@ -14,10 +15,7 @@ import {
 } from "./keyword-proposal.ts";
 
 const clean = (text: string) =>
-  text
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  extractMarkupText(text).replace(/\s+/g, " ").trim();
 /** Verbatim excerpts of the normalized provider description, never model-written quotations. */
 export function keywordEvidence(document: EditorialDocument) {
   const title = document.source.title,

@@ -17,10 +17,19 @@ export function franchiseEvidence(source: EditorialDocument["source"]) {
       .flatMap((keyword) => {
         if (keyword.identity.provider !== "TMDB") return [];
         const name = keyword.name
-          .replace(/\s*\([\p{L}\p{N}]{2,10}\)\s*$/u, "")
+          .trimEnd()
+          .replace(/\([\p{L}\p{N}]{2,10}\)$/u, "")
           .trim();
-        if (!/^.+\s+cinematic universe$/iu.test(name)) return [];
-        const prefix = name.slice(0, -"cinematic universe".length).trim();
+        const suffix = "cinematic universe";
+        if (!name.toLowerCase().endsWith(suffix)) return [];
+        const beforeSuffix = name.slice(0, -suffix.length);
+        const prefix = beforeSuffix.trimEnd();
+        if (
+          !prefix ||
+          prefix === beforeSuffix ||
+          /[\r\n\u2028\u2029]/u.test(prefix)
+        )
+          return [];
         if (
           ["shared", "fictional", "connected"].includes(
             franchiseNameKey(prefix),
