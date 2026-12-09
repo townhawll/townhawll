@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StaffRole, Prisma } from "@townhawll/db";
+import { providerMappingKey } from "@townhawll/integrations/identity";
 import { handoff, personFixture } from "./fixtures.ts";
 import { contributorHandoff } from "./contributors.fixtures.ts";
 import {
@@ -32,6 +33,41 @@ let db: typeof import("@townhawll/db").db;
 let repository: ReturnType<typeof createEditorialRepository>;
 const fixture = (type: "MOVIE" | "SERIES" | "GAME" = "MOVIE") =>
   handoff(type, String(randomInt(1000000, 2000000000)));
+
+function countFixtureTitle(
+  title: ReturnType<typeof fixture>["candidate"]["title"],
+) {
+  return db.title.count({
+    where: {
+      OR: [
+        { title: title.title },
+        { providerMappings: { some: providerMappingKey(title.identity) } },
+      ],
+    },
+  });
+}
+
+function countFixturePeople(
+  people: ReturnType<typeof fixture>["candidate"]["people"],
+) {
+  return db.person.count({
+    where: {
+      OR: [
+        { name: { in: people.map(({ name }) => name) } },
+        {
+          mappings: {
+            some: {
+              OR: people.map(({ identity }) => ({
+                provider: identity.provider,
+                providerPersonId: identity.id,
+              })),
+            },
+          },
+        },
+      ],
+    },
+  });
+}
 async function actor(roles: StaffRole[] = ["CONTENT_EDITOR"]) {
   const user = await db.user.create({
     data: {
@@ -65,8 +101,8 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
       provenance,
     };
     input.candidate.franchises = editorialField([franchise], provenance);
-    const titleCount = await db.title.count();
-    const franchiseCount = await db.franchise.count();
+    const franchiseScope = { where: { name: franchise.name } };
+    const franchiseCount = await db.franchise.count(franchiseScope);
     const { draft } = await repository.create(staff, input, randomUUID());
     expect(values(materializeEditorial(draft.document).franchises)).toEqual([]);
     await repository.save(
@@ -103,8 +139,8 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         randomUUID(),
       ),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(await db.title.count()).toBe(titleCount);
-    expect(await db.franchise.count()).toBe(franchiseCount);
+    expect(await countFixtureTitle(input.candidate.title)).toBe(0);
+    expect(await db.franchise.count(franchiseScope)).toBe(franchiseCount);
   });
   it("persists ordered featured crew and explicit removals without modifying credits or canonical records", async () => {
     const staff = await actor(),
@@ -118,9 +154,11 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
           { id: "5", job: null, type: "CAST", order: 1 },
         ],
         String(randomInt(1000000, 2000000000)),
-      ),
-      titleCount = await db.title.count(),
-      personCount = await db.person.count();
+      );
+    for (const person of source.candidate.people) {
+      person.name = `${source.candidate.title.title} contributor ${person.identity.id}`;
+    }
+    const personCount = await countFixturePeople(source.candidate.people);
     let { draft } = await repository.create(staff, source, randomUUID());
     expect(
       draft.document.edits.featuredCrew?.map((identity) => identity.id),
@@ -230,8 +268,8 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     expect(
       (await repository.get(staff, draft.id)).document.edits.featuredCast,
     ).toEqual([]);
-    expect(await db.title.count()).toBe(titleCount);
-    expect(await db.person.count()).toBe(personCount);
+    expect(await countFixtureTitle(source.candidate.title)).toBe(0);
+    expect(await countFixturePeople(source.candidate.people)).toBe(personCount);
     expect(
       await db.adminAuditEvent.count({
         where: {
@@ -423,7 +461,6 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         randomUUID(),
       );
       const original = structuredClone(draft.document.source);
-      const titleCount = await db.title.count();
       for (const choice of [false, true]) {
         draft = await repository.save(
           staff,
@@ -454,7 +491,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         expect(resumed.currentStep).toBe(1);
         expect(resumed.document.source).toEqual(original);
       }
-      expect(await db.title.count()).toBe(titleCount);
+      expect(await countFixtureTitle(original.title)).toBe(0);
     },
   );
   it("resumes, saves, resolves people and readies a legacy age bucket without rewriting immutable source JSON", async () => {
@@ -550,7 +587,6 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         randomUUID(),
       );
       const source = draft.document.source.title.mappings[0]!;
-      const before = await db.title.count();
       const metadata = {
         originalLanguageCode: editorialField("English", source),
         dubbedLanguageCodes: editorialField(["Hindi", "hi", "Tamil"], source),
@@ -589,7 +625,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
           ? title.metadata.audioLanguageCodes
           : title.metadata.dubbedLanguageCodes,
       ).toMatchObject({ value: ["hi", "ta"] });
-      expect(await db.title.count()).toBe(before);
+      expect(await countFixtureTitle(draft.document.source.title)).toBe(0);
     },
   );
   it("saves, resumes, accepts and clears watch links without canonical writes or source replacement", async () => {
@@ -621,9 +657,19 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     };
     source.candidate.watchProviders = editorialField([original], provenance);
     const { draft } = await repository.create(staff, source, randomUUID());
-    const titles = await db.title.count(),
-      providers = await db.watchProvider.count(),
-      availability = await db.titleWatchProvider.count();
+    const providerScope = {
+      where: {
+        OR: [
+          {
+            provider: original.identity.provider,
+            providerId: original.identity.id,
+          },
+          { provider: prime.provider, providerId: prime.providerId },
+        ],
+      },
+    };
+    const providers = await db.watchProvider.count(providerScope);
+    const availabilityScope = { where: { watchProviderId: prime.id } };
     expect(
       (await repository.watchProviders(staff)).map((row) => row.id),
     ).toContain(prime.id);
@@ -754,9 +800,9 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
       values(materializeEditorial(cleared.document).watchProviders)[0]
         ?.watchUrl,
     ).toBeNull();
-    expect(await db.title.count()).toBe(titles);
-    expect(await db.watchProvider.count()).toBe(providers);
-    expect(await db.titleWatchProvider.count()).toBe(availability);
+    expect(await countFixtureTitle(source.candidate.title)).toBe(0);
+    expect(await db.watchProvider.count(providerScope)).toBe(providers);
+    expect(await db.titleWatchProvider.count(availabilityScope)).toBe(0);
   });
   it("previews legacy draft slugs without writing on read and requires renewed validation", async () => {
     const staff = await actor(),
@@ -816,8 +862,9 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     const staff = await actor(),
       source = fixture(),
       person = personFixture(String(randomInt(1000000, 2000000000)));
+    person.name = `${source.candidate.title.title} actor`;
     source.candidate.people = [person];
-    const before = await db.person.count(),
+    const before = await countFixturePeople([person]),
       { draft } = await repository.create(staff, source, randomUUID());
     const fetchPerson = vi.fn(() =>
       Promise.resolve({
@@ -882,7 +929,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
       randomUUID(),
     );
     expect(fetchPerson).toHaveBeenCalledOnce();
-    expect(await db.person.count()).toBe(before);
+    expect(await countFixturePeople([person])).toBe(before);
     expect(
       await db.title.count({
         where: { slug: resumed.document.edits.canonical.slug },
@@ -1009,8 +1056,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     "creates and resumes a %s working draft without creating a Title",
     async (type) => {
       const staff = await actor(),
-        source = fixture(type),
-        before = await db.title.count();
+        source = fixture(type);
       const { draft } = await repository.create(staff, source, randomUUID());
       const edits = {
         ...draft.document.edits,
@@ -1027,7 +1073,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         (await repository.get(staff, draft.id)).document.edits.canonical.title,
       ).toBe("");
       expect((await repository.get(staff, draft.id)).currentStep).toBe(5);
-      expect(await db.title.count()).toBe(before);
+      expect(await countFixtureTitle(source.candidate.title)).toBe(0);
       expect(
         (await repository.list(staff)).some((row) => row.id === draft.id),
       ).toBe(true);
@@ -1121,8 +1167,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
   it("discard clears editable data, preserves audit history and releases the active identity", async () => {
     const staff = await actor(),
       source = fixture(),
-      { draft } = await repository.create(staff, source, randomUUID()),
-      titles = await db.title.count();
+      { draft } = await repository.create(staff, source, randomUUID());
     await repository.transition(staff, draft.id, 0, "DISCARDED", randomUUID());
     expect(
       (
@@ -1142,7 +1187,7 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         where: { targetId: draft.id, action: "catalogue.draft.discarded" },
       }),
     ).toBe(1);
-    expect(await db.title.count()).toBe(titles);
+    expect(await countFixtureTitle(source.candidate.title)).toBe(0);
   });
   it("rolls back draft creation when its audit insert fails", async () => {
     const staff = await actor(),
@@ -1213,8 +1258,6 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
         supplement: () => Promise.resolve(undefined),
       },
     });
-    const titles = await db.title.count(),
-      operations = await db.catalogueImportOperation.count();
     const search = await discovery.search(
       { mode: "id", type: "MOVIE", id: summary.identity.id },
       randomUUID(),
@@ -1272,8 +1315,16 @@ describe.skipIf(!enabled)("editorial PostgreSQL guarantees", () => {
     await expect(
       service.accepted(generated.draftId, 0, randomUUID()),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(await db.title.count()).toBe(titles);
-    expect(await db.catalogueImportOperation.count()).toBe(operations);
+    expect(await countFixtureTitle(source.candidate.title)).toBe(0);
+    expect(
+      await db.catalogueImportOperation.count({
+        where: {
+          provider: summary.identity.provider,
+          providerEntity: summary.identity.entity,
+          providerExternalId: summary.identity.id,
+        },
+      }),
+    ).toBe(0);
     const saved = await repository.save(
       staff,
       {
