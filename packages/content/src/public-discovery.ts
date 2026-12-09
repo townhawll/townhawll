@@ -1,0 +1,542 @@
+import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { z } from "zod";
+
+import { canonicalIdSchema } from "./contracts.ts";
+import {
+  cardSelect,
+  optimizedArtworkUrl,
+  posterUrl,
+  publicCatalogueVisibility,
+  toCard,
+  type PublicCatalogueCard,
+} from "./public-catalogue.ts";
+import { titlePosterSelect } from "./catalogue-media.ts";
+
+const titleKind = z.enum(["MOVIE", "SERIES", "GAME"]);
+type TitleKind = z.infer<typeof titleKind>;
+const queryText = z.string().trim().max(150);
+const pageInput = z.strictObject({
+  page: z.number().int().min(1).max(100_000).default(1),
+  pageSize: z.number().int().min(1).max(100).default(24),
+});
+type Page = z.output<typeof pageInput>;
+
+function pageWindow({ page, pageSize }: Page) {
+  return { skip: (page - 1) * pageSize, take: pageSize };
+}
+
+function textMatch(query: string) {
+  return {
+    contains: query.replace(/[\\%_]/g, "\\$&"),
+    mode: "insensitive",
+  } as const;
+}
+
+function matchingTitles(query: string): Prisma.TitleWhereInput {
+  const text = textMatch(query);
+  return {
+    OR: [
+      { title: text },
+      { originalTitle: text },
+      { aliases: { some: { name: text } } },
+    ],
+  };
+}
+
+function visibleTitlesOfKind(kind?: TitleKind): Prisma.TitleWhereInput {
+  return { ...publicCatalogueVisibility, ...(kind && { type: kind }) };
+}
+
+const browseInput = pageInput.extend({
+  query: queryText.optional(),
+  kind: titleKind.optional(),
+  genreId: canonicalIdSchema.optional(),
+  categoryId: canonicalIdSchema.optional(),
+  franchiseId: canonicalIdSchema.optional(),
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/)
+    .max(35)
+    .optional(),
+  country: z
+    .string()
+    .regex(/^[a-zA-Z]{2}$/)
+    .toUpperCase()
+    .optional(),
+  isAnime: z.boolean().optional(),
+  platformSlug: z.string().trim().min(1).max(150).optional(),
+  ageRating: z.string().trim().min(1).max(40).optional(),
+  year: z.number().int().min(1).max(9999).optional(),
+  sort: z
+    .enum([
+      "title-asc",
+      "title-desc",
+      "release-desc",
+      "release-asc",
+      "added-desc",
+    ])
+    .default("title-asc"),
+});
+export type PublicBrowseInput = z.input<typeof browseInput>;
+type BrowseFilters = z.output<typeof browseInput>;
+const browseOrder = {
+  "title-asc": { title: "asc" },
+  "title-desc": { title: "desc" },
+  "release-desc": { primaryReleaseDate: { sort: "desc", nulls: "last" } },
+  "release-asc": { primaryReleaseDate: { sort: "asc", nulls: "last" } },
+  "added-desc": { createdAt: "desc" },
+} as const satisfies Record<
+  BrowseFilters["sort"],
+  Prisma.TitleOrderByWithRelationInput
+>;
+
+function browseWhere(input: BrowseFilters): Prisma.TitleWhereInput {
+  const {
+    query,
+    kind,
+    genreId,
+    categoryId,
+    franchiseId,
+    language,
+    country,
+    isAnime,
+    platformSlug,
+    ageRating,
+    year,
+  } = input;
+  const criteria: Prisma.TitleWhereInput[] = [];
+  if (query) criteria.push(matchingTitles(query));
+  if (language) {
+    const original = { equals: language, mode: "insensitive" } as const;
+    criteria.push({
+      OR: [
+        {
+          movie: {
+            OR: [
+              { originalLanguageCode: original },
+              { dubbedLanguageCodes: { has: language } },
+            ],
+          },
+        },
+        {
+          series: {
+            OR: [
+              { originalLanguageCode: original },
+              { dubbedLanguageCodes: { has: language } },
+            ],
+          },
+        },
+        {
+          game: {
+            OR: [
+              { primaryLanguageCode: original },
+              { audioLanguageCodes: { has: language } },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (country) {
+    criteria.push({
+      OR: [
+        { movie: { productionCountryCodes: { has: country } } },
+        { series: { originCountryCodes: { has: country } } },
+      ],
+    });
+  }
+  if (year !== undefined) {
+    const january = new Date(0);
+    january.setUTCFullYear(year, 0, 1);
+    const nextJanuary = new Date(january);
+    nextJanuary.setUTCFullYear(year + 1);
+    criteria.push({
+      OR: [
+        { primaryReleaseDate: { gte: january, lt: nextJanuary } },
+        {
+          primaryReleaseDate: null,
+          partialReleaseDate: { path: ["year"], equals: year },
+        },
+      ],
+    });
+  }
+  return {
+    ...visibleTitlesOfKind(kind),
+    ...(isAnime !== undefined && { isAnime }),
+    ...(ageRating && { normalizedAgeRating: ageRating }),
+    ...(genreId && {
+      genres: { some: { genre: { id: genreId, status: "ACTIVE" } } },
+    }),
+    ...(categoryId && {
+      keywords: { some: { keyword: { id: categoryId, status: "ACTIVE" } } },
+    }),
+    ...(franchiseId && { franchises: { some: { franchiseId } } }),
+    ...(platformSlug && {
+      gamePlatforms: { some: { platform: { slug: platformSlug } } },
+    }),
+    AND: criteria,
+  };
+}
+
+async function readBrowsePage(
+  db: Pick<PrismaClient, "title">,
+  filters: BrowseFilters,
+) {
+  const { page, pageSize, sort } = filters;
+  const where = browseWhere(filters);
+  const total = await db.title.count({ where });
+  const rows = await db.title.findMany({
+    where,
+    orderBy: [browseOrder[sort], { id: "asc" }],
+    ...pageWindow(filters),
+    select: cardSelect,
+  });
+  return { items: rows.map(toCard), total, page, pageSize };
+}
+
+export function browsePublicCatalogue(
+  db: PrismaClient,
+  input: PublicBrowseInput = {},
+) {
+  const filters = browseInput.parse(input);
+  return db.$transaction((tx) => readBrowsePage(tx, filters), {
+    isolationLevel: "RepeatableRead",
+  });
+}
+
+const homepageInput = z.strictObject({
+  focus: z.enum(["all", "games", "screen"]).default("all"),
+  limit: z.number().int().min(1).max(24).default(12),
+});
+export type PublicHomepageInput = z.input<typeof homepageInput>;
+
+export async function readPublicHomepage(
+  db: Pick<PrismaClient, "title">,
+  input: PublicHomepageInput = {},
+  now = new Date(),
+) {
+  const { focus, limit } = homepageInput.parse(input);
+  const today = new Date(now.toISOString().slice(0, 10));
+  const recentStart = new Date(today);
+  recentStart.setUTCDate(today.getUTCDate() - 90);
+  const where: Prisma.TitleWhereInput = {
+    ...publicCatalogueVisibility,
+    ...(focus === "games" && { type: "GAME" }),
+    ...(focus === "screen" && { type: { in: ["MOVIE", "SERIES"] } }),
+  };
+  const [recent, upcoming] = await Promise.all([
+    db.title.findMany({
+      where: { ...where, primaryReleaseDate: { gte: recentStart, lte: today } },
+      orderBy: [{ primaryReleaseDate: "desc" }, { id: "asc" }],
+      take: limit,
+      select: cardSelect,
+    }),
+    db.title.findMany({
+      where: { ...where, primaryReleaseDate: { gt: today } },
+      orderBy: [{ primaryReleaseDate: "asc" }, { id: "asc" }],
+      take: limit,
+      select: cardSelect,
+    }),
+  ]);
+  const discover = await db.title.findMany({
+    where: {
+      ...where,
+      id: { notIn: [...recent, ...upcoming].map(({ id }) => id) },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    take: limit,
+    select: cardSelect,
+  });
+  // The public catalogue has no user hype signal yet.
+  const hyped: PublicCatalogueCard[] = [];
+  return {
+    recentlyReleased: recent.map(toCard),
+    comingSoon: upcoming.map(toCard),
+    discoverMore: discover.map(toCard),
+    hyped,
+  };
+}
+
+const directoryInput = pageInput.extend({
+  pageSize: z.number().int().min(1).max(200).default(150),
+  query: queryText.optional(),
+  kind: titleKind.optional(),
+});
+export type PublicDirectoryInput = z.input<typeof directoryInput>;
+const termSelect = { id: true, name: true, slug: true } as const;
+const termOrder = [{ name: "asc" }, { id: "asc" }] as const;
+
+export async function listPublicGenres(
+  db: Pick<PrismaClient, "genre">,
+  input: PublicDirectoryInput = {},
+) {
+  const { query, kind, ...page } = directoryInput.parse(input);
+  const titles = { title: visibleTitlesOfKind(kind) };
+  const rows = await db.genre.findMany({
+    where: {
+      status: "ACTIVE",
+      titles: { some: titles },
+      ...(query && {
+        OR: [{ name: textMatch(query) }, { slug: textMatch(query) }],
+      }),
+    },
+    orderBy: [...termOrder],
+    ...pageWindow(page),
+    select: {
+      ...termSelect,
+      _count: { select: { titles: { where: titles } } },
+    },
+  });
+  return rows.map(({ _count, ...genre }) => ({
+    ...genre,
+    titleCount: _count.titles,
+  }));
+}
+
+const categoryInput = directoryInput.extend({
+  categoryType: z.enum(["THEME", "TAG", "KEYWORD"]).optional(),
+});
+export type PublicCategoryDirectoryInput = z.input<typeof categoryInput>;
+type CategoryType = NonNullable<PublicCategoryDirectoryInput["categoryType"]>;
+const categoryFilters = {
+  THEME: { OR: [{ type: "THEME" }, { type: "KEYWORD", group: "THEME" }] },
+  TAG: { type: "TAG" },
+  KEYWORD: {
+    type: "KEYWORD",
+    OR: [{ group: null }, { group: { not: "THEME" } }],
+  },
+} as const satisfies Record<CategoryType, Prisma.KeywordWhereInput>;
+
+export async function listPublicCategories(
+  db: Pick<PrismaClient, "keyword">,
+  input: PublicCategoryDirectoryInput = {},
+) {
+  const { query, kind, categoryType, ...page } = categoryInput.parse(input);
+  const titles = { title: visibleTitlesOfKind(kind) };
+  const rows = await db.keyword.findMany({
+    where: {
+      status: "ACTIVE",
+      titles: { some: titles },
+      AND: [
+        ...(categoryType ? [categoryFilters[categoryType]] : []),
+        ...(query
+          ? [{ OR: [{ name: textMatch(query) }, { slug: textMatch(query) }] }]
+          : []),
+      ],
+    },
+    orderBy: [...termOrder],
+    ...pageWindow(page),
+    select: {
+      ...termSelect,
+      type: true,
+      group: true,
+      _count: { select: { titles: { where: titles } } },
+    },
+  });
+  const groups = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      slug: string;
+      type: CategoryType;
+      group: (typeof rows)[number]["group"];
+      titleCount: number;
+    }[]
+  >();
+  for (const { type, _count, ...row } of rows) {
+    const first = row.name
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .charAt(0)
+      .toUpperCase();
+    const letter = /^[A-Z]$/.test(first) ? first : "#";
+    const items = groups.get(letter) ?? [];
+    items.push({
+      ...row,
+      type: type === "KEYWORD" && row.group === "THEME" ? "THEME" : type,
+      titleCount: _count.titles,
+    });
+    groups.set(letter, items);
+  }
+  return [...groups]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([letter, items]) => ({ letter, items }));
+}
+
+const availableArtwork = {
+  visibility: "PUBLIC",
+  purpose: { in: ["HERO_ART", "POSTER"] },
+  currentVersion: {
+    status: "READY",
+    activatedAt: { not: null },
+    deletedAt: null,
+    failureStage: null,
+  },
+} satisfies Prisma.MediaAssetWhereInput;
+
+async function readFranchises(
+  db: Pick<PrismaClient, "franchise" | "titleFranchise">,
+  where: Prisma.FranchiseWhereInput,
+  title: Prisma.TitleWhereInput,
+  page: Page,
+) {
+  const rows = await db.franchise.findMany({
+    where: { ...where, titles: { some: { title } } },
+    orderBy: [...termOrder],
+    ...pageWindow(page),
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      titles: {
+        where: { title: { ...title, media: { some: availableArtwork } } },
+        orderBy: [
+          { title: { primaryReleaseDate: { sort: "desc", nulls: "last" } } },
+          { titleId: "asc" },
+        ],
+        take: 8,
+        select: {
+          title: {
+            select: {
+              id: true,
+              media: {
+                where: availableArtwork,
+                select: { purpose: true, ...titlePosterSelect },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (rows.length === 0) return [];
+  const franchiseIds = rows.map(({ id }) => id);
+  const counts = new Map<string, { total: number; kinds: TitleKind[] }>();
+  for (const kind of [...titleKind.options].sort()) {
+    const groups = await db.titleFranchise.groupBy({
+      by: ["franchiseId"],
+      where: {
+        franchiseId: { in: franchiseIds },
+        title: { AND: [title, { type: kind }] },
+      },
+      _count: { _all: true },
+    });
+    for (const { franchiseId, _count } of groups) {
+      const count = counts.get(franchiseId) ?? { total: 0, kinds: [] };
+      count.total += _count._all;
+      count.kinds.push(kind);
+      counts.set(franchiseId, count);
+    }
+  }
+  return rows.map(({ titles, ...franchise }) => {
+    const count = counts.get(franchise.id);
+    let artworkUrl: string | null = null;
+    for (const { title: candidate } of titles) {
+      artworkUrl =
+        optimizedArtworkUrl(
+          candidate.media.find(({ purpose }) => purpose === "HERO_ART"),
+          candidate.id,
+          "HERO_ART",
+        ) ??
+        posterUrl(
+          candidate.id,
+          candidate.media.find(({ purpose }) => purpose === "POSTER"),
+          "CARD",
+        );
+      if (artworkUrl) break;
+    }
+    return {
+      ...franchise,
+      artworkUrl,
+      titleCount: count?.total ?? 0,
+      kinds: count?.kinds ?? [],
+    };
+  });
+}
+
+export function listPublicFranchises(
+  db: PrismaClient,
+  input: PublicDirectoryInput = {},
+) {
+  const { query, kind, ...page } = directoryInput.parse(input);
+  return db.$transaction(
+    (tx) =>
+      readFranchises(
+        tx,
+        query ? { name: textMatch(query) } : {},
+        visibleTitlesOfKind(kind),
+        page,
+      ),
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+export async function findPublicFranchise(
+  db: PrismaClient,
+  franchiseId: string,
+  input: z.input<typeof pageInput> = {},
+) {
+  if (!canonicalIdSchema.safeParse(franchiseId).success) return null;
+  const filters = browseInput.parse({ ...pageInput.parse(input), franchiseId });
+  return db.$transaction(
+    async (tx) => {
+      const [franchise] = await readFranchises(
+        tx,
+        { id: franchiseId },
+        publicCatalogueVisibility,
+        { page: 1, pageSize: 1 },
+      );
+      if (!franchise) return null;
+      return { ...franchise, titles: await readBrowsePage(tx, filters) };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+const searchInput = z.strictObject({
+  query: queryText,
+  limit: z.number().int().min(1).max(30).default(10),
+});
+export type PublicSearchInput = z.input<typeof searchInput>;
+
+export async function searchPublicCatalogue(
+  db: Pick<PrismaClient, "title" | "person">,
+  input: PublicSearchInput,
+) {
+  const { query, limit } = searchInput.parse(input);
+  const [titles, people] = query
+    ? await Promise.all([
+        db.title.findMany({
+          where: { ...publicCatalogueVisibility, ...matchingTitles(query) },
+          orderBy: [{ title: "asc" }, { id: "asc" }],
+          take: limit,
+          select: cardSelect,
+        }),
+        db.person.findMany({
+          where: {
+            name: textMatch(query),
+            credits: { some: { title: publicCatalogueVisibility } },
+          },
+          orderBy: [...termOrder],
+          take: limit,
+          select: {
+            id: true,
+            name: true,
+            media: {
+              where: { visibility: "PUBLIC", purpose: "PERSON_IMAGE" },
+              select: titlePosterSelect,
+            },
+          },
+        }),
+      ])
+    : [[], []];
+  return {
+    titles: titles.map(toCard),
+    people: people.map(({ id, name, media }) => ({
+      id,
+      name,
+      imageUrl: optimizedArtworkUrl(media[0], id, "PERSON_IMAGE"),
+    })),
+  };
+}

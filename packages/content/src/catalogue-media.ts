@@ -202,11 +202,12 @@ export const titlePosterSelect = {
 } satisfies Prisma.MediaAssetSelect;
 
 export function completeTitlePoster(
-  titleId: string,
+  ownerId: string,
   asset:
     | Prisma.MediaAssetGetPayload<{ select: typeof titlePosterSelect }>
     | null
     | undefined,
+  ownerType: "TITLE" | "SEASON" = "TITLE",
 ) {
   const version = asset?.currentVersion;
   if (
@@ -221,8 +222,8 @@ export function completeTitlePoster(
   )
     return false;
   const identity = {
-    ownerType: "TITLE" as const,
-    ownerId: titleId,
+    ownerType,
+    ownerId,
     mediaAssetId: asset.id,
     mediaAssetVersionId: version.id,
   };

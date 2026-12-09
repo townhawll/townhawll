@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PermissionRequiredError } from "@townhawll/auth/permissions";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-r2";
+import * as catalogueLibrary from "./catalogue-library.ts";
 import {
   countCatalogueTitlesByStatus,
   listCatalogueTitles,
@@ -16,6 +17,11 @@ import {
 import { executeCatalogueMediaAction } from "./catalogue-editor-media.ts";
 import { staffFixture } from "./fixtures.ts";
 import { checkCatalogueDuplicates } from "./repository.ts";
+import {
+  findPublicCatalogueCard,
+  findPublicTitleDetail,
+  listPublicCatalogueCards,
+} from "./public-catalogue.ts";
 import { handoff } from "./editorial/fixtures.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
@@ -114,6 +120,392 @@ async function variant(
 }
 
 describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
+  it("lists only public catalogue cards and supports independent kind and anime filters", async () => {
+    const marker = randomUUID();
+    const slugFor = (index: number) => `c3-${marker}-${index}`;
+    const visible = {
+      publicationStatus: "PUBLISHED",
+      reviewStatus: "APPROVED",
+    } as const;
+    const titles = [
+      { type: "MOVIE", ...visible, primaryReleaseDate: new Date("2001-01-01") },
+      { type: "SERIES", ...visible, isAnime: true },
+      { type: "GAME", ...visible },
+      { type: "MOVIE", ...visible, publicationStatus: "DRAFT" },
+      { type: "MOVIE", ...visible, publicationStatus: "ARCHIVED" },
+      { type: "MOVIE", ...visible, publicationStatus: "HIDDEN" },
+      { type: "MOVIE", ...visible, reviewStatus: "NEEDS_REVIEW" },
+      { type: "MOVIE", ...visible, deletedAt: new Date() },
+    ] as const;
+    const slugs = titles.map((_, index) => slugFor(index));
+    const metadata = {
+      MOVIE: { movie: { create: {} } },
+      SERIES: { series: { create: {} } },
+      GAME: { game: { create: {} } },
+    };
+    await db.$transaction(
+      titles.map((title, index) =>
+        db.title.create({
+          data: {
+            ...title,
+            ...metadata[title.type],
+            slug: slugFor(index),
+            title: `000 C3 ${marker} ${index}`,
+          },
+        }),
+      ),
+    );
+
+    const list = (input?: Parameters<typeof listPublicCatalogueCards>[1]) =>
+      listPublicCatalogueCards(db, input).then((cards) =>
+        cards.map(({ slug }) => slug),
+      );
+    const all = await list();
+    const firstPage = await list({ pageSize: 2 });
+    expect(firstPage).toEqual(all.slice(0, 2));
+    expect(await list({ page: 2, pageSize: 2 })).toEqual(all.slice(2, 4));
+    expect(await list({ kind: "MOVIE", isAnime: false })).toContain(slugs[0]);
+    expect(await list({ kind: "GAME" })).toContain(slugs[2]);
+    expect(await list({ kind: "MOVIE", isAnime: true })).not.toContain(
+      slugs[0],
+    );
+    expect(await list({ kind: "SERIES", isAnime: true })).toContain(slugs[1]);
+    expect(await list({ isAnime: false })).not.toContain(slugs[1]);
+    await expect(
+      findPublicCatalogueCard(db, slugFor(0)),
+    ).resolves.toMatchObject({
+      releaseDate: { precision: "DAY", date: "2001-01-01" },
+      releaseYear: 2001,
+    });
+    for (const slug of slugs.slice(3)) {
+      expect(all).not.toContain(slug);
+      expect(await findPublicCatalogueCard(db, slug)).toBeNull();
+      expect(await findPublicTitleDetail(db, slug)).toBeNull();
+    }
+    expect(await findPublicTitleDetail(db, "invalid/slug")).toBeNull();
+    expect(await findPublicTitleDetail(db, `missing-${marker}`)).toBeNull();
+    await expect(list({ pageSize: 101 })).rejects.toThrow();
+  });
+
+  it("projects canonical taxonomy, partial dates and only active public card artwork", async () => {
+    const marker = randomUUID();
+    const taxonomy = {
+      status: "ACTIVE",
+      mediaTypes: { has: "GAME" },
+      requiresAnimeEvidence: false,
+    } as const;
+    const genre = await db.genre.findFirstOrThrow({
+      where: taxonomy,
+      select: { id: true, name: true, slug: true },
+    });
+    const keyword = await db.keyword.findFirstOrThrow({
+      where: taxonomy,
+      select: { id: true, name: true, slug: true, type: true },
+    });
+    const title = await db.title.create({
+      data: {
+        slug: `game-${marker}`,
+        title: "C3 card fixture",
+        type: "GAME",
+        publicationStatus: "PUBLISHED",
+        reviewStatus: "APPROVED",
+        game: { create: {} },
+        partialReleaseDate: { precision: "MONTH", year: 2020, month: 12 },
+        genres: { create: { genreId: genre.id } },
+        keywords: { create: { keywordId: keyword.id } },
+        gamePlatforms: {
+          create: {
+            platform: { create: { name: "Test platform", slug: marker } },
+          },
+        },
+      },
+    });
+    const { asset, version } = await poster(title.id);
+    await variant(title.id, asset.id, version.id, "CARD");
+    await expect(
+      findPublicCatalogueCard(db, title.slug),
+    ).resolves.toMatchObject({
+      artworkUrl: null,
+    });
+
+    await variant(title.id, asset.id, version.id, "MASTER");
+    const artworkUrl = vi
+      .spyOn(catalogueLibrary, "catalogueArtworkUrl")
+      .mockImplementation((key) =>
+        key ? `https://media.example.test/${key}` : null,
+      );
+    try {
+      const cardKey = catalogueObjectKey(
+        {
+          ownerType: "TITLE",
+          ownerId: title.id,
+          mediaAssetId: asset.id,
+          mediaAssetVersionId: version.id,
+        },
+        "CARD",
+        "webp",
+      );
+      expect(await findPublicCatalogueCard(db, title.slug)).toEqual({
+        id: title.id,
+        slug: title.slug,
+        title: title.title,
+        kind: "GAME",
+        isAnime: false,
+        releaseDate: { precision: "MONTH", year: 2020, month: 12 },
+        releaseYear: 2020,
+        artworkUrl: `https://media.example.test/${cardKey}`,
+        genres: [{ name: genre.name, slug: genre.slug }],
+        keywords: [
+          { name: keyword.name, slug: keyword.slug, type: keyword.type },
+        ],
+        platforms: [{ name: "Test platform", slug: marker }],
+      });
+      expect(await findPublicTitleDetail(db, title.slug)).toMatchObject({
+        artworkUrl: `https://media.example.test/${cardKey}`,
+        posterUrl: `https://media.example.test/${catalogueObjectKey(
+          {
+            ownerType: "TITLE",
+            ownerId: title.id,
+            mediaAssetId: asset.id,
+            mediaAssetVersionId: version.id,
+          },
+          "MASTER",
+          "webp",
+        )}`,
+        genres: [{ name: genre.name, slug: genre.slug }],
+        game: { platformReleases: [{ platform: { slug: marker } }] },
+      });
+      await db.mediaAsset.update({
+        where: { id: asset.id },
+        data: { visibility: "PRIVATE" },
+      });
+      expect(await findPublicCatalogueCard(db, title.slug)).toMatchObject({
+        artworkUrl: null,
+      });
+      expect(await findPublicTitleDetail(db, title.slug)).toMatchObject({
+        posterUrl: null,
+      });
+    } finally {
+      artworkUrl.mockRestore();
+    }
+  });
+
+  it("reads public title details with type-specific metadata and only public relationships", async () => {
+    const marker = randomUUID();
+    const visible = {
+      publicationStatus: "PUBLISHED",
+      reviewStatus: "APPROVED",
+    } as const;
+    const movie = await db.title.create({
+      data: {
+        ...visible,
+        slug: `movie-${marker}`,
+        title: "Public movie",
+        type: "MOVIE",
+        originalTitle: "Original title",
+        overview: "Canonical overview",
+        movie: { create: { runtimeMinutes: 95, originalLanguageCode: "ja" } },
+        credits: {
+          create: {
+            type: "CREW",
+            job: "Director",
+            person: {
+              create: { name: "Test director", biography: "Unused biography" },
+            },
+          },
+        },
+        companies: {
+          create: {
+            role: "PRODUCTION_COMPANY",
+            company: { create: { name: "Test studio" } },
+          },
+        },
+        franchises: {
+          create: { franchise: { create: { name: "Test franchise" } } },
+        },
+        videos: {
+          create: [
+            {
+              type: "TRAILER",
+              platform: "YouTube",
+              externalKey: "abcdefghijk",
+              selected: true,
+              isPrimary: true,
+            },
+            {
+              type: "TRAILER",
+              platform: "YouTube",
+              externalKey: "lmnopqrstuv",
+            },
+          ],
+        },
+      },
+    });
+    const series = await db.title.create({
+      data: {
+        ...visible,
+        slug: `series-${marker}`,
+        title: "Anime series",
+        type: "SERIES",
+        isAnime: true,
+        series: { create: { status: "ENDED", numberOfSeasons: 2 } },
+        seasons: {
+          create: [
+            { seasonNumber: 2 },
+            {
+              seasonNumber: 1,
+              airDate: new Date("2021-03-04"),
+              episodeCount: 12,
+            },
+          ],
+        },
+      },
+    });
+    const game = await db.title.create({
+      data: {
+        ...visible,
+        slug: `game-detail-${marker}`,
+        title: "Public game",
+        type: "GAME",
+        game: { create: { releaseStatus: "RELEASED", modes: ["CO_OP"] } },
+        completionTime: { create: { mainStoryMinutes: 240 } },
+        requirements: {
+          create: { platform: "WINDOWS", tier: "MINIMUM", ramMb: 8192 },
+        },
+      },
+    });
+    const draft = await db.title.create({
+      data: { slug: `draft-${marker}`, title: "Private draft", type: "MOVIE" },
+    });
+    const hero = await db.mediaAsset.create({
+      data: { titleId: movie.id, purpose: "HERO_ART", sourceType: "BACKDROP" },
+    });
+    const heroVersion = await db.mediaAssetVersion.create({
+      data: {
+        mediaAssetId: hero.id,
+        processingProfile: "hero",
+        processingVersion: "v1",
+        status: "READY",
+        activatedAt: new Date(),
+      },
+    });
+    const heroKey = catalogueObjectKey(
+      {
+        ownerType: "TITLE",
+        ownerId: movie.id,
+        mediaAssetId: hero.id,
+        mediaAssetVersionId: heroVersion.id,
+      },
+      "OPTIMIZED",
+      "webp",
+    );
+    await db.mediaVariant.create({
+      data: {
+        versionId: heroVersion.id,
+        type: "OPTIMIZED",
+        objectKey: heroKey,
+        width: 1280,
+        height: 720,
+        byteSize: 100n,
+        mimeType: "image/webp",
+        contentHash: "a".repeat(64),
+      },
+    });
+    await db.mediaAsset.update({
+      where: { id: hero.id },
+      data: { currentVersionId: heroVersion.id },
+    });
+    await db.titleRelation.createMany({
+      data: [
+        {
+          sourceTitleId: movie.id,
+          targetTitleId: series.id,
+          type: "ADAPTATION",
+        },
+        { sourceTitleId: game.id, targetTitleId: movie.id, type: "RELATED" },
+        { sourceTitleId: movie.id, targetTitleId: draft.id, type: "RELATED" },
+        {
+          sourceTitleId: draft.id,
+          targetTitleId: movie.id,
+          type: "ADAPTATION",
+        },
+      ],
+    });
+
+    const artworkUrl = vi
+      .spyOn(catalogueLibrary, "catalogueArtworkUrl")
+      .mockImplementation((key) =>
+        key ? `https://media.example.test/${key}` : null,
+      );
+    const detail = await findPublicTitleDetail(db, movie.slug).finally(() =>
+      artworkUrl.mockRestore(),
+    );
+    expect(detail).toMatchObject({
+      kind: "MOVIE",
+      originalTitle: movie.originalTitle,
+      overview: movie.overview,
+      artworkUrl: null,
+      posterUrl: null,
+      backdropUrl: `https://media.example.test/${heroKey}`,
+      movie: { runtimeMinutes: 95, originalLanguageCode: "ja" },
+      series: null,
+      game: null,
+      credits: [
+        {
+          type: "CREW",
+          job: "Director",
+          person: { name: "Test director", imageUrl: null },
+        },
+      ],
+      companies: [{ name: "Test studio", role: "PRODUCTION_COMPANY" }],
+      franchises: [{ name: "Test franchise" }],
+      hasTrailer: true,
+      videos: [{ isPrimary: true }],
+      relationships: [
+        {
+          direction: "OUTGOING",
+          type: "ADAPTATION",
+          title: { slug: series.slug, isAnime: true },
+        },
+        {
+          direction: "INCOMING",
+          type: "RELATED",
+          title: { slug: game.slug, kind: "GAME" },
+        },
+      ],
+    });
+    expect(detail?.videos[0]?.embedUrl).toContain(
+      "youtube-nocookie.com/embed/abcdefghijk",
+    );
+    expect(detail?.credits[0]?.person).not.toHaveProperty("biography");
+    expect(await findPublicTitleDetail(db, series.slug)).toMatchObject({
+      kind: "SERIES",
+      isAnime: true,
+      series: {
+        status: "ENDED",
+        numberOfSeasons: 2,
+        seasons: [
+          {
+            seasonNumber: 1,
+            airDate: "2021-03-04",
+            episodeCount: 12,
+            posterUrl: null,
+          },
+          { seasonNumber: 2, airDate: null, posterUrl: null },
+        ],
+      },
+    });
+    expect(await findPublicTitleDetail(db, game.slug)).toMatchObject({
+      kind: "GAME",
+      game: {
+        releaseStatus: "RELEASED",
+        modes: ["CO_OP"],
+        completionTime: { mainStoryMinutes: 240 },
+        requirements: [{ platform: "WINDOWS", tier: "MINIMUM", ramMb: 8192 }],
+      },
+    });
+  });
+
   it("edits a shared biography only for authorized staff and detects edits from another title", async () => {
     const { title, staff } = await fixture();
     const { title: other } = await fixture();
