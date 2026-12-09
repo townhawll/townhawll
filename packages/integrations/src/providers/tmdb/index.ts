@@ -1,9 +1,9 @@
-export { createTmdbAdapter } from "./adapter.js";
-export type { TmdbAdapter } from "./adapter.js";
+export { createTmdbAdapter } from "./adapter.ts";
+export type { TmdbAdapter } from "./adapter.ts";
 export type {
   TmdbClientOptions,
   MovieSearchInput,
   SeriesSearchInput,
   TmdbDetailOptions,
   TmdbPersonOptions,
-} from "./client.js";
+} from "./client.ts";

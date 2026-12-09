@@ -4,6 +4,11 @@ enum TitleType {
   GAME
 }
 
+enum AgeRatingSource {
+  AUTOMATIC
+  MANUAL
+}
+
 enum PublicationStatus {
   DRAFT
   PUBLISHED
@@ -98,12 +103,13 @@ model Title {
   originalTitle                 String?           @map("original_title")
   overview                      String?           @db.Text
   primaryReleaseDate            DateTime?         @map("primary_release_date") @db.Date
+  partialReleaseDate            Json?             @map("partial_release_date")
   isAnime                       Boolean           @default(false) @map("is_anime")
   normalizedAgeRating           String?           @map("normalized_age_rating")
   effectiveCertification        String?           @map("effective_certification")
   effectiveCertificationSystem  String?           @map("effective_certification_system")
   effectiveCertificationCountry String?           @map("effective_certification_country")
-  providerCertifications        Json?             @map("provider_certifications")
+  ageRatingSource               AgeRatingSource   @default(AUTOMATIC) @map("age_rating_source")
   publicationStatus             PublicationStatus @default(DRAFT) @map("publication_status")
   reviewStatus                  ReviewStatus      @default(NEEDS_REVIEW) @map("review_status")
   deletedAt                     DateTime?         @map("deleted_at")
@@ -113,7 +119,7 @@ model Title {
   movie             MovieMetadata?
   series            SeriesMetadata?
   game              GameMetadata?
-  seasons           Season[]                @relation("SeriesSeasons")
+  seasons           Season[]                   @relation("SeriesSeasons")
   providerMappings  TitleProviderMapping[]
   aliases           TitleAlias[]
   media             MediaAsset[]
@@ -128,8 +134,10 @@ model Title {
   requirements      GameSystemRequirement[]
   completionTime    GameCompletionTime?
   awardEntries      IndustryAwardEntry[]
-  outgoingRelations TitleRelation[]         @relation("RelationSource")
-  incomingRelations TitleRelation[]         @relation("RelationTarget")
+  outgoingRelations TitleRelation[]            @relation("RelationSource")
+  incomingRelations TitleRelation[]            @relation("RelationTarget")
+  importOperations  CatalogueImportOperation[]
+  editorialImport   EditorialImportDraft?
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])
@@ -243,6 +251,7 @@ model GameMetadata {
   releaseStatus       GameReleaseStatus @default(UNKNOWN) @map("release_status")
   gameType            GameType          @default(MAIN_GAME) @map("game_type")
   primaryLanguageCode String?           @map("primary_language_code")
+  audioLanguageCodes  String[]          @default([]) @map("audio_language_codes")
   modes               GameMode[]        @default([])
   title               Title             @relation(fields: [titleId], references: [id], onDelete: Cascade)
 

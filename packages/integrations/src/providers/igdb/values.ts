@@ -1,11 +1,11 @@
-import type { Provenance } from "../../contracts.js";
-import type { ProviderIdentity } from "../../identity.js";
+import type { Provenance } from "../../contracts.ts";
+import type { ProviderIdentity } from "../../identity.ts";
 
-export { known, missing, field } from "../../candidate-fields.js";
+export { known, missing, field } from "../../candidate-fields.ts";
 export {
   cleanText as clean,
   compactToken as key,
-} from "../../normalization/text.js";
+} from "../../normalization/text.ts";
 type IgdbIdentity = Extract<ProviderIdentity, { provider: "IGDB" }>;
 export function identity(
   entity: IgdbIdentity["entity"],

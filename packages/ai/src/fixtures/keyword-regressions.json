@@ -1,0 +1,55 @@
+{
+  "provenance": {
+    "kind": "Captured normalized provider prose and historical editorial judgments",
+    "report": "final-ai-enrichment-25-20261112.md",
+    "receipt": "final-ai-enrichment-25-evidence-20261112.json",
+    "snapshotDate": "2026-11-12",
+    "note": "Offline research examples. These judgments are not approved catalogue classifications or guarantees of factual accuracy."
+  },
+  "fixtures": [
+    {
+      "title": "NieR: Automata",
+      "provider": "IGDB",
+      "externalId": "11208",
+      "type": "GAME",
+      "description": "NieR: Automata tells the story of androids 2B, 9S and A2 and their battle to reclaim the machine-driven dystopia overrun by powerful machines.",
+      "historicalEditorialJudgment": {
+        "reject": ["keywords:redemption"],
+        "reason": "Searching for meaning or synthetic-life conflict does not establish atonement for wrongdoing."
+      }
+    },
+    {
+      "title": "Lies of P",
+      "provider": "IGDB",
+      "externalId": "148241",
+      "type": "GAME",
+      "description": "Lies of P is an action role-playing game set in a dark, Belle Époque-inspired city overrun by deadly puppets. Players control Pinocchio, reimagined as a mechanical warrior, navigating a decaying world while making choices that affect the unfolding narrative. The game features challenging melee combat, weapon customization, and a mechanical arm with various abilities.",
+      "historicalEditorialJudgment": {
+        "reject": ["keywords:hack-and-slash"],
+        "reason": "Challenging melee is not evidence of combo-focused hack-and-slash structure."
+      }
+    },
+    {
+      "title": "Windjammers 2",
+      "provider": "IGDB",
+      "externalId": "107203",
+      "type": "GAME",
+      "description": "Windjammers 2 will combine everything fans love about the classic title with entirely hand-drawn 2D animations to create the ultimate windjamming experience. The coming sequel will bring new stages and players, surprising and amazing new power moves and enhanced gameplay mechanics!",
+      "historicalEditorialJudgment": {
+        "reject": ["keywords:lighthearted", "keywords:feel-good"],
+        "reason": "Arcade competition and positive marketing do not establish a sustained mood."
+      }
+    },
+    {
+      "title": "Vilmonic",
+      "provider": "IGDB",
+      "externalId": "33104",
+      "type": "GAME",
+      "description": "Vilmonic is an artificial life simulator and evolution sandbox game. Protect each species and selectively breed new ones, analyze DNA, craft tools and buildings, dig rivers and make new islands, find ancient tech, and fend off the haywire zombitons. Craft Farm Breed Evolve!",
+      "historicalEditorialJudgment": {
+        "reject": ["keywords:zombie-apocalypse", "keywords:survival"],
+        "reason": "Haywire zombitons and protecting species do not establish a zombie apocalypse or player survival."
+      }
+    }
+  ]
+}

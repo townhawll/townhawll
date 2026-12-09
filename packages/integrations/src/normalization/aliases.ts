@@ -1,15 +1,65 @@
 import type { z } from "zod";
 
-import { aliasCandidateSchema } from "../contracts.js";
+import { aliasCandidateSchema } from "../contracts.ts";
 import {
   comparisonKey,
   normalizeCountryCode,
   normalizeLanguageCode,
   normalizeName,
-} from "./text.js";
+} from "./text.ts";
 
 type Alias = z.infer<typeof aliasCandidateSchema>;
 type Variant = NonNullable<Alias["sourceVariants"]>[number];
+
+function explicitlyEnglish(alias: Alias): boolean {
+  // An explicit non-English/invalid code wins over a purpose label or script.
+  if (alias.languageCode?.trim()) {
+    const language = normalizeLanguageCode(alias.languageCode);
+    return language === "en" || !!language?.startsWith("en-");
+  }
+  const type = alias.sourceType?.trim() ?? "";
+  if (/romaniz|romanisation|transliterat/i.test(type)) return false;
+  if (/\benglish\b/i.test(type)) return true;
+  return (
+    /^(acronym|abbreviation|abbreviated title)$/i.test(type) &&
+    /^[A-Za-z0-9 .&'-]{2,20}$/.test(alias.name.trim())
+  );
+}
+
+/** Provider suggestions use English aliases; country and Latin script alone are insufficient. */
+export function selectEnglishAliases(
+  aliases: readonly Alias[],
+  canonicalNames: readonly string[],
+  options: { gameNameVariants?: boolean } = {},
+): Alias[] {
+  const meaningfulWords = (name: string) =>
+    comparisonKey(name)
+      .split(" ")
+      .filter(
+        (word) =>
+          word.length > 2 &&
+          !/^(the|and|for|with|from|iii|vii|viii|xiii)$/.test(word),
+      );
+  const canonicalWords = new Set(canonicalNames.flatMap(meaningfulWords));
+  const eligible = aliases.filter((alias) => {
+    if (normalizeName(alias.name).length < 2) return false;
+    if (explicitlyEnglish(alias)) return true;
+    if (!options.gameNameVariants || alias.languageCode?.trim()) return false;
+    if (
+      !/^(alternative title|alternative spelling|stylized title|working title)$/i.test(
+        alias.sourceType?.trim() ?? "",
+      )
+    )
+      return false;
+    if (!/^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{Zs}™®©]+$/u.test(alias.name))
+      return false;
+    return meaningfulWords(alias.name).some((word) => canonicalWords.has(word));
+  });
+  // Filter before merging so rejected language variants cannot contaminate retained metadata.
+  // Purpose-based game variants keep languageCode null; this is not verified English audio/text.
+  return normalizeAliases(eligible, canonicalNames).slice(0, 30);
+}
+
 function useful(name: string, sourceType: string | null | undefined): boolean {
   name = name.normalize("NFKC");
   const key = comparisonKey(name);

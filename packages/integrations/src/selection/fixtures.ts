@@ -1,17 +1,17 @@
-import { known, missing } from "../candidate-fields.js";
+import { known, missing } from "../candidate-fields.ts";
 import type {
   MediaCandidate,
   VideoCandidate,
   Provenance,
-} from "../contracts.js";
-import type { SelectionContext } from "./common.js";
+} from "../contracts.ts";
+import type { SelectionContext } from "./common.ts";
 import {
   mediaCandidateKey,
   videoCandidateKey,
   type MediaEvidence,
   type VideoEvidence,
   type VisualSignals,
-} from "./evidence.js";
+} from "./evidence.ts";
 
 export const instant = "2026-10-21T00:00:00.000Z";
 export const gameContext: SelectionContext = {

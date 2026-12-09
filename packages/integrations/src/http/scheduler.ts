@@ -1,4 +1,4 @@
-import { ProviderHttpError, type HttpProvider } from "./errors.js";
+import { ProviderHttpError, type HttpProvider } from "./errors.ts";
 
 export function abortError(): DOMException {
   return new DOMException("Provider request cancelled.", "AbortError");

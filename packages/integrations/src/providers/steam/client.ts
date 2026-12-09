@@ -5,8 +5,8 @@ import {
   ProviderHttpError,
   validateProviderResponse,
   type ProviderHttpOptions,
-} from "../../http/index.js";
-import { entrySchema, responseSchema } from "./schemas.js";
+} from "../../http/index.ts";
+import { entrySchema, responseSchema } from "./schemas.ts";
 
 export type SteamClientOptions = {
   http?: Omit<ProviderHttpOptions, "provider" | "baseUrl">;
@@ -60,7 +60,7 @@ export function createSteamClient(
       appids: id,
       cc: options.countryCode,
       l: "english",
-      filters: "basic,platforms",
+      filters: "basic,platforms,release_date",
     });
     const data = validateProviderResponse(
       "STEAM",

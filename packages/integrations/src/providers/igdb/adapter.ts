@@ -1,33 +1,38 @@
 import { createLogger } from "@townhawll/observability/logger";
-import { validateNormalizationPolicy } from "../../normalization/ratings.js";
+import { validateNormalizationPolicy } from "../../normalization/ratings.ts";
 import {
   recommendCatalogueMedia,
   validateSelectionPolicy,
   type SelectionPolicy,
-} from "../../selection/index.js";
+} from "../../selection/index.ts";
 
 import {
   gameDetailsCandidateSchema,
   gameSearchPageSchema,
-} from "../../game-candidates.js";
+} from "../../game-candidates.ts";
 import {
   ProviderHttpError,
   validateProviderResponse,
-} from "../../http/index.js";
-import { createIgdbClient, type IgdbClientOptions } from "./client.js";
-import { normalizeCompletion, normalizeGame } from "./normalize.js";
+} from "../../http/index.ts";
+import { createIgdbClient, type IgdbClientOptions } from "./client.ts";
+import {
+  normalizeCompletion,
+  normalizeGame,
+  normalizeGameSummary,
+} from "./normalize.ts";
 import {
   detailFields,
   detailInputSchema,
   externalIdSchema,
   searchInputSchema,
   searchQuery,
+  summaryFields,
   validateInput,
   type IgdbDetailOptions,
   type IgdbSearchInput,
-} from "./queries.js";
-import { completionsSchema, gamesSchema } from "./schemas.js";
-import { missing } from "./values.js";
+} from "./queries.ts";
+import { completionsSchema, gamesSchema } from "./schemas.ts";
+import { missing } from "./values.ts";
 
 export function createIgdbAdapter(
   options: IgdbClientOptions & { selection?: SelectionPolicy } = {},
@@ -65,6 +70,56 @@ export function createIgdbAdapter(
       deadline.abort();
     }
   }
+  async function getGroupName(id: string, entity: "franchise" | "collection") {
+    validateInput(externalIdSchema, id);
+    return operation(undefined, async (signal) => {
+      const rows = await client.request(
+        entity === "collection" ? "collections" : "franchises",
+        `fields id,name; where id = ${id}; limit 1;`,
+        gamesSchema,
+        signal,
+      );
+      return rows.length === 1 && String(rows[0]!.id) === id
+        ? rows[0]!.name
+        : null;
+    });
+  }
+  async function searchGroups(query: string) {
+    const input = validateInput(searchInputSchema, { query });
+    return operation(undefined, async (signal) => {
+      const groups = await Promise.all(
+        (["franchise", "collection"] as const).map(async (entity) => {
+          const rows = await client.request(
+            entity === "collection" ? "collections" : "franchises",
+            `fields id,name; where name ~ *"${input.query}"*; sort id asc; limit 10;`,
+            gamesSchema,
+            signal,
+          );
+          return rows.map((row) => ({
+            identity: { provider: "IGDB" as const, entity, id: String(row.id) },
+            name: row.name,
+          }));
+        }),
+      );
+      return groups.flat();
+    });
+  }
+  async function groupMembers(id: string, entity: "collection" | "franchise") {
+    validateInput(externalIdSchema, id);
+    const filter =
+      entity === "collection"
+        ? `collections = (${id})`
+        : `(franchises = (${id}) | franchise = ${id})`;
+    return operation(undefined, async (signal) => {
+      const games = await client.request(
+        "games",
+        `fields id,name; where ${filter}; sort id asc; limit 50;`,
+        gamesSchema,
+        signal,
+      );
+      return games.map((game) => ({ id: String(game.id), name: game.name }));
+    });
+  }
   async function searchGames(input: IgdbSearchInput) {
     const values = validateInput(searchInputSchema, input);
     return operation(values.signal, async (signal) => {
@@ -85,11 +140,23 @@ export function createIgdbAdapter(
             : null,
         results: games
           .slice(0, values.limit)
-          .map(
-            (game) =>
-              normalizeGame(game, now().toISOString(), normalization).title,
-          ),
+          .map((game) => normalizeGameSummary(game, now().toISOString())),
       });
+    });
+  }
+  async function getGameSummary(id: string, signal?: AbortSignal) {
+    validateInput(externalIdSchema, id);
+    return operation(signal, async (activeSignal) => {
+      const games = await client.request(
+        "games",
+        `fields ${summaryFields}; where id = ${id}; limit 1;`,
+        gamesSchema,
+        activeSignal,
+      );
+      if (!games.length) return null;
+      if (games.length !== 1 || String(games[0]!.id) !== id)
+        throw new ProviderHttpError("IGDB", "INVALID_RESPONSE");
+      return normalizeGameSummary(games[0]!, now().toISOString());
     });
   }
   async function getGame(id: string, input: IgdbDetailOptions = {}) {
@@ -156,6 +223,13 @@ export function createIgdbAdapter(
       });
     });
   }
-  return { searchGames, getGame };
+  return {
+    getGroupName,
+    searchGroups,
+    groupMembers,
+    searchGames,
+    getGameSummary,
+    getGame,
+  };
 }
 export type IgdbAdapter = ReturnType<typeof createIgdbAdapter>;

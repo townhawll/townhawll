@@ -1,8 +1,8 @@
-import type { TitleCandidate, Provenance } from "../../contracts.js";
-import type { GameDetailsCandidate } from "../../game-candidates.js";
-import type { IgdbGame } from "./schemas.js";
-import { normalizeCertification } from "../../normalization/ratings.js";
-import { clean, field, known, missing } from "./values.js";
+import type { TitleCandidate, Provenance } from "../../contracts.ts";
+import type { GameDetailsCandidate } from "../../game-candidates.ts";
+import type { IgdbGame } from "./schemas.ts";
+import { normalizeCertification } from "../../normalization/ratings.ts";
+import { clean, field, known, missing } from "./values.ts";
 
 export function normalizeRatings(raw: IgdbGame, source: Provenance) {
   if (raw.age_ratings == null)

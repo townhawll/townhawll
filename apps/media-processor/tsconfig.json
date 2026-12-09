@@ -1,0 +1,8 @@
+{
+  "extends": "@townhawll/typescript-config/base.json",
+  "compilerOptions": {
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "eslint.config.js"]
+}

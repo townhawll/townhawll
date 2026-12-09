@@ -1,20 +1,20 @@
-import { type CandidateField, type Provenance } from "../../contracts.js";
-import type { GameReleaseCandidate } from "../../game-candidates.js";
-import type { IgdbGame, IgdbRelease } from "./schemas.js";
+import { type CandidateField, type Provenance } from "../../contracts.ts";
+import type { GameReleaseCandidate } from "../../game-candidates.ts";
+import type { IgdbGame, IgdbRelease } from "./schemas.ts";
 import {
   inferGameReleaseStatus,
   mapProvidedStatus,
   normalizeReleaseDate,
   releaseDateField,
-} from "../../normalization/dates.js";
-import { clean, identity, known, missing, timestamp } from "./values.js";
+} from "../../normalization/dates.ts";
+import { clean, identity, known, missing, timestamp } from "./values.ts";
 
 type ReleaseDate = Extract<
   GameReleaseCandidate["date"],
   { state: "known" }
 >["value"];
 type ReleaseStatus = Extract<
-  import("../../contracts.js").TitleCandidate,
+  import("../../contracts.ts").TitleCandidate,
   { type: "GAME" }
 >["metadata"]["releaseStatus"];
 export function releaseDate(

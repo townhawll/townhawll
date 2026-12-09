@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { providerIdentitySchema } from "./identity.js";
+import { providerIdentitySchema } from "./identity.ts";
 
 const text = z.string().trim().min(1);
 const count = z.number().int().nonnegative();
@@ -84,11 +84,18 @@ export const certificationSchema = z.strictObject({
   languageCode: language.nullable().optional(),
 });
 
+export const ageRatingBucketSchema = z.enum(["3+", "7+", "13+", "16+", "18+"]);
 export const ageRatingSelectionSchema = z.strictObject({
-  normalizedAgeRating: z.enum(["All ages", "7+", "13+", "16+", "18+"]),
-  effectiveCertification: text,
-  effectiveCertificationSystem: text,
+  // Upgrade legacy saved candidates on read; never reinterpret raw certifications.
+  normalizedAgeRating: z.preprocess(
+    (value) => (value === "All ages" ? "3+" : value),
+    ageRatingBucketSchema,
+  ),
+  effectiveCertification: text.nullable(),
+  effectiveCertificationSystem: text.nullable(),
   effectiveCertificationCountry: country.nullable(),
+  source: z.enum(["AUTOMATIC", "MANUAL"]).optional(),
+  reviewRecommended: z.boolean().optional(),
 });
 
 const mediaOwnerSchema = z
@@ -122,18 +129,23 @@ const mediaOwnerSchema = z
   });
 
 /** Source references only. No selection, object key, transformation or activation state. */
+export const mediaPurposeSchema = z.enum([
+  "POSTER",
+  "HERO_ART",
+  "PERSON_IMAGE",
+]);
+
 export const mediaCandidateSchema = z
   .strictObject({
     owner: mediaOwnerSchema,
     // Null means selection has not assigned a persistent media purpose yet.
-    purpose: z.enum(["POSTER", "HERO_ART", "PERSON_IMAGE", "LOGO"]).nullable(),
+    purpose: mediaPurposeSchema.nullable(),
     sourceType: z.enum([
       "POSTER",
       "BACKDROP",
       "ARTWORK",
       "COVER",
       "PROFILE",
-      "LOGO",
       "SCREENSHOT",
     ]),
     providerAssetId: text.nullable(),
@@ -153,7 +165,7 @@ export const mediaCandidateSchema = z
         ? ["PERSON_IMAGE"]
         : value.owner.kind === "SEASON"
           ? ["POSTER"]
-          : ["POSTER", "HERO_ART", "LOGO"];
+          : ["POSTER", "HERO_ART"];
     if (
       value.purpose === null
         ? value.owner.kind !== "TITLE"
@@ -254,6 +266,10 @@ const gameSchema = z.strictObject({
     "OTHER",
   ]),
   primaryLanguageCode: candidateFieldSchema(language),
+  // Optional for existing stored editorial documents generated before audio support.
+  audioLanguageCodes: candidateFieldSchema(
+    z.array(language).max(200),
+  ).optional(),
   modes: candidateFieldSchema(
     z.array(
       z.enum(["SINGLE_PLAYER", "MULTIPLAYER", "CO_OP", "MMO", "SPLIT_SCREEN"]),

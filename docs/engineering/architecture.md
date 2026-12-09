@@ -26,8 +26,9 @@ TownHawll combines entertainment discovery, ratings/reviews, personal libraries,
 collections, and selected title intelligence in one product.
 
 - **Games:** `/games`, with canonical title pages at `/games/[slug]`.
-- **Screen:** movies and shows share `/screen` and `/screen/[slug]`. They remain
-  distinct data types; do not create separate top-level movie/show applications.
+- **Screen:** movies and series share discovery at `/screen`; canonical title
+  URLs use `/movies/[slug]` and `/series/[slug]` within the same public
+  application.
 - Browse, search, profiles, collections, and libraries are shared systems.
 - Onboarding preferences change defaults and personalization, not permissions.
 - Spoiler protection is the default. Private moderation and account information
@@ -148,8 +149,9 @@ specification. Use the page maps for destination semantics.
 
 The repository currently contains apps/web, apps/admin, packages/db,
 packages/config, and the shared TypeScript and ESLint configuration packages.
-Worker and product-domain packages remain deferred until their implementation
-steps need them.
+Concrete domain packages are added as features need them. Background consumers
+live in `apps/workers` and reuse shared AI, provider, database and cache
+services.
 
 See [locked monorepo structure][monorepo].
 
@@ -200,8 +202,9 @@ ERD.
   the TownHawll Title ID rather than provider-specific records.
 - ProviderMapping relates an internal entity to provider, provider entity type
   where needed, and external ID. One title may map to IGDB and Steam.
-- Internal generated IDs survive provider, mapping, and slug changes. Choose one
-  consistent strategy during bootstrap; CUID2 versus UUIDv7 is not locked here.
+- Internal generated IDs survive provider and mapping changes. Canonical title
+  slugs are allocated once from the reviewed title and original release year,
+  then remain stable when names or dates are corrected.
 - Enforce important uniqueness/integrity in PostgreSQL, including one review per
   user/title and appropriate provider-mapping/idempotency constraints.
 - Collections support Public, Private, and Unlisted visibility. Collection item
@@ -487,7 +490,7 @@ stored public catalogue/search/discovery,
 libraries/ratings/reviews/collections/profiles, selected
 enrichment/verification, moderation, and stabilization. Once imports are
 reliable, permanent catalogue ingestion continues alongside later product work.
-Use the linked build order for the full 28-step sequence.
+Use the linked build order for implementation sequencing.
 
 The following must not be silently converted into implementation assumptions:
 

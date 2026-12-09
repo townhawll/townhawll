@@ -25,8 +25,16 @@ jobs:
       DATABASE_URL: postgresql://townhawll:townhawll_dev@localhost:5433/townhawll_test
       REDIS_URL: redis://localhost:6379
       TOWNHAWLL_DB_INTEGRATION: "1"
+      TOWNHAWLL_WORKER_INTEGRATION: "1"
 
     services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s
+          --health-retries 10
       postgres:
         image: postgres:18-alpine
         env:
@@ -68,8 +76,26 @@ jobs:
       - name: Apply migrations to disposable test database
         run: pnpm --filter @townhawll/db exec prisma migrate deploy
 
+      - name: Create isolated databases for admin and Worker tests
+        # The last-Owner check and the Queue sweeps operate across their database.
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U townhawll -T townhawll_test townhawll_admin_test
+          docker exec ${{ job.services.postgres.id }} createdb -U townhawll -T townhawll_test townhawll_workers_test
+
       - name: Test
-        run: pnpm run test
+        run:
+          pnpm exec turbo run test --filter='!@townhawll/admin'
+          --filter='!@townhawll/workers'
+
+      - name: Test admin with isolated staff fixtures
+        env:
+          DATABASE_URL: postgresql://townhawll:townhawll_dev@localhost:5433/townhawll_admin_test
+        run: pnpm --filter @townhawll/admin test
+
+      - name: Test Workers with isolated queue fixtures
+        env:
+          DATABASE_URL: postgresql://townhawll:townhawll_dev@localhost:5433/townhawll_workers_test
+        run: pnpm --filter @townhawll/workers test
 
       - name: Build
         run: pnpm run build

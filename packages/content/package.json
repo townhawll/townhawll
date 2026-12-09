@@ -1,0 +1,117 @@
+{
+  "name": "@townhawll/content",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./catalogue-operations": {
+      "browser": null,
+      "default": "./src/catalogue-operations.ts"
+    },
+    "./catalogue-admin": {
+      "browser": null,
+      "default": "./src/catalogue-admin.ts"
+    },
+    "./catalogue-library": {
+      "browser": null,
+      "default": "./src/catalogue-library.ts"
+    },
+    "./catalogue-edit-contracts": "./src/catalogue-edit-contracts.ts",
+    "./catalogue-editor": {
+      "browser": null,
+      "default": "./src/catalogue-editor.ts"
+    },
+    "./public-catalogue": {
+      "browser": null,
+      "default": "./src/public-catalogue.ts"
+    },
+    "./public-discovery": {
+      "browser": null,
+      "default": "./src/public-discovery.ts"
+    },
+    "./catalogue-editor-media": {
+      "browser": null,
+      "default": "./src/catalogue-editor-media.ts"
+    },
+    "./catalogue-media": {
+      "workerd": "./src/catalogue-media.ts",
+      "browser": null,
+      "default": "./src/catalogue-media.ts"
+    },
+    "./editorial-repository": {
+      "browser": null,
+      "default": "./src/editorial/repository.ts"
+    },
+    "./taxonomy": "./src/taxonomy/index.ts",
+    "./taxonomy-repository": {
+      "workerd": "./src/taxonomy/repository.ts",
+      "browser": null,
+      "default": "./src/taxonomy/repository.ts"
+    },
+    "./title-slugs": "./src/title-slugs.ts",
+    "./title-slug-repository": {
+      "browser": null,
+      "default": "./src/title-slug-repository.ts"
+    },
+    ".": "./src/contracts.ts",
+    "./validation": {
+      "browser": null,
+      "default": "./src/validation.ts"
+    },
+    "./duplicates": "./src/duplicates.ts",
+    "./editorial-contracts": "./src/editorial/contracts.ts",
+    "./editorial": "./src/editorial/document.ts",
+    "./overview-guidance": "./src/editorial/overview-guidance.ts",
+    "./editorial-server": {
+      "browser": null,
+      "default": "./src/editorial/service.ts"
+    },
+    "./editorial-media": {
+      "browser": null,
+      "default": "./src/editorial/media.ts"
+    },
+    "./discovery-contracts": "./src/discovery-contracts.ts",
+    "./discovery": {
+      "browser": null,
+      "default": "./src/discovery.ts"
+    },
+    "./server": {
+      "browser": null,
+      "default": "./src/service.ts"
+    },
+    "./repository": {
+      "browser": null,
+      "default": "./src/repository.ts"
+    },
+    "./taxonomy-server": {
+      "browser": null,
+      "default": "./src/taxonomy/service.ts"
+    },
+    "./taxonomy-contracts": "./src/taxonomy/contracts.ts"
+  },
+  "dependencies": {
+    "@townhawll/audit": "workspace:*",
+    "@townhawll/auth": "workspace:*",
+    "@townhawll/cache": "workspace:*",
+    "@townhawll/config": "workspace:*",
+    "@townhawll/db": "workspace:*",
+    "@townhawll/integrations": "workspace:*",
+    "@townhawll/observability": "workspace:*",
+    "@townhawll/storage": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@townhawll/eslint-config": "workspace:*",
+    "@townhawll/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "townhawll-ai-development",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "NODE_ENV": "development",
+    "AI_EXECUTION_TIMEOUT_MS": "45000",
+    "AI_RECOVERY_BATCH_SIZE": "10",
+  },
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" },
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "AI_ENRICHMENT_QUEUE", "queue": "townhawll-ai-development" },
+      {
+        "binding": "CATALOGUE_MEDIA_QUEUE",
+        "queue": "townhawll-media-development",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "townhawll-ai-development",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 5,
+        "retry_delay": 30,
+        "max_concurrency": 2,
+        "dead_letter_queue": "townhawll-ai-development-dlq",
+      },
+      {
+        "queue": "townhawll-media-development",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 5,
+        "retry_delay": 20,
+        "max_concurrency": 2,
+        "dead_letter_queue": "townhawll-media-development-dlq",
+      },
+    ],
+  },
+  "triggers": {
+    "crons": ["*/2 * * * *", "*/5 * * * *", "0 * * * *", "15 3 * * *"],
+  },
+  "env": {
+    "staging": {
+      "name": "townhawll-ai-staging",
+      "workers_dev": true,
+      "vars": {
+        "NODE_ENV": "production",
+        "AI_EXECUTION_TIMEOUT_MS": "45000",
+        "AI_RECOVERY_BATCH_SIZE": "10",
+      },
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "ede04b7bdb634849afc3a25142b0953f" },
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "AI_ENRICHMENT_QUEUE", "queue": "townhawll-ai-staging" },
+          {
+            "binding": "CATALOGUE_MEDIA_QUEUE",
+            "queue": "townhawll-media-staging",
+          },
+        ],
+        "consumers": [
+          {
+            "queue": "townhawll-ai-staging",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+            "retry_delay": 30,
+            "max_concurrency": 2,
+            "dead_letter_queue": "townhawll-ai-staging-dlq",
+          },
+          {
+            "queue": "townhawll-media-staging",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+            "retry_delay": 20,
+            "max_concurrency": 2,
+            "dead_letter_queue": "townhawll-media-staging-dlq",
+          },
+        ],
+      },
+      "triggers": {
+        "crons": ["*/2 * * * *", "*/5 * * * *", "0 * * * *", "15 3 * * *"],
+      },
+    },
+    "production": {
+      "name": "townhawll-ai",
+      "workers_dev": false,
+      "vars": {
+        "NODE_ENV": "production",
+        "AI_EXECUTION_TIMEOUT_MS": "45000",
+        "AI_RECOVERY_BATCH_SIZE": "10",
+      },
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" },
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "AI_ENRICHMENT_QUEUE", "queue": "townhawll-ai" },
+          { "binding": "CATALOGUE_MEDIA_QUEUE", "queue": "townhawll-media" },
+        ],
+        "consumers": [
+          {
+            "queue": "townhawll-ai",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+            "retry_delay": 30,
+            "max_concurrency": 2,
+            "dead_letter_queue": "townhawll-ai-dlq",
+          },
+          {
+            "queue": "townhawll-media",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+            "retry_delay": 20,
+            "max_concurrency": 2,
+            "dead_letter_queue": "townhawll-media-dlq",
+          },
+        ],
+      },
+      "triggers": {
+        "crons": ["*/2 * * * *", "*/5 * * * *", "0 * * * *", "15 3 * * *"],
+      },
+    },
+  },
+}

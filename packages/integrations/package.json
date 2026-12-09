@@ -10,9 +10,17 @@
     "test": "vitest run"
   },
   "exports": {
+    "./cloudflare-queue": {
+      "workerd": "./src/cloudflare-queue.ts",
+      "browser": null,
+      "default": "./src/cloudflare-queue.ts"
+    },
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
+    "./markup-text": "./src/markup-text.ts",
+    "./media-urls": "./src/media-urls.ts",
+    "./media-source": "./src/media-source.ts",
     "./catalogue-candidates": "./src/catalogue-candidates.ts",
     "./game-candidates": "./src/game-candidates.ts",
     "./game-supplements": "./src/game-supplements.ts",
@@ -37,13 +45,20 @@
     "./config": {
       "browser": null,
       "default": "./src/config.ts"
-    }
+    },
+    "./groq": {
+      "workerd": "./src/providers/groq/index.ts",
+      "browser": null,
+      "default": "./src/providers/groq/index.ts"
+    },
+    "./groq-contracts": "./src/providers/groq/contracts.ts"
   },
   "dependencies": {
     "@townhawll/config": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "htmlparser2": "catalog:",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@townhawll/cache": "workspace:*"
   },
   "devDependencies": {
     "@townhawll/eslint-config": "workspace:*",

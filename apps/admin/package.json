@@ -14,8 +14,12 @@
   },
   "dependencies": {
     "@sentry/nextjs": "catalog:",
+    "@townhawll/ai": "workspace:*",
+    "@townhawll/audit": "workspace:*",
     "@townhawll/auth": "workspace:*",
     "@townhawll/config": "workspace:*",
+    "@townhawll/content": "workspace:*",
+    "@townhawll/integrations": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "@townhawll/ui": "workspace:*",
     "lucide-react": "catalog:",
@@ -31,6 +35,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "eslint": "catalog:",
+    "happy-dom": "21.0.4",
     "postcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -1,21 +1,45 @@
-import type { TitleDetailsCandidate } from "../catalogue-candidates.js";
-import type { TitleCandidate } from "../contracts.js";
-import { sourceState, type SelectionContext } from "./common.js";
-import type { CatalogueRecommendations } from "./contracts.js";
+import type { TitleDetailsCandidate } from "../catalogue-candidates.ts";
+import type { TitleCandidate } from "../contracts.ts";
+import { sourceState, type SelectionContext } from "./common.ts";
+import type { CatalogueRecommendations } from "./contracts.ts";
 import {
   validateSelectionEvidence,
   validateSelectionPolicy,
   type SelectionEvidence,
   type SelectionPolicy,
-} from "./evidence.js";
-import { rankMediaCandidates } from "./media.js";
-import { rankVideoCandidates } from "./videos.js";
+} from "./evidence.ts";
+import { rankMediaCandidates } from "./media.ts";
+import { rankVideoCandidates } from "./videos.ts";
 
-export * from "./contracts.js";
-export * from "./evidence.js";
-export { rankMediaCandidates } from "./media.js";
-export { rankVideoCandidates, classifyVideoLabel } from "./videos.js";
-export type { SelectionContext } from "./common.js";
+export * from "./contracts.ts";
+export * from "./evidence.ts";
+export { rankMediaCandidates, isSupportedMediaSource } from "./media.ts";
+export {
+  rankVideoCandidates,
+  classifyVideoLabel,
+  isSeasonPromotion,
+  providerVideoTitleConflict,
+} from "./videos.ts";
+export type { SelectionContext } from "./common.ts";
+
+export function assessedTitleLogoKeys(
+  recommendations?: CatalogueRecommendations,
+) {
+  const keys = new Set<string>();
+  if (recommendations) {
+    for (const group of [recommendations.poster, recommendations.hero]) {
+      for (const assessment of [
+        group.recommended,
+        ...group.alternatives,
+        ...group.rejected,
+      ]) {
+        if (assessment?.visualSignals?.composition === "LOGO_CARD")
+          keys.add(assessment.key);
+      }
+    }
+  }
+  return keys;
+}
 
 export function selectionContext(title: TitleCandidate): SelectionContext {
   const language =

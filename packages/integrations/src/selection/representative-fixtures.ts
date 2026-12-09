@@ -1,18 +1,18 @@
-import { known, missing } from "../candidate-fields.js";
-import type { TitleDetailsCandidate } from "../catalogue-candidates.js";
-import { mediaCandidateSchema, videoCandidateSchema } from "../contracts.js";
-import { normalizeGame } from "../providers/igdb/normalize.js";
-import { gameSchema } from "../providers/igdb/schemas.js";
-import { movie, series } from "../providers/tmdb/fixtures.js";
-import { normalizeTitle } from "../providers/tmdb/normalize.js";
-import { movieSchema, seriesSchema } from "../providers/tmdb/schemas.js";
+import { known, missing } from "../candidate-fields.ts";
+import type { TitleDetailsCandidate } from "../catalogue-candidates.ts";
+import { mediaCandidateSchema, videoCandidateSchema } from "../contracts.ts";
+import { normalizeGame } from "../providers/igdb/normalize.ts";
+import { gameSchema } from "../providers/igdb/schemas.ts";
+import { movie, series } from "../providers/tmdb/fixtures.ts";
+import { normalizeTitle } from "../providers/tmdb/normalize.ts";
+import { movieSchema, seriesSchema } from "../providers/tmdb/schemas.ts";
 import {
   mediaCandidateKey,
   visualSignalsSchema,
   videoCandidateKey,
   type SelectionEvidence,
-} from "./evidence.js";
-import { instant } from "./fixtures.js";
+} from "./evidence.ts";
+import { instant } from "./fixtures.ts";
 import recorded from "./fixtures/representative-media.json" with { type: "json" };
 
 export type RepresentativeFixture = {

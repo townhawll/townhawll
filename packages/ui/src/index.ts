@@ -2,6 +2,11 @@ export { Badge, badgeVariants, type BadgeProps } from "./components/badge";
 export { Avatar, type AvatarProps } from "./components/avatar";
 export { Button, buttonVariants, type ButtonProps } from "./components/button";
 export { Checkbox } from "./components/checkbox";
+export {
+  Select,
+  type SelectProps,
+  type SelectOption,
+} from "./components/select";
 export { Input } from "./components/input";
 export {
   ImageUploader,

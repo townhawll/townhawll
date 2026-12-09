@@ -1,4 +1,5 @@
-export type HttpProvider = "TMDB" | "IGDB" | "STEAM" | "TWITCH";
+export type HttpProvider =
+  "TMDB" | "IGDB" | "STEAM" | "TWITCH" | "GROQ" | "CLOUDFLARE_QUEUES";
 export type ProviderErrorCode =
   | "HTTP"
   | "NETWORK"

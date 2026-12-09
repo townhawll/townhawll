@@ -4,8 +4,8 @@ import {
   capacityMb,
   parseSystemRequirement,
   requirementsText,
-} from "./requirements.js";
-import { windowsMinimum } from "./fixtures.js";
+} from "./requirements.ts";
+import { windowsMinimum } from "./fixtures.ts";
 
 describe("Steam requirements text extraction", () => {
   it("decodes entities, keeps readable layout and preserves original HTML exactly", () => {
@@ -56,6 +56,40 @@ describe("Steam requirements text extraction", () => {
 });
 
 describe("Steam structured requirement parsing", () => {
+  it("keeps the conditional Dear Esther memory requirement and parses the hard-drive and OS fields", () => {
+    const result = parseSystemRequirement(
+      "<strong>Minimum:</strong><br><ul><li><strong>OS *:</strong>Microsoft Windows XP / Vista / Vista64</li><li><strong>Memory:</strong>1GB XP / 2GB Vista</li><li><strong>Hard Drive:</strong>2 GB HD space</li></ul>",
+    );
+    expect(result).toMatchObject({
+      os: "Microsoft Windows XP / Vista / Vista64",
+      storageMb: 2048,
+      ramMb: null,
+      additionalNotes: "Memory: 1GB XP / 2GB Vista\nStorage: 2 GB HD space",
+    });
+    expect(capacityMb("at least 1.5 GiB RAM", "ramMb")).toBe(1536);
+    expect(capacityMb("2 GB of available hard drive space", "storageMb")).toBe(
+      2048,
+    );
+    expect(
+      capacityMb(
+        "2 GB of available hard drive space if textures are enabled",
+        "storageMb",
+      ),
+    ).toBeNull();
+  });
+  it("parses explicit unusual disk units and retains the disk type", () => {
+    expect(
+      parseSystemRequirement("<p>Storage: 60 SSD GB available space</p>"),
+    ).toMatchObject({
+      storageMb: 61440,
+      additionalNotes: "Storage: 60 SSD GB available space",
+    });
+    expect(
+      parseSystemRequirement("<p>Hard Disk Space: 2 GB HD space</p>")
+        ?.storageMb,
+    ).toBe(2048);
+    expect(capacityMb("60 SSD GB or 40 HDD GB", "storageMb")).toBeNull();
+  });
   it("extracts labeled OS/CPU/GPU/RAM/storage/DirectX without confusing VRAM and RAM", () => {
     expect(parseSystemRequirement(windowsMinimum)).toMatchObject({
       os: "Windows 10 64-bit",

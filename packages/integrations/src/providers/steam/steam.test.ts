@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { CandidateField } from "../../contracts.js";
-import { gameDetailsCandidateSchema } from "../../game-candidates.js";
-import { gameSupplementCandidateSchema } from "../../game-supplements.js";
+import type { CandidateField } from "../../contracts.ts";
+import { gameDetailsCandidateSchema } from "../../game-candidates.ts";
+import { gameSupplementCandidateSchema } from "../../game-supplements.ts";
 import {
   steamAppIdentitySchema,
   type SteamAppIdentity,
-} from "../../identity.js";
-import { game as igdbGame } from "../igdb/fixtures.js";
-import { normalizeGame } from "../igdb/normalize.js";
-import { gameSchema } from "../igdb/schemas.js";
-import { app, instant } from "./fixtures.js";
-import { createSteamAdapter } from "./index.js";
-import type { SteamClientOptions } from "./client.js";
+} from "../../identity.ts";
+import { game as igdbGame } from "../igdb/fixtures.ts";
+import { normalizeGame } from "../igdb/normalize.ts";
+import { gameSchema } from "../igdb/schemas.ts";
+import { app, instant } from "./fixtures.ts";
+import { createSteamAdapter } from "./index.ts";
+import type { SteamClientOptions } from "./client.ts";
 
 const identity: SteamAppIdentity = {
   provider: "STEAM",
@@ -70,9 +70,17 @@ describe("Steam Store adapter", () => {
         appids: "620",
         cc: "GB",
         l: "english",
-        filters: "basic,platforms",
+        filters: "basic,platforms,release_date",
       });
-      return { "620": { success: true, data: app } };
+      return {
+        "620": {
+          success: true,
+          data: {
+            ...app,
+            release_date: { date: "Apr 18, 2011", coming_soon: false },
+          },
+        },
+      };
     });
     const result = await adapter.getAppDetails(identity, { countryCode: "GB" });
     expect(result).toMatchObject({
@@ -81,6 +89,10 @@ describe("Steam Store adapter", () => {
       sourceAppType: "game",
       requestedCountryCode: "GB",
       requestedLanguageCode: "en",
+      sourceRelease: {
+        value: { label: "Apr 18, 2011", comingSoon: false },
+        provenance: { identity },
+      },
       provenance: { fetchedAt: instant, sourceUpdatedAt: null },
     });
     expect(result?.provenance.sourceUrl).toBe(
@@ -494,5 +506,29 @@ describe("optional Steam enrichment", () => {
       adapter.enrichGame(candidate(), { signal: AbortSignal.abort() }),
     ).rejects.toMatchObject({ code: "CANCELLED" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it("propagates in-flight enrichment cancellation instead of hiding it as an unavailable supplement", async () => {
+    const controller = new AbortController();
+    const logger = { warn: vi.fn() };
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("cancelled", "AbortError")),
+            { once: true },
+          );
+          controller.abort("private caller context");
+        }),
+    );
+    const original = candidate();
+    const before = structuredClone(original);
+    const adapter = createSteamAdapter({}, { fetch, logger });
+    await expect(
+      adapter.enrichGame(original, { signal: controller.signal }),
+    ).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(original).toEqual(before);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 });

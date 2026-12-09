@@ -1,0 +1,1283 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { providerMappingKey } from "@townhawll/integrations/identity";
+import { mediaCandidateKey } from "@townhawll/integrations/selection";
+import type { MediaCandidate } from "@townhawll/integrations/contracts";
+import { staffFixture } from "../fixtures.ts";
+import {
+  mutateCatalogueTitle,
+  readCatalogueEditor,
+  searchCatalogueEntities,
+} from "../catalogue-editor.ts";
+import { createEditorialService } from "./service.ts";
+import { createEditorialRepository } from "./repository.ts";
+import { contributorHandoff } from "./contributors.fixtures.ts";
+import { searchCatalogueFranchises } from "./franchise-discovery.ts";
+import { reserveSelectedArtwork } from "../catalogue-media.ts";
+import { executeCatalogueMediaAction } from "../catalogue-editor-media.ts";
+import { handoff } from "./fixtures.ts";
+import {
+  editPersonBiography,
+  editorialField,
+  missing,
+  values,
+} from "./document.ts";
+
+const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
+if (enabled) {
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  if (
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    !url.pathname.endsWith("_test")
+  )
+    throw new Error("Use a disposable local PostgreSQL test database.");
+}
+const externalId = () => String(randomInt(1000000, 2000000000));
+let db: typeof import("@townhawll/db").db;
+let repository: ReturnType<typeof createEditorialRepository>;
+async function setup() {
+  const user = await db.user.create({
+    data: { email: `${randomUUID()}@example.test`, emailVerified: new Date() },
+  });
+  const staff = staffFixture(user.id, ["CONTENT_EDITOR"]);
+  const service = createEditorialService({
+    requireStaff: () => Promise.resolve(staff),
+    repository,
+    rateLimit: () =>
+      Promise.resolve({ allowed: true, remaining: 100, retryAfterSeconds: 0 }),
+  });
+  return { staff, service };
+}
+
+describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
+  beforeAll(async () => {
+    ({ db } = await import("@townhawll/db"));
+    repository = createEditorialRepository(db);
+    await db.$connect();
+  });
+  afterAll(async () => {
+    await db?.$disconnect();
+  });
+
+  it("saves an explicitly chosen manual franchise and rejects concurrent normalized name duplicates", async () => {
+    const { staff, service } = await setup();
+    const suffix = externalId();
+    const name = `Universe ${suffix}`;
+    const variant = `UNIVERSE-${suffix}`;
+    async function prepare(franchiseName: string) {
+      const source = handoff("MOVIE", externalId());
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const saved = await repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 7,
+          edits: {
+            ...draft.document.edits,
+            manualFranchises: [
+              { name: franchiseName, type: "SHARED_UNIVERSE" },
+            ],
+            changes: {
+              title: {
+                isAnime: editorialField(
+                  false,
+                  source.candidate.title.mappings[0]!,
+                ),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      expect(
+        (await repository.get(staff, draft.id)).document.edits.manualFranchises,
+      ).toEqual([{ name: franchiseName, type: "SHARED_UNIVERSE" }]);
+      const ready = await service.review(
+        { action: "review", id: draft.id, revision: saved.revision },
+        randomUUID(),
+      );
+      expect(ready.review.ready).toBe(true);
+      return { action: "submit", id: draft.id, revision: ready.draft.revision };
+    }
+    const requests = [await prepare(name), await prepare(variant)];
+    const results = await Promise.allSettled(
+      requests.map((input) => service.submit(input, randomUUID())),
+    );
+    const winner = results.find((result) => result.status === "fulfilled");
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { code: "FRANCHISE_NAME_EXISTS" },
+    });
+    const matches = await searchCatalogueFranchises(db, name);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.type).toBe("SHARED_UNIVERSE");
+    expect(await searchCatalogueFranchises(db, variant)).toEqual(matches);
+    expect(
+      await db.titleFranchise.findMany({
+        where: { franchiseId: matches[0]!.id },
+      }),
+    ).toEqual([{ franchiseId: matches[0]!.id, titleId: winner!.value.id }]);
+    expect(
+      await db.franchiseProviderMapping.count({
+        where: { franchiseId: matches[0]!.id },
+      }),
+    ).toBe(0);
+    await expect(prepare(name)).rejects.toMatchObject({
+      code: "FRANCHISE_NAME_EXISTS",
+    });
+  });
+
+  it("reserves hero, season and shared-person profiles without replacing an existing portrait", async () => {
+    const title = await db.title.create({
+      data: {
+        title: "Artwork profile fixture",
+        slug: randomUUID(),
+        type: "SERIES",
+        series: { create: {} },
+      },
+    });
+    const season = await db.season.create({
+      data: { seriesTitleId: title.id, seasonNumber: 1, name: "Season 1" },
+    });
+    const person = await db.person.create({
+      data: { name: "Shared artwork fixture" },
+    });
+    const base = "https://image.tmdb.org/t/p/original/";
+    await db.$transaction(async (tx) => {
+      await reserveSelectedArtwork(tx, {
+        titleId: title.id,
+        purpose: "HERO_ART",
+        sourceType: "BACKDROP",
+        providerSourceUrl: base + "hero.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        seasonId: season.id,
+        purpose: "POSTER",
+        sourceType: "POSTER",
+        providerSourceUrl: base + "season.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerSourceUrl: base + "portrait.jpg",
+      });
+      await reserveSelectedArtwork(tx, {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerSourceUrl: base + "different-portrait.jpg",
+      });
+    });
+    const rows = await db.mediaAssetVersion.findMany({
+      where: {
+        asset: {
+          OR: [
+            { titleId: title.id },
+            { seasonId: season.id },
+            { personId: person.id },
+          ],
+        },
+      },
+      orderBy: { processingProfile: "asc" },
+      select: { processingProfile: true, providerSourceUrl: true },
+    });
+    expect(rows).toEqual([
+      { processingProfile: "hero", providerSourceUrl: base + "hero.jpg" },
+      {
+        processingProfile: "portrait",
+        providerSourceUrl: base + "portrait.jpg",
+      },
+      { processingProfile: "poster", providerSourceUrl: base + "season.jpg" },
+    ]);
+  });
+
+  it("rejects a provider identity that enters the catalogue after final review", async () => {
+    const { staff, service } = await setup();
+    const source = handoff("MOVIE", externalId());
+    const provider = source.candidate.title.mappings[0]!;
+    const { draft } = await repository.create(staff, source, randomUUID());
+    const saved = await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: draft.revision,
+        currentStep: 7,
+        edits: {
+          ...draft.document.edits,
+          changes: { title: { isAnime: editorialField(false, provider) } },
+        },
+      },
+      randomUUID(),
+    );
+    const checked = await service.review(
+      { action: "review", id: draft.id, revision: saved.revision },
+      randomUUID(),
+    );
+    expect(checked.review.errors).toEqual([]);
+    const identity = providerMappingKey(source.candidate.title.identity);
+    const existing = await db.title.create({
+      data: {
+        type: "MOVIE",
+        title: "Existing movie",
+        slug: `existing-movie-${externalId()}-2020`,
+        movie: { create: {} },
+        providerMappings: { create: identity },
+      },
+    });
+    await expect(
+      service.submit(
+        { action: "submit", id: draft.id, revision: checked.draft.revision },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "IMPORT_DUPLICATE" });
+    expect(
+      await db.titleProviderMapping.findUnique({
+        where: { provider_providerId: identity },
+      }),
+    ).toMatchObject({ titleId: existing.id });
+    expect(
+      await db.editorialImportDraft.findUnique({ where: { id: draft.id } }),
+    ).toMatchObject({ importedTitleId: null });
+  });
+
+  it("rolls back an ambiguous franchise and retries after an explicit resolution", async () => {
+    const { staff, service } = await setup();
+    const source = handoff("MOVIE", externalId());
+    const provider = source.candidate.title.mappings[0]!;
+    const franchise = await db.franchise.create({
+      data: { name: `Unmapped franchise ${externalId()}` },
+    });
+    const group = {
+      identity: {
+        provider: "TMDB",
+        entity: "collection",
+        id: externalId(),
+      } as const,
+      name: franchise.name,
+      provenance: provider,
+    };
+    source.candidate.franchises = editorialField([group], provider);
+    const { draft } = await repository.create(staff, source, randomUUID());
+    const edits = {
+      ...draft.document.edits,
+      changes: {
+        ...draft.document.edits.changes,
+        title: { isAnime: editorialField(false, provider) },
+        franchises: editorialField([group], provider),
+      },
+    };
+    const saved = await repository.save(
+      staff,
+      { id: draft.id, revision: draft.revision, currentStep: 7, edits },
+      randomUUID(),
+    );
+    const checked = await service.review(
+      { action: "review", id: draft.id, revision: saved.revision },
+      randomUUID(),
+    );
+    expect(checked.review.errors).toEqual([]);
+    const before = await db.title.count();
+    await expect(
+      service.submit(
+        { action: "submit", id: draft.id, revision: checked.draft.revision },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "IMPORT_RELATION_CONFLICT" });
+    expect(await db.title.count()).toBe(before);
+    expect(
+      await db.catalogueImportOperation.count({
+        where: {
+          provider: source.candidate.title.identity.provider,
+          providerEntity: source.candidate.title.identity.entity,
+          providerExternalId: source.candidate.title.identity.id,
+        },
+      }),
+    ).toBe(0);
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          action: "catalogue.import.submission_failed",
+          targetId: draft.id,
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await db.titleProviderMapping.findUnique({
+        where: {
+          provider_providerId: providerMappingKey(
+            source.candidate.title.identity,
+          ),
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await db.editorialImportDraft.findUnique({ where: { id: draft.id } }),
+    ).toMatchObject({
+      importedTitleId: null,
+      revision: checked.draft.revision,
+    });
+    const resolved = await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: checked.draft.revision,
+        currentStep: 7,
+        edits: {
+          ...edits,
+          catalogueFranchises: [{ id: franchise.id, name: franchise.name }],
+          changes: {
+            ...edits.changes,
+            franchises: editorialField([], provider),
+          },
+        },
+      },
+      randomUUID(),
+    );
+    const ready = await service.review(
+      { action: "review", id: draft.id, revision: resolved.revision },
+      randomUUID(),
+    );
+    expect(ready.review.errors).toEqual([]);
+    const result = await service.submit(
+      { action: "submit", id: draft.id, revision: ready.draft.revision },
+      randomUUID(),
+    );
+    expect(
+      await db.titleFranchise.findMany({ where: { titleId: result.id } }),
+    ).toMatchObject([{ franchiseId: franchise.id }]);
+  });
+
+  it("writes the approved movie graph exactly once and protects existing people", async () => {
+    const { staff, service } = await setup();
+    const directorId = externalId(),
+      actorId = externalId(),
+      unfeaturedId = externalId();
+    const existing = await db.person.create({
+      data: {
+        name: "Existing director",
+        biography: "Protected canonical biography.",
+        mappings: {
+          create: { provider: "TMDB", providerPersonId: directorId },
+        },
+      },
+    });
+    const otherTitle = await db.title.create({
+      data: {
+        title: "Shared director fixture",
+        slug: `shared-director-${externalId()}`,
+        type: "MOVIE",
+        credits: {
+          create: { personId: existing.id, type: "CREW", job: "Director" },
+        },
+      },
+    });
+    const source = contributorHandoff(
+      "MOVIE",
+      [
+        { id: directorId, job: "Director" },
+        { id: actorId, job: null, type: "CAST", order: 3, character: "Hero" },
+        { id: actorId, job: null, type: "CAST", order: 4, character: "Double" },
+        { id: actorId, job: "Writer" },
+        { id: unfeaturedId, job: "Sound" },
+      ],
+      externalId(),
+    );
+    const provider = source.candidate.title.mappings[0]!;
+    const actor = source.candidate.people[1]!;
+    actor.birthday = editorialField("1985-06-23", actor.provenance);
+    actor.placeOfBirth = editorialField(
+      "London, United Kingdom",
+      actor.provenance,
+    );
+    source.candidate.title.overview = editorialField(
+      "Original, unselected provider overview.",
+      provider,
+    );
+    source.candidate.people[2]!.biography = editorialField(
+      "Unaccepted provider biography.",
+      source.candidate.people[2]!.provenance,
+    );
+    const portrait = (index: number): MediaCandidate => {
+      const person = source.candidate.people[index]!;
+      return {
+        owner: { kind: "PERSON", identity: person.identity },
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+        providerAssetId: `/${person.identity.id}.jpg`,
+        sourceUrl: `https://image.tmdb.org/t/p/original/${person.identity.id}.jpg`,
+        width: 640,
+        height: 960,
+        languageCode: null,
+        provenance: person.provenance,
+      };
+    };
+    for (const index of [1, 2]) {
+      const person = source.candidate.people[index]!;
+      person.media = editorialField([portrait(index)], person.provenance);
+    }
+    const franchise = {
+      identity: {
+        provider: "TMDB",
+        entity: "collection",
+        id: externalId(),
+      } as const,
+      name: `Film series ${source.candidate.title.identity.id}`,
+      type: "SERIES" as const,
+      provenance: provider,
+    };
+    source.candidate.franchises = editorialField([franchise], provider);
+    const image = (id: string): MediaCandidate => ({
+      owner: { kind: "TITLE", identity: source.candidate.title.identity },
+      purpose: "POSTER",
+      sourceType: "POSTER",
+      providerAssetId: `/${id}.jpg`,
+      sourceUrl: `https://image.tmdb.org/t/p/original/${id}.jpg`,
+      width: 800,
+      height: 1200,
+      languageCode: "en",
+      provenance: provider,
+    });
+    const selectedPoster = image("selected");
+    source.candidate.title.media = editorialField(
+      [selectedPoster, image("unselected")],
+      provider,
+    );
+    const watchProvider = await db.watchProvider.upsert({
+      where: { provider_providerId: { provider: "TMDB", providerId: "8" } },
+      update: {},
+      create: { name: "Netflix", provider: "TMDB", providerId: "8" },
+    });
+    const genre = await db.genre.findFirstOrThrow({
+      where: { stableId: "genres:drama" },
+    });
+    const keyword = await db.keyword.findFirstOrThrow({
+      where: {
+        status: "ACTIVE",
+        mediaTypes: { has: "MOVIE" },
+        requiresAnimeEvidence: false,
+      },
+      select: { stableId: true, id: true },
+    });
+    const { draft } = await repository.create(staff, source, randomUUID());
+    const title = `Reviewed Movie ${externalId()}`;
+    const edits = {
+      ...draft.document.edits,
+      canonical: { ...draft.document.edits.canonical, title },
+      overviewSelection: { source: "CUSTOM" as const, operationId: null },
+      featuredCast: [source.candidate.people[1]!.identity],
+      featuredCrew: [source.candidate.people[0]!.identity],
+      selectedMedia: [
+        { key: mediaCandidateKey(selectedPoster), purpose: "POSTER" as const },
+        {
+          key: mediaCandidateKey(portrait(2)),
+          purpose: "PERSON_IMAGE" as const,
+        },
+      ],
+      customVideos: [
+        {
+          platform: "YouTube" as const,
+          externalKey: "abcdefghijk",
+          label: "Reviewed trailer",
+          type: "TRAILER" as const,
+        },
+      ],
+      selectedVideos: ["YouTube:abcdefghijk"],
+      primaryVideoKey: "YouTube:abcdefghijk",
+      manualWatchProviders: [
+        {
+          watchProviderId: watchProvider.id,
+          regionCode: "IN",
+          accessType: "SUBSCRIPTION" as const,
+          watchUrl: "https://www.netflix.com/title/81000000",
+        },
+      ],
+      changes: {
+        ...draft.document.edits.changes,
+        title: {
+          isAnime: editorialField(false, provider),
+          overview: editorialField("Approved editorial overview.", provider),
+        },
+        franchises: editorialField([franchise], provider),
+      },
+      canonicalTaxonomy: {
+        ...draft.document.edits.canonicalTaxonomy,
+        genreIds: [genre.stableId!],
+        keywordIds: [keyword.stableId!],
+        keywordEvidence: [],
+      },
+    };
+    const withBio = editPersonBiography(
+      edits as typeof draft.document.edits,
+      {
+        ...actor,
+        name: "Corrected actor name",
+        birthday: editorialField("1986-07-24", actor.provenance),
+        placeOfBirth: editorialField(
+          "Manchester, United Kingdom",
+          actor.provenance,
+        ),
+      },
+      "Approved new actor biography.",
+    );
+    const saved = await repository.save(
+      staff,
+      {
+        id: draft.id,
+        revision: draft.revision,
+        currentStep: 5,
+        edits: withBio,
+      },
+      randomUUID(),
+    );
+    const { revision } = await repository.biography(
+      staff,
+      {
+        id: draft.id,
+        revision: saved.revision,
+        identity: actor.identity,
+        decision: "ACCEPTED",
+      },
+      randomUUID(),
+    );
+    const checked = await service.review(
+      { action: "review", id: draft.id, revision },
+      randomUUID(),
+    );
+    expect(checked.review.errors).toEqual([]);
+    const intent = {
+      action: "submit",
+      id: draft.id,
+      revision: checked.draft.revision,
+    };
+    expect((await repository.list(staff)).map(({ id }) => id)).toContain(
+      draft.id,
+    );
+    const other = await setup();
+    await expect(
+      other.service.submit(intent, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      service.submit(
+        { ...intent, revision: intent.revision - 1 },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await db.person.update({
+      where: { id: existing.id },
+      data: { biography: null },
+    });
+    await expect(service.submit(intent, randomUUID())).rejects.toMatchObject({
+      code: "NOT_READY",
+    });
+    await db.person.update({
+      where: { id: existing.id },
+      data: { biography: existing.biography },
+    });
+    const [first, second] = await Promise.all([
+      service.submit(intent, randomUUID()),
+      service.submit(intent, randomUUID()),
+    ]);
+    expect(second).toEqual(first);
+    expect((await repository.list(staff)).map(({ id }) => id)).not.toContain(
+      draft.id,
+    );
+    expect((await repository.get(staff, draft.id)).importedTitle).toEqual(
+      first,
+    );
+    const persisted = await db.title.findUniqueOrThrow({
+      where: { id: first.id },
+      include: {
+        movie: true,
+        series: true,
+        game: true,
+        genres: true,
+        keywords: true,
+        franchises: { include: { franchise: true } },
+        credits: { include: { person: true } },
+        importOperations: true,
+      },
+    });
+    expect(persisted).toMatchObject({
+      title,
+      overview: "Approved editorial overview.",
+      type: "MOVIE",
+      publicationStatus: "DRAFT",
+      reviewStatus: "APPROVED",
+      primaryReleaseDate: null,
+      partialReleaseDate: { precision: "YEAR", year: 2020 },
+      movie: { status: "UNKNOWN" },
+      series: null,
+      game: null,
+      genres: [{ genreId: genre.id }],
+      keywords: [{ keywordId: keyword.id }],
+      franchises: [{ franchise: { name: franchise.name, type: "SERIES" } }],
+      importOperations: [{ status: "SUCCEEDED", attemptCount: 1 }],
+    });
+    expect(persisted.credits).toHaveLength(3);
+    expect(
+      persisted.credits.find((credit) => credit.job === "Director"),
+    ).toMatchObject({
+      type: "CREW",
+      job: "Director",
+      personId: existing.id,
+      featuredOrder: 0,
+      person: { biography: existing.biography },
+    });
+    expect(
+      persisted.credits.find((credit) => credit.characterName === "Hero"),
+    ).toMatchObject({
+      type: "CAST",
+      characterName: "Hero",
+      displayOrder: 3,
+      featuredOrder: 0,
+      person: {
+        biography: "Approved new actor biography.",
+        name: "Corrected actor name",
+        birthday: new Date("1986-07-24"),
+        placeOfBirth: "Manchester, United Kingdom",
+      },
+    });
+    expect(
+      persisted.credits.find((credit) => credit.characterName === "Double"),
+    ).toMatchObject({
+      type: "CAST",
+      displayOrder: 4,
+      featuredOrder: null,
+    });
+    expect(
+      persisted.credits.some(
+        (credit) => credit.job === "Sound" || credit.job === "Writer",
+      ),
+    ).toBe(false);
+    expect(
+      await db.personProviderMapping.findUnique({
+        where: {
+          provider_providerPersonId: {
+            provider: "TMDB",
+            providerPersonId: unfeaturedId,
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await db.mediaAsset.findMany({
+        where: {
+          providerAssetId: {
+            in: [portrait(1).providerAssetId!, portrait(2).providerAssetId!],
+          },
+        },
+        select: {
+          providerAssetId: true,
+          versions: { select: { processingProfile: true } },
+        },
+      }),
+    ).toEqual([
+      {
+        providerAssetId: portrait(1).providerAssetId,
+        versions: [{ processingProfile: "portrait" }],
+      },
+    ]);
+    expect(
+      (await repository.get(staff, draft.id)).document.source.people.map(
+        ({ identity }) => identity.id,
+      ),
+    ).toContain(unfeaturedId);
+    expect(
+      await db.mediaAsset.findMany({
+        where: { titleId: first.id },
+        include: { versions: true },
+      }),
+    ).toMatchObject([
+      {
+        purpose: "POSTER",
+        providerAssetId: selectedPoster.providerAssetId,
+        versions: [
+          {
+            status: "PENDING",
+            processingProfile: "poster",
+            selectionRevision: 0,
+            dispatchAfter: expect.any(Date) as Date,
+          },
+        ],
+      },
+    ]);
+    expect(
+      await db.videoAsset.findMany({ where: { titleId: first.id } }),
+    ).toMatchObject([
+      { name: "Reviewed trailer", selected: true, isPrimary: true },
+    ]);
+    expect(
+      await db.titleWatchProvider.findMany({ where: { titleId: first.id } }),
+    ).toMatchObject([
+      {
+        watchProviderId: watchProvider.id,
+        regionCode: "IN",
+        watchUrl: "https://www.netflix.com/title/81000000",
+      },
+    ]);
+    expect((await service.get(draft.id, randomUUID())).importedTitle).toEqual(
+      first,
+    );
+    const mediaStatus = await service.mediaStatus(draft.id, randomUUID());
+    expect(mediaStatus.posterReady).toBe(false);
+    expect(
+      mediaStatus.items.find(({ purpose }) => purpose === "POSTER"),
+    ).toMatchObject({
+      state: "QUEUED",
+      canRetry: false,
+    });
+    const artwork = await db.mediaAssetVersion.findFirstOrThrow({
+      where: { asset: { titleId: first.id, purpose: "POSTER" } },
+    });
+    await db.mediaAssetVersion.update({
+      where: { id: artwork.id },
+      data: {
+        dispatchAfter: null,
+        status: "FAILED",
+        failureStage: "storage",
+        failureMessage: "UPLOAD_FAILED",
+        failureRetryable: true,
+      },
+    });
+    await expect(
+      other.service.retryMedia(draft.id, artwork.id, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const retry = await service.retryMedia(draft.id, artwork.id, randomUUID());
+    expect(
+      retry.items.find(({ operationId }) => operationId === artwork.id),
+    ).toMatchObject({ state: "QUEUED" });
+    await expect(
+      service.retryMedia(draft.id, artwork.id, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_RETRY_UNAVAILABLE" });
+    expect(
+      await db.adminAuditEvent.count({
+        where: { action: "catalogue.media.retry", targetId: artwork.id },
+      }),
+    ).toBe(1);
+    const replacement = {
+      action: "replaceMedia",
+      id: draft.id,
+      key: mediaCandidateKey(image("unselected")),
+      purpose: "POSTER",
+      assetId: artwork.mediaAssetId,
+      revision: 0,
+      selectionId: artwork.id,
+    };
+    await expect(
+      other.service.replaceMedia(replacement, randomUUID()),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      service.replaceMedia({ ...replacement, revision: 1 }, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
+    const changed = await service.replaceMedia(replacement, randomUUID());
+    const replacementPoster = changed.items.find(
+      ({ purpose }) => purpose === "POSTER",
+    );
+    expect(replacementPoster).toMatchObject({
+      state: "QUEUED",
+      selectedPreviewUrl: expect.stringContaining("unselected.jpg") as string,
+    });
+    expect(replacementPoster?.operationId).not.toBe(artwork.id);
+    expect(
+      await db.mediaAssetVersion.findUniqueOrThrow({
+        where: { id: artwork.id },
+      }),
+    ).toMatchObject({ selectionRevision: null, dispatchAfter: null });
+    await expect(
+      service.replaceMedia(replacement, randomUUID()),
+    ).rejects.toMatchObject({ code: "MEDIA_SELECTION_CONFLICT" });
+    await expect(
+      other.service.rollbackMedia(
+        {
+          action: "rollbackMedia",
+          id: draft.id,
+          assetId: artwork.mediaAssetId,
+          versionId: artwork.id,
+          currentVersionId: artwork.id,
+          revision: 0,
+          confirmed: true,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      service.save(
+        {
+          id: draft.id,
+          revision: intent.revision + 1,
+          currentStep: 7,
+          edits: saved.document.edits,
+        },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "IMPORTED" });
+
+    const results = await searchCatalogueEntities(
+      db,
+      staff,
+      first.id,
+      "person",
+      unfeaturedId,
+    );
+    const imported = results.find(({ id }) => id.startsWith("imported:"));
+    expect(imported).toMatchObject({ name: `Person ${unfeaturedId}` });
+    const current = await readCatalogueEditor(db, staff, first.id);
+    const credits = current.credits
+      .filter(({ personId }) => personId !== existing.id)
+      .map(({ personName: _name, ...credit }) => credit);
+    const sound = {
+      type: "CREW",
+      characterName: null,
+      job: "Sound",
+      department: "Sound",
+      displayOrder: null,
+      featuredOrder: 0,
+    };
+    const save = (personId: string) => ({
+      action: "save",
+      revision: current.revision,
+      changes: { credits: [...credits, { ...sound, personId }] },
+    });
+    await expect(
+      mutateCatalogueTitle(
+        db,
+        staff,
+        first.id,
+        save("imported:999999"),
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_EDIT" });
+    const updated = await mutateCatalogueTitle(
+      db,
+      staff,
+      first.id,
+      save(imported!.id),
+      randomUUID(),
+    );
+    const added = updated.credits.find(({ job }) => job === "Sound");
+    expect(
+      updated.people.find(({ id }) => id === added?.personId)?.portraitUrl,
+    ).toBe(`https://image.tmdb.org/t/p/w185/${unfeaturedId}.jpg`);
+    expect(added).toMatchObject({
+      type: "CREW",
+      department: "Sound",
+      featuredOrder: 0,
+    });
+    expect(
+      await db.person.findUniqueOrThrow({ where: { id: added!.personId } }),
+    ).toMatchObject({ biography: null });
+    expect(
+      await db.mediaAsset.count({ where: { personId: added!.personId } }),
+    ).toBe(0);
+    const processMissing = (actor: typeof staff) =>
+      executeCatalogueMediaAction(
+        db,
+        actor,
+        first.id,
+        { action: "processMissingArtwork" },
+        randomUUID(),
+      );
+    expect(await processMissing(staff)).toMatchObject({
+      queuedMissingArtwork: 0,
+    });
+    const admin = staffFixture(staff.userId, ["ADMIN"]);
+    const attempts = await Promise.all([
+      processMissing(admin),
+      processMissing(admin),
+    ]);
+    expect(attempts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ queuedMissingArtwork: 1 }),
+        expect.objectContaining({ queuedMissingArtwork: 0 }),
+      ]),
+    );
+    expect(
+      await db.mediaAsset.findFirst({
+        where: { personId: added!.personId },
+        include: { versions: true },
+      }),
+    ).toMatchObject({
+      providerSourceUrl: portrait(2).sourceUrl,
+      versions: [
+        {
+          status: "PENDING",
+          processingProfile: "portrait",
+          dispatchAfter: expect.any(Date) as Date,
+        },
+      ],
+    });
+    expect(
+      await db.credit.count({
+        where: { titleId: first.id, personId: existing.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.credit.count({
+        where: { titleId: otherTitle.id, personId: existing.id },
+      }),
+    ).toBe(1);
+    expect(
+      await db.person.findUniqueOrThrow({ where: { id: existing.id } }),
+    ).toMatchObject({ biography: existing.biography });
+    await mutateCatalogueTitle(
+      db,
+      staffFixture(staff.userId, ["ADMIN"]),
+      first.id,
+      {
+        action: "delete",
+        confirmed: true,
+        revision: updated.revision,
+      },
+      randomUUID(),
+    );
+    expect(
+      await repository.active(staff, source.candidate.title.identity),
+    ).toBeNull();
+    expect((await repository.get(staff, draft.id)).importedTitle).toMatchObject(
+      { id: first.id, deleted: true },
+    );
+  });
+
+  it.each(["MOVIE", "SERIES", "GAME"] as const)(
+    "submits a standalone %s with the matching metadata model",
+    async (type) => {
+      const { staff, service } = await setup();
+      const source =
+        type === "SERIES"
+          ? contributorHandoff(
+              type,
+              [
+                { id: externalId(), job: "Creator", type: "CREATOR" },
+                { id: externalId(), job: "Writer" },
+                { id: externalId(), job: null, type: "CAST" },
+              ],
+              externalId(),
+            )
+          : contributorHandoff(
+              type,
+              [{ id: externalId(), job: "Director" }],
+              externalId(),
+            );
+      const provider = source.candidate.title.mappings[0]!;
+      const providerOverview = "A small town follows a long-running mystery.";
+      if (type === "MOVIE")
+        source.candidate.title.certifications = editorialField(
+          [
+            {
+              certification: "R",
+              system: "MPA",
+              country: "US",
+              provenance: provider,
+            },
+          ],
+          provider,
+        );
+      if (type === "MOVIE")
+        source.candidate.title.overview = editorialField(
+          "Provider text that the editor explicitly cleared.",
+          provider,
+        );
+      if (type === "SERIES")
+        source.candidate.title.overview = editorialField(
+          providerOverview,
+          provider,
+        );
+      const featuredCrew =
+        type === "SERIES" ? source.candidate.people.slice(0, 2).reverse() : [];
+      for (const person of featuredCrew)
+        person.biography = editorialField(
+          "An approved series contributor biography.",
+          person.provenance,
+        );
+      if (type === "SERIES")
+        source.candidate.seasons = editorialField(
+          [
+            {
+              identity: {
+                provider: "TMDB",
+                entity: "season",
+                id: externalId(),
+              },
+              seriesIdentity: source.candidate.title.identity,
+              seasonNumber: 1,
+              name: "Season 1",
+              airDate: editorialField("2020-01-02", provider),
+              episodeCount: editorialField(8, provider),
+              media: { state: "missing", reason: "NOT_PROVIDED" },
+              provenance: provider,
+            },
+          ],
+          provider,
+        );
+      if ("game" in source.candidate) {
+        const platform = {
+          provider: "IGDB",
+          entity: "platform",
+          id: externalId(),
+        } as const;
+        const releaseEvent = {
+          providerRecordId: externalId(),
+          platformIdentity: platform,
+          date: editorialField(
+            { precision: "DAY" as const, date: "2020-02-01" },
+            provider,
+          ),
+          sourceTimestamp: null,
+          sourceDateFormat: "YYYYMMDD",
+          sourceComponents: { year: 2020, month: 2, day: 1 },
+          sourceLabel: "Feb 1, 2020",
+          region: "Worldwide",
+          status: "Released",
+          provenance: provider,
+        };
+        source.candidate.game.releaseEvents = editorialField(
+          [releaseEvent],
+          provider,
+        );
+        source.candidate.game.platforms = editorialField(
+          [
+            {
+              identity: platform,
+              name: editorialField("PC", provider),
+              abbreviation: editorialField("PC", provider),
+              releases: [releaseEvent],
+              provenance: provider,
+            },
+          ],
+          provider,
+        );
+        const relation = await db.title.create({
+          data: {
+            title: `Related ${externalId()}`,
+            slug: `related-${externalId()}-2020`,
+            type: "GAME",
+            game: { create: {} },
+            providerMappings: {
+              create: providerMappingKey({
+                provider: "IGDB",
+                entity: "game",
+                id: externalId(),
+              }),
+            },
+          },
+          include: { providerMappings: true },
+        });
+        source.candidate.game.relationships = editorialField(
+          [
+            {
+              sourceIdentity: source.candidate.title.identity,
+              targetIdentity: {
+                provider: "IGDB",
+                entity: "game",
+                id: relation.providerMappings[0]!.providerId.slice(5),
+              },
+              type: "SEQUEL",
+              sourceField: "test",
+              relatedName: editorialField(relation.title, provider),
+              provenance: provider,
+            },
+            {
+              sourceIdentity: source.candidate.title.identity,
+              targetIdentity: {
+                provider: "IGDB",
+                entity: "game",
+                id: externalId(),
+              },
+              type: "DLC",
+              sourceField: "test",
+              relatedName: editorialField("Missing", provider),
+              provenance: provider,
+            },
+          ],
+          provider,
+        );
+      }
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const saved = await repository.save(
+        staff,
+        {
+          id: draft.id,
+          revision: draft.revision,
+          currentStep: 7,
+          edits: {
+            ...draft.document.edits,
+            featuredCast: [],
+            featuredCrew: featuredCrew.map(({ identity }) => identity),
+            ...(type === "SERIES"
+              ? { overviewSelection: { source: "PROVIDER", operationId: null } }
+              : type === "MOVIE"
+                ? { overviewSelection: { source: "CUSTOM", operationId: null } }
+                : {}),
+            ...(type === "GAME"
+              ? {
+                  canonicalTaxonomy: {
+                    genreIds: ["genres:adventure"],
+                    keywordIds: ["keywords:crafting"],
+                    keywordEvidence: [],
+                  },
+                }
+              : {}),
+            changes: {
+              ...draft.document.edits.changes,
+              ...("game" in source.candidate
+                ? {
+                    game: {
+                      platforms: editorialField(
+                        values(source.candidate.game.platforms).map(
+                          (platform) => ({
+                            ...platform,
+                            releases: platform.releases.map((event) => ({
+                              ...event,
+                              date: editorialField(
+                                {
+                                  precision: "DAY" as const,
+                                  date: "2020-03-01",
+                                },
+                                provider,
+                              ),
+                            })),
+                          }),
+                        ),
+                        provider,
+                      ),
+                    },
+                  }
+                : {}),
+              title: {
+                isAnime: editorialField(false, provider),
+                ...(type === "MOVIE"
+                  ? {
+                      overview: missing,
+                      ageRatingOverride: { bucket: "7+" as const },
+                    }
+                  : {}),
+                ...(type === "SERIES"
+                  ? { overview: editorialField(providerOverview, provider) }
+                  : {}),
+              },
+            },
+          },
+        },
+        randomUUID(),
+      );
+      let revision = saved.revision;
+      for (const { identity } of featuredCrew) {
+        revision = (
+          await repository.biography(
+            staff,
+            {
+              id: draft.id,
+              revision,
+              identity,
+              decision: "ACCEPTED",
+            },
+            randomUUID(),
+          )
+        ).revision;
+      }
+      await expect(
+        service.submit(
+          { action: "submit", id: draft.id, revision },
+          randomUUID(),
+        ),
+      ).rejects.toMatchObject({ code: "NOT_READY" });
+      const checked = await service.review(
+        { action: "review", id: draft.id, revision },
+        randomUUID(),
+      );
+      expect(checked.review.errors).toEqual([]);
+      const result = await service.submit(
+        { action: "submit", id: draft.id, revision: checked.draft.revision },
+        randomUUID(),
+      );
+      const record = await db.title.findUniqueOrThrow({
+        where: { id: result.id },
+        include: {
+          movie: true,
+          series: true,
+          game: true,
+          seasons: true,
+          gamePlatforms: true,
+          outgoingRelations: true,
+          franchises: true,
+          credits: true,
+          genres: { include: { genre: true } },
+          keywords: { include: { keyword: true } },
+        },
+      });
+      expect(record).toMatchObject({
+        type,
+        overview: type === "SERIES" ? providerOverview : null,
+        franchises: [],
+        ageRatingSource: type === "MOVIE" ? "MANUAL" : "AUTOMATIC",
+      });
+      expect(record).not.toHaveProperty("providerCertifications");
+      if (type === "MOVIE") {
+        expect(record).toMatchObject({
+          normalizedAgeRating: "7+",
+          effectiveCertification: null,
+          effectiveCertificationCountry: null,
+          effectiveCertificationSystem: null,
+        });
+        const audit = await db.adminAuditEvent.findFirstOrThrow({
+          where: { action: "catalogue.draft.saved", targetId: draft.id },
+        });
+        expect(audit.changes).toMatchObject({
+          ageRatingOverride: {
+            source: "MANUAL",
+            after: "7+",
+            hasReason: false,
+            hasEvidence: false,
+          },
+        });
+      }
+      expect(Boolean(record.movie)).toBe(type === "MOVIE");
+      expect(Boolean(record.series)).toBe(type === "SERIES");
+      expect(Boolean(record.game)).toBe(type === "GAME");
+      expect(record.seasons).toHaveLength(type === "SERIES" ? 1 : 0);
+      expect(record.credits).toHaveLength(type === "SERIES" ? 2 : 0);
+      if (type === "SERIES")
+        expect(
+          record.credits.find(({ type }) => type === "CREATOR"),
+        ).toMatchObject({
+          type: "CREATOR",
+          job: "Creator",
+          featuredOrder: 1,
+        });
+      if (type === "SERIES")
+        expect(
+          record.credits.find(({ job }) => job === "Writer")?.featuredOrder,
+        ).toBe(0);
+      for (const person of source.candidate.people.filter(
+        (person) => !featuredCrew.includes(person),
+      ))
+        expect(
+          await db.personProviderMapping.findUnique({
+            where: {
+              provider_providerPersonId: {
+                provider: person.identity.provider,
+                providerPersonId: person.identity.id,
+              },
+            },
+          }),
+        ).toBeNull();
+      if (type === "GAME") {
+        expect(record.gamePlatforms[0]?.releaseDate?.toISOString()).toBe(
+          "2020-03-01T00:00:00.000Z",
+        );
+        expect(record.genres.map(({ genre }) => genre.stableId)).toEqual([
+          "genres:adventure",
+        ]);
+        expect(record.keywords.map(({ keyword }) => keyword.stableId)).toEqual([
+          "keywords:crafting",
+        ]);
+      }
+      expect(record.gamePlatforms).toHaveLength(type === "GAME" ? 1 : 0);
+      expect(record.outgoingRelations).toHaveLength(type === "GAME" ? 1 : 0);
+    },
+  );
+});

@@ -1,14 +1,14 @@
 import { z } from "zod";
-import type { NormalizationPolicy } from "../../normalization/ratings.js";
+import type { NormalizationPolicy } from "../../normalization/ratings.ts";
 
-import { loadIgdbEnvironment } from "../../config.js";
+import { loadIgdbEnvironment } from "../../config.ts";
 import {
   createProviderHttpClient,
   ProviderHttpError,
   validateProviderResponse,
   type ProviderHttpOptions,
-} from "../../http/index.js";
-import { createTwitchTokenProvider } from "./twitch.js";
+} from "../../http/index.ts";
+import { createTwitchTokenProvider } from "./twitch.ts";
 
 export type IgdbClientOptions = {
   normalization?: NormalizationPolicy;
@@ -54,7 +54,7 @@ export function createIgdbClient(
   );
 
   async function request<T>(
-    endpoint: "games" | "game_time_to_beats",
+    endpoint: "games" | "game_time_to_beats" | "franchises" | "collections",
     body: string,
     schema: z.ZodType<T>,
     signal: AbortSignal,

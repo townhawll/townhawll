@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createTwitchTokenProvider } from "./twitch.js";
+import { createTwitchTokenProvider } from "./twitch.ts";
 
 const credentials = {
   clientId: "test-client-id",

@@ -1,4 +1,8 @@
+import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { z } from "zod";
+
 import { usernameSchema } from "./index.ts";
+import { resolveProfileAvatarUrl } from "./avatar.ts";
 
 export interface PublicProfile {
   userId: string;
@@ -14,6 +18,7 @@ interface PublicProfileRecord {
   username: string | null;
   displayName: string | null;
   avatarUrl: string | null;
+  avatarObjectKey: string | null;
   bio: string | null;
   user: { createdAt: Date };
 }
@@ -22,6 +27,11 @@ export interface PublicProfileRepository {
   findByUsername(username: string): Promise<PublicProfileRecord | null>;
 }
 
+const publicProfileVisibility = {
+  onboardingCompletedAt: { not: null },
+  user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
+} satisfies Prisma.ProfileWhereInput;
+
 async function createPublicProfileRepository(): Promise<PublicProfileRepository> {
   const { db } = await import("@townhawll/db");
 
@@ -29,21 +39,67 @@ async function createPublicProfileRepository(): Promise<PublicProfileRepository>
     findByUsername(username) {
       return db.profile.findFirst({
         where: {
+          ...publicProfileVisibility,
           username,
-          onboardingCompletedAt: { not: null },
-          user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
         },
         select: {
           userId: true,
           username: true,
           displayName: true,
           avatarUrl: true,
+          avatarObjectKey: true,
           bio: true,
           user: { select: { createdAt: true } },
         },
       });
     },
   };
+}
+
+const searchInput = z.strictObject({
+  query: z.string().trim().max(150),
+  limit: z.number().int().min(1).max(30).default(10),
+});
+
+export async function searchPublicProfiles(
+  db: Pick<PrismaClient, "profile">,
+  input: z.input<typeof searchInput>,
+) {
+  const { query, limit } = searchInput.parse(input);
+  if (!query) return [];
+  const contains = query.replace(/[\\%_]/g, "\\$&");
+  const profiles = await db.profile.findMany({
+    where: {
+      ...publicProfileVisibility,
+      username: { not: null },
+      displayName: { not: null },
+      OR: [
+        { username: { contains, mode: "insensitive" } },
+        { displayName: { contains, mode: "insensitive" } },
+      ],
+    },
+    orderBy: [{ username: "asc" }, { userId: "asc" }],
+    take: limit,
+    select: {
+      userId: true,
+      username: true,
+      displayName: true,
+      avatarUrl: true,
+      avatarObjectKey: true,
+    },
+  });
+  const results = await Promise.all(
+    profiles.map(async (profile) => {
+      if (!profile.username || !profile.displayName) return null;
+      return {
+        userId: profile.userId,
+        username: profile.username,
+        displayName: profile.displayName,
+        avatarUrl: await resolveProfileAvatarUrl(profile),
+      };
+    }),
+  );
+  return results.filter((profile) => profile !== null);
 }
 
 export async function getPublicProfileByUsername(
@@ -62,7 +118,7 @@ export async function getPublicProfileByUsername(
     userId: record.userId,
     username: record.username,
     displayName: record.displayName,
-    avatarUrl: record.avatarUrl,
+    avatarUrl: await resolveProfileAvatarUrl(record),
     bio: record.bio,
     joinedAt: record.user.createdAt,
   };

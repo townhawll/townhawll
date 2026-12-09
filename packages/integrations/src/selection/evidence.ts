@@ -4,9 +4,9 @@ import {
   sourceUrlSchema,
   type MediaCandidate,
   type VideoCandidate,
-} from "../contracts.js";
-import { providerIdentityKey } from "../identity.js";
-import { normalizeLanguageCode } from "../normalization/text.js";
+} from "../contracts.ts";
+import { providerIdentityKey } from "../identity.ts";
+import { normalizeLanguageCode } from "../normalization/text.ts";
 
 const unit = z.number().finite().min(0).max(1);
 /** Optional externally measured signals. These are heuristics, not OCR or semantic understanding. */

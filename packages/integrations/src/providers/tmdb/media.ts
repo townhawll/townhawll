@@ -3,8 +3,9 @@ import type {
   MediaCandidate,
   Provenance,
   VideoCandidate,
-} from "../../contracts.js";
-import type { TmdbImages, TmdbVideos } from "./schemas.js";
+} from "../../contracts.ts";
+import type { TmdbImages, TmdbVideos } from "./schemas.ts";
+import { classifyVideoLabel } from "../../selection/videos.ts";
 import {
   clean,
   country,
@@ -13,7 +14,7 @@ import {
   language,
   mapField,
   missing,
-} from "./values.js";
+} from "./values.ts";
 
 export function normalizeImages(
   images: CandidateField<TmdbImages>,
@@ -109,17 +110,33 @@ export function normalizeVideos(
     const unique = new Map<string, VideoCandidate>();
     for (const video of data.results) {
       const rawType = clean(video.type);
+      const label = classifyVideoLabel(video.name ?? "");
       const type =
-        rawType === "Trailer"
-          ? "TRAILER"
-          : rawType === "Teaser"
-            ? "TEASER"
-            : "OTHER";
+        rawType?.toLowerCase() === "trailer"
+          ? ("TRAILER" as const)
+          : rawType?.toLowerCase() === "teaser"
+            ? ("TEASER" as const)
+            : ("OTHER" as const);
+      const conflictingPromo =
+        label &&
+        type !== "OTHER" &&
+        label.category !== "OTHER" &&
+        label.category !== type;
       unique.set(video.id, {
         platform: video.site,
         externalKey: video.key,
         providerVideoId: video.id,
-        type: rawType ? known(type, source) : missing(),
+        type: conflictingPromo
+          ? {
+              ...known(label.category, source),
+              certainty: "INFERRED",
+              evidence: [
+                `Video title suggests ${label.label}; TMDB type is ${rawType}.`,
+              ],
+            }
+          : rawType
+            ? known(type, source)
+            : missing(),
         sourceType: rawType,
         name: clean(video.name),
         official:

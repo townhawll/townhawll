@@ -1,5 +1,5 @@
 {
   "extends": "@townhawll/typescript-config/base.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true },
   "include": ["src/**/*.ts", "eslint.config.js"]
 }

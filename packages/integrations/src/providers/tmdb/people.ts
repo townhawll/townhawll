@@ -1,20 +1,22 @@
 import type {
   PersonCandidate,
   CreditCandidate,
-} from "../../catalogue-candidates.js";
-import type { CandidateField, Provenance } from "../../contracts.js";
+} from "../../catalogue-candidates.ts";
+import type { CandidateField, Provenance } from "../../contracts.ts";
 import {
   exactCalendarDate,
   normalizeCreditCandidates,
   normalizeName,
-} from "../../normalization/index.js";
+} from "../../normalization/index.ts";
 import {
   creditsSchema,
   imagesSchema,
   type TmdbPerson,
   type TmdbPersonReference,
-} from "./schemas.js";
-import { normalizeImages } from "./media.js";
+  personCareerSchema,
+  personCareerCreditSchema,
+} from "./schemas.ts";
+import { normalizeImages } from "./media.ts";
 import {
   clean,
   field,
@@ -24,7 +26,7 @@ import {
   section,
   tmdbIdentity,
   type NormalizationContext,
-} from "./values.js";
+} from "./values.ts";
 
 export function personReference(
   person: TmdbPersonReference,
@@ -60,10 +62,87 @@ export function normalizePerson(
     provenance: reference.provenance,
     issues: [],
   };
+  const career = personCareerSchema.safeParse(person.combined_credits);
+  const careerCredits: NonNullable<PersonCandidate["careerCredits"]> =
+    !career.success ||
+    (career.data.id !== undefined && career.data.id !== person.id)
+      ? missing(
+          person.combined_credits === undefined
+            ? "NOT_REQUESTED"
+            : "UNAVAILABLE",
+        )
+      : known(
+          [
+            ...new Map(
+              [
+                ...career.data.cast.map((row) => ({
+                  row,
+                  type: "CAST" as const,
+                })),
+                ...career.data.crew.map((row) => ({
+                  row,
+                  type: "CREW" as const,
+                })),
+              ].flatMap(({ row, type }) => {
+                const parsed = personCareerCreditSchema.safeParse(row);
+                if (!parsed.success) return [];
+                const credit = parsed.data,
+                  title = clean(
+                    credit.media_type === "movie" ? credit.title : credit.name,
+                  );
+                if (!title) return [];
+                const value = {
+                  personIdentity: reference.identity,
+                  titleIdentity: tmdbIdentity(
+                    credit.media_type === "movie" ? "movie" : "series",
+                    credit.id,
+                  ),
+                  title,
+                  type,
+                  job: type === "CAST" ? null : clean(credit.job),
+                  characterName:
+                    type === "CAST" ? clean(credit.character) : null,
+                  releaseDate: exactCalendarDate(
+                    credit.media_type === "movie"
+                      ? credit.release_date
+                      : credit.first_air_date,
+                  ),
+                  provenance: reference.provenance,
+                };
+                return [
+                  [
+                    JSON.stringify([
+                      value.titleIdentity,
+                      type,
+                      value.job,
+                      value.characterName,
+                    ]),
+                    { value, votes: credit.vote_count ?? 0 },
+                  ] as const,
+                ];
+              }),
+            ).values(),
+          ]
+            .sort(
+              (a, b) =>
+                b.votes - a.votes ||
+                Number(a.value.titleIdentity.id) -
+                  Number(b.value.titleIdentity.id),
+            )
+            .slice(0, 100)
+            .map(({ value }) => value),
+          reference.provenance,
+        );
   return {
     person: {
       ...reference,
+      aliases: [
+        ...new Set(
+          (person.also_known_as ?? []).map(normalizeName).filter(Boolean),
+        ),
+      ].slice(0, 100),
       biography: field(clean(person.biography), reference.provenance),
+      careerCredits,
       birthday: field(exactCalendarDate(person.birthday), reference.provenance),
       deathday: field(exactCalendarDate(person.deathday), reference.provenance),
       placeOfBirth: field(clean(person.place_of_birth), reference.provenance),
@@ -127,6 +206,9 @@ export function normalizeCredits(
           displayOrder: cast.order ?? null,
           providerCreditId: clean(role.credit_id),
           episodeCount: role.episode_count ?? null,
+          ...(input === combined && cast.total_episode_count != null
+            ? { seriesEpisodeCount: cast.total_episode_count }
+            : {}),
           provenance: source,
         });
     }
