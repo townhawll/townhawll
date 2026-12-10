@@ -10,6 +10,7 @@ import {
   type AudiencePulse,
   type SetTitleRatingInput,
 } from "@townhawll/content/audience-pulse";
+import { refresh } from "next/cache";
 
 import { removeTitleRating, setTitleRating } from "./audience-pulse";
 
@@ -20,7 +21,9 @@ async function updateRating(
   mutate: () => Promise<AudiencePulse>,
 ): Promise<RatingActionResult> {
   try {
-    return { ok: true, pulse: await mutate() };
+    const pulse = await mutate();
+    refresh();
+    return { ok: true, pulse };
   } catch (error) {
     if (error instanceof AuthenticationRequiredError)
       return { ok: false, error: "Sign in to update your rating." };

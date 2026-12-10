@@ -1,0 +1,15 @@
+model Review {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  titleId   String   @map("title_id")
+  text      String   @db.VarChar(1000)
+  spoiler   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, titleId])
+  @@index([titleId, createdAt, id])
+  @@map("reviews")
+}

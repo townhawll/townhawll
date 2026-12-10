@@ -36,6 +36,7 @@ model User {
   enrichmentOperations      AiEnrichmentOperation[]
   libraryEntries            LibraryEntry[]
   ratings                   Rating[]
+  reviews                   Review[]
 
   @@map("users")
 }

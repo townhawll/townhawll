@@ -43,6 +43,10 @@
       "browser": null,
       "default": "./src/audience-pulse.ts"
     },
+    "./title-reviews": {
+      "browser": null,
+      "default": "./src/title-reviews.ts"
+    },
     "./catalogue-editor-media": {
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"
@@ -111,6 +115,7 @@
     "@townhawll/db": "workspace:*",
     "@townhawll/integrations": "workspace:*",
     "@townhawll/observability": "workspace:*",
+    "@townhawll/profile": "workspace:*",
     "@townhawll/storage": "workspace:*",
     "zod": "catalog:"
   },

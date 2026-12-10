@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { TitleDetailPage } from "@/components/title-detail";
+import type { TitleReviewSearchParams } from "@/components/title-detail/title-reviews";
 import { getCurrentSession } from "@/lib/current-user";
 import {
   getCanonicalTitleMetadata,
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 
 interface TitleRouteProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<TitleReviewSearchParams>;
 }
 
 export async function generateMetadata({
@@ -21,8 +23,15 @@ export async function generateMetadata({
   return getCanonicalTitleMetadata(slug, "SERIES");
 }
 
-export default async function SeriesTitlePage({ params }: TitleRouteProps) {
-  const [{ slug }, session] = await Promise.all([params, getCurrentSession()]);
+export default async function SeriesTitlePage({
+  params,
+  searchParams,
+}: TitleRouteProps) {
+  const [{ slug }, session, reviewQuery] = await Promise.all([
+    params,
+    getCurrentSession(),
+    searchParams,
+  ]);
   const data = await resolveCanonicalTitleData(slug, "SERIES");
   const isAuthenticated = Boolean(session?.user.id);
   const initialLibraryState = await resolveTitleLibraryState(
@@ -35,6 +44,7 @@ export default async function SeriesTitlePage({ params }: TitleRouteProps) {
       initialLibraryState={initialLibraryState}
       isAuthenticated={isAuthenticated}
       isLibraryBackendAvailable
+      reviewQuery={reviewQuery}
     />
   );
 }

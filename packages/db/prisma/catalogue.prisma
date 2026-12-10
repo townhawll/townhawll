@@ -140,6 +140,7 @@ model Title {
   editorialImport   EditorialImportDraft?
   libraryEntries    LibraryEntry[]
   ratings           Rating[]
+  reviews           Review[]
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])

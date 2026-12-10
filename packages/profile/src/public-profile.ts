@@ -27,7 +27,7 @@ export interface PublicProfileRepository {
   findByUsername(username: string): Promise<PublicProfileRecord | null>;
 }
 
-const publicProfileVisibility = {
+export const publicProfileVisibility = {
   onboardingCompletedAt: { not: null },
   user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
 } satisfies Prisma.ProfileWhereInput;
