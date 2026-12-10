@@ -635,6 +635,9 @@ importers:
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../observability
+      '@townhawll/profile':
+        specifier: workspace:*
+        version: link:../profile
       '@townhawll/storage':
         specifier: workspace:*
         version: link:../storage

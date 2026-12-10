@@ -1,0 +1,238 @@
+import {
+  AccountUnavailableError,
+  requireVerifiedUser,
+} from "@townhawll/auth/guards";
+import { takeRateLimit } from "@townhawll/cache";
+import type {
+  PrismaClient,
+  RatingCategory,
+} from "@townhawll/db/runtime-client";
+import { z } from "zod";
+
+import { canonicalIdSchema } from "./contracts.ts";
+import { publicCatalogueVisibility } from "./public-catalogue.ts";
+
+export const audiencePulseCategories = [
+  { category: "TOP_OF_THE_LINE", label: "Top of the Line", colour: "#008CFF" },
+  { category: "HOOKED", label: "Hooked", colour: "#FFCF33" },
+  { category: "ON_EDGE", label: "On Edge", colour: "#FF7133" },
+  { category: "TRAIN_WRECK", label: "Train Wreck", colour: "#E62965" },
+] as const satisfies readonly {
+  category: RatingCategory;
+  label: string;
+  colour: string;
+}[];
+
+const ratingInput = z.strictObject({
+  titleId: canonicalIdSchema,
+  category: z.enum(audiencePulseCategories.map(({ category }) => category)),
+});
+export type SetTitleRatingInput = z.input<typeof ratingInput>;
+
+export type AudiencePulseCategory = (typeof audiencePulseCategories)[number] & {
+  votes: number;
+  percentage: number;
+};
+
+export interface AudiencePulse {
+  titleId: string;
+  totalVotes: number;
+  categories: AudiencePulseCategory[];
+  dominant: AudiencePulseCategory | null;
+  tiedCategories: AudiencePulseCategory[];
+  viewerRating: RatingCategory | null;
+}
+
+export interface ViewerTitleRating {
+  titleId: string;
+  category: RatingCategory | null;
+}
+
+export class RatingOperationError extends Error {
+  override name = "RatingOperationError";
+
+  constructor(
+    readonly code: "TITLE_NOT_AVAILABLE" | "RATE_LIMITED",
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+  }
+}
+
+type Session = Parameters<typeof requireVerifiedUser>[0];
+
+function findPublicTitle(db: Pick<PrismaClient, "title">, titleId: string) {
+  return db.title.findUnique({
+    where: { id: titleId, ...publicCatalogueVisibility },
+    select: { id: true },
+  });
+}
+
+async function viewerRating(
+  db: Pick<PrismaClient, "rating">,
+  session: Session,
+  titleId: string,
+) {
+  const user = session?.user;
+  if (user?.status !== "ACTIVE" && user?.status !== "RESTRICTED") return null;
+  const rating = await db.rating.findUnique({
+    where: { userId_titleId: { userId: user.id, titleId } },
+    select: { category: true },
+  });
+  return rating?.category ?? null;
+}
+
+async function distribution(
+  db: Pick<PrismaClient, "rating">,
+  titleId: string,
+  viewerRating: RatingCategory | null,
+): Promise<AudiencePulse> {
+  const groups = await db.rating.groupBy({
+    by: ["category"],
+    where: { titleId },
+    _count: { _all: true },
+  });
+  const totalVotes = groups.reduce((total, row) => total + row._count._all, 0);
+  const counts = new Map(groups.map((row) => [row.category, row._count._all]));
+  const highest = Math.max(0, ...counts.values());
+  const categories = audiencePulseCategories.map((category) => {
+    const votes = counts.get(category.category) ?? 0;
+    return {
+      ...category,
+      votes,
+      // Round each share to two decimals while keeping its exact vote count.
+      percentage: totalVotes
+        ? Math.round((votes * 10_000) / totalVotes) / 100
+        : 0,
+    };
+  });
+  const leaders = highest
+    ? categories.filter(({ votes }) => votes === highest)
+    : [];
+  return {
+    titleId,
+    totalVotes,
+    categories,
+    dominant: leaders.length === 1 ? leaders[0]! : null,
+    tiedCategories: leaders.length > 1 ? leaders : [],
+    viewerRating,
+  };
+}
+
+export async function getAudiencePulse(
+  db: PrismaClient,
+  rawTitleId: string,
+  session: Session = null,
+): Promise<AudiencePulse | null> {
+  const titleId = canonicalIdSchema.parse(rawTitleId);
+  return db.$transaction(
+    async (tx) => {
+      if (!(await findPublicTitle(tx, titleId))) return null;
+      return distribution(
+        tx,
+        titleId,
+        await viewerRating(tx, session, titleId),
+      );
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+export async function getViewerTitleRating(
+  db: PrismaClient,
+  session: Session,
+  rawTitleId: string,
+): Promise<ViewerTitleRating | null> {
+  const titleId = canonicalIdSchema.parse(rawTitleId);
+  return db.$transaction(
+    async (tx) => {
+      if (!(await findPublicTitle(tx, titleId))) return null;
+      return { titleId, category: await viewerRating(tx, session, titleId) };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+async function writeRating(
+  db: PrismaClient,
+  userId: string,
+  titleId: string,
+  category: RatingCategory | null,
+): Promise<AudiencePulse> {
+  const limit = await takeRateLimit({
+    namespace: "audience-pulse:mutation",
+    signal: userId,
+    limit: 30,
+    windowSeconds: 60,
+  });
+  if (!limit.allowed) {
+    throw new RatingOperationError(
+      "RATE_LIMITED",
+      "Too many rating changes. Try again shortly.",
+      limit.retryAfterSeconds,
+    );
+  }
+
+  return db.$transaction(async (tx) => {
+    // Recheck current eligibility and serialize concurrent writes by this voter.
+    const [account] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status::text AS status FROM users
+      WHERE id = ${userId} AND email_verified IS NOT NULL
+      FOR NO KEY UPDATE
+    `;
+    // Restricted users can withdraw an existing vote.
+    if (
+      account?.status !== "ACTIVE" &&
+      !(account?.status === "RESTRICTED" && category === null)
+    ) {
+      throw new AccountUnavailableError("This account is unavailable.");
+    }
+
+    // Catalogue lifecycle changes take an exclusive lock on this title.
+    await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;
+    if (!(await findPublicTitle(tx, titleId))) {
+      throw new RatingOperationError(
+        "TITLE_NOT_AVAILABLE",
+        "This title is unavailable.",
+      );
+    }
+
+    const where = { userId_titleId: { userId, titleId } };
+    if (category === null) {
+      await tx.rating.deleteMany({ where: { userId, titleId } });
+    } else {
+      const current = await tx.rating.findUnique({
+        where,
+        select: { category: true },
+      });
+      if (current?.category !== category) {
+        await tx.rating.upsert({
+          where,
+          create: { userId, titleId, category },
+          update: { category },
+        });
+      }
+    }
+    return distribution(tx, titleId, category);
+  });
+}
+
+export function setTitleRating(
+  db: PrismaClient,
+  session: Session,
+  input: SetTitleRatingInput,
+) {
+  const { id } = requireVerifiedUser(session);
+  const { titleId, category } = ratingInput.parse(input);
+  return writeRating(db, id, titleId, category);
+}
+
+export function removeTitleRating(
+  db: PrismaClient,
+  session: Session,
+  titleId: string,
+) {
+  const { id } = requireVerifiedUser(session);
+  return writeRating(db, id, canonicalIdSchema.parse(titleId), null);
+}

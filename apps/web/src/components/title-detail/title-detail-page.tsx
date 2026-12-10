@@ -4,21 +4,25 @@ import { CatalogueRow } from "@/components/catalogue";
 import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
+import { TitleAudiencePulse } from "./title-audience-pulse";
 import type { TitleDetailData } from "./title-detail-types";
 import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
 import { TitleHero } from "./title-hero";
 import { TitleOverviewSection } from "./title-overview-section";
+import { TitleReviews, type TitleReviewSearchParams } from "./title-reviews";
 
 export function TitleDetailPage({
   data,
   initialLibraryState,
   isAuthenticated = false,
   isLibraryBackendAvailable = false,
+  reviewQuery,
 }: {
   data: TitleDetailData;
   initialLibraryState?: LibraryEntryState | undefined;
   isAuthenticated?: boolean | undefined;
   isLibraryBackendAvailable?: boolean | undefined;
+  reviewQuery?: TitleReviewSearchParams | undefined;
 }) {
   const developers = data.developers ?? [];
   const publishers = data.publishers ?? [];
@@ -44,6 +48,9 @@ export function TitleDetailPage({
               overview={data.overview}
               themes={data.themes}
             />
+
+            <TitleAudiencePulse data={data} />
+            <TitleReviews data={data} query={reviewQuery} />
 
             {cast.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">
