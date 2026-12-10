@@ -32,6 +32,7 @@ export interface ProfileEditActionState {
     displayName?: string[];
     bio?: string[];
     contentFocus?: string[];
+    activityPublic?: string[];
   };
 }
 
@@ -50,9 +51,18 @@ export async function updateProfileAction(
   formData: FormData,
 ): Promise<ProfileEditActionState> {
   const user = await requireCurrentOnboardedUser("/settings/profile");
+  const activityPublic = formData.get("activityPublic");
   const parsed = profileDetailsSchema.safeParse({
     displayName: getString(formData, "displayName"),
     bio: getString(formData, "bio"),
+    activityPublic:
+      activityPublic === null
+        ? undefined
+        : activityPublic === "true"
+          ? true
+          : activityPublic === "false"
+            ? false
+            : activityPublic,
   });
   const rawFocus = formData.get("contentFocus");
   const parsedFocus =

@@ -43,6 +43,7 @@ function mapCardToLibraryEntry(
     isReleased: inferIsTitleReleased(entry.title.releaseDate),
     item: toCatalogueTitleItem(entry.title),
     owned: entry.owned,
+    rating: entry.rating,
     status: entry.status,
     updatedAt: entry.updatedAt,
   };

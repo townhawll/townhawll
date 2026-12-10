@@ -47,6 +47,10 @@
       "browser": null,
       "default": "./src/title-reviews.ts"
     },
+    "./profile-activity": {
+      "browser": null,
+      "default": "./src/profile-activity.ts"
+    },
     "./catalogue-editor-media": {
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"

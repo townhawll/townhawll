@@ -65,6 +65,7 @@ export interface EditableProfile {
   avatarUrl: string | null;
   bio: string | null;
   contentFocus: ContentFocus | null;
+  activityPublic: boolean;
 }
 
 export async function getEditableProfile(
@@ -80,6 +81,7 @@ export async function getEditableProfile(
       avatarObjectKey: true,
       bio: true,
       contentFocus: true,
+      activityPublic: true,
     },
   });
 
@@ -90,6 +92,7 @@ export async function getEditableProfile(
     avatarUrl: await resolveProfileAvatarUrl(profile),
     bio: profile.bio,
     contentFocus: profile.contentFocus,
+    activityPublic: profile.activityPublic,
   };
 }
 
@@ -111,6 +114,9 @@ async function createBasicProfileRepository(): Promise<BasicProfileRepository> {
         data: {
           displayName: input.displayName,
           bio: input.bio || null,
+          ...(input.activityPublic !== undefined && {
+            activityPublic: input.activityPublic,
+          }),
         },
       });
       return updated.count === 1;

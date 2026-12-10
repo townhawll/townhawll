@@ -374,14 +374,16 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       randomUUID(),
     );
     expect(checked.review.errors).toEqual([]);
-    const before = await db.title.count();
+    const fixtureTitle = checked.draft.document.edits.canonical.title;
     await expect(
       service.submit(
         { action: "submit", id: draft.id, revision: checked.draft.revision },
         randomUUID(),
       ),
     ).rejects.toMatchObject({ code: "IMPORT_RELATION_CONFLICT" });
-    expect(await db.title.count()).toBe(before);
+    expect(
+      await db.title.findFirst({ where: { title: fixtureTitle } }),
+    ).toBeNull();
     expect(
       await db.catalogueImportOperation.count({
         where: {
@@ -440,6 +442,7 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       { action: "submit", id: draft.id, revision: ready.draft.revision },
       randomUUID(),
     );
+    expect(result.title).toBe(fixtureTitle);
     expect(
       await db.titleFranchise.findMany({ where: { titleId: result.id } }),
     ).toMatchObject([{ franchiseId: franchise.id }]);

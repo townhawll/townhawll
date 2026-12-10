@@ -1,3 +1,5 @@
+import type { ratingBadge } from "@townhawll/content/audience-pulse";
+
 import type { CatalogueTitleItem } from "@/components/catalogue";
 
 export type GameLibraryStatus =
@@ -20,6 +22,7 @@ export interface LibraryEntryItem {
   isReleased: boolean;
   item: CatalogueTitleItem;
   owned: boolean;
+  rating: ReturnType<typeof ratingBadge>;
   status: LibraryTrackingStatus | null;
   updatedAt: string;
 }

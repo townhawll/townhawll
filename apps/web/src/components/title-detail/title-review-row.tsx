@@ -1,7 +1,7 @@
 "use client";
 
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
-import { Avatar, Button } from "@townhawll/ui";
+import { Avatar, Button, cn } from "@townhawll/ui";
 import { Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -9,6 +9,12 @@ import { useState, useTransition } from "react";
 import { revealTitleReviewAction } from "@/lib/title-review-actions";
 
 type Review = TitleReviewPage["items"][number];
+type ReviewIdentity =
+  | { review: Review; titleLink?: undefined }
+  | {
+      review: Omit<Review, "author" | "isOwn">;
+      titleLink: { href: string; label: string; metadata?: string | undefined };
+    };
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
 function relativePublicationTime(date: string, now: number) {
@@ -39,10 +45,10 @@ export function TitleReviewRow({
   review,
   now,
   titleId,
+  titleLink,
   onEdit,
   onDelete,
-}: {
-  review: Review;
+}: ReviewIdentity & {
   now: number;
   titleId: string;
   onEdit?: (() => void) | undefined;
@@ -55,6 +61,7 @@ export function TitleReviewRow({
   const text = review.text ?? revealed;
   const characters = text ? Array.from(text) : [];
   const isLong = characters.length > 320;
+  const author = "author" in review ? review.author : null;
 
   function reveal() {
     if (pending) return;
@@ -71,23 +78,50 @@ export function TitleReviewRow({
   }
 
   return (
-    <article className="space-y-2.5 py-4">
+    <article className={cn("min-w-0 space-y-2.5", !titleLink && "py-4")}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <Avatar
-            alt=""
-            className="size-9 rounded-full text-3xl"
-            fallback={review.author.username}
-            src={review.author.avatarUrl}
-          />
+          {!titleLink && author && (
+            <Avatar
+              alt=""
+              className="size-9 rounded-full text-3xl"
+              fallback={author.username}
+              src={author.avatarUrl}
+            />
+          )}
           <div className="min-w-0">
-            <Link
-              className="block truncate text-sm font-semibold hover:underline"
-              href={review.author.href}
+            {titleLink ? (
+              <>
+                <h2 className="text-base leading-tight font-semibold sm:text-lg">
+                  <Link
+                    className="wrap-anywhere hover:underline"
+                    href={titleLink.href}
+                  >
+                    {titleLink.label}
+                  </Link>
+                </h2>
+                {titleLink.metadata && (
+                  <p className="mt-1 text-xs text-foreground-secondary">
+                    {titleLink.metadata}
+                  </p>
+                )}
+              </>
+            ) : (
+              author && (
+                <Link
+                  className="block truncate text-sm font-semibold hover:underline"
+                  href={author.href}
+                >
+                  @{author.username}
+                </Link>
+              )
+            )}
+            <p
+              className={cn(
+                "text-xs text-foreground-secondary",
+                titleLink && "mt-1.5",
+              )}
             >
-              @{review.author.username}
-            </Link>
-            <p className="text-xs text-foreground-secondary">
               <time
                 dateTime={review.createdAt}
                 title={review.createdAt.slice(0, 10)}
