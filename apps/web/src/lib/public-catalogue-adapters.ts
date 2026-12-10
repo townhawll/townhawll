@@ -4,7 +4,7 @@ import type {
 } from "@townhawll/content/public-catalogue";
 
 import type { CatalogueTitleItem } from "@/components/catalogue";
-import { inferIsTitleReleased } from "@/components/library";
+import { inferIsTitleReleased } from "@/components/library/library-helpers";
 import type {
   TitleDetailCompany,
   TitleDetailData,
