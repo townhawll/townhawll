@@ -1,7 +1,14 @@
 "use client";
 
 import type { ContentFocus } from "@townhawll/profile";
-import { Button, ImageUploader, Input, Label, Spinner } from "@townhawll/ui";
+import {
+  Button,
+  Checkbox,
+  ImageUploader,
+  Input,
+  Label,
+  Spinner,
+} from "@townhawll/ui";
 import { getUsernameChangeState } from "@townhawll/profile/username-change";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
@@ -15,6 +22,7 @@ interface ProfileFormValues {
   displayName: string;
   bio: string;
   contentFocus: ContentFocus;
+  activityPublic: boolean;
 }
 
 function FieldError({ errors }: Readonly<{ errors: string[] | undefined }>) {
@@ -66,7 +74,8 @@ export function ProfileForm({
   const detailsDirty =
     values.displayName !== initialValues.displayName ||
     values.bio !== initialValues.bio ||
-    values.contentFocus !== initialValues.contentFocus;
+    values.contentFocus !== initialValues.contentFocus ||
+    values.activityPublic !== initialValues.activityPublic;
   const dirty = detailsDirty || usernameChange.changed;
 
   function closeUsernameDialog() {
@@ -222,6 +231,36 @@ export function ProfileForm({
             <FieldError errors={state.fields?.contentFocus} />
           </div>
         </fieldset>
+
+        <div className="grid gap-2">
+          <input
+            name="activityPublic"
+            type="hidden"
+            value={String(values.activityPublic)}
+          />
+          <label className="flex items-start gap-2.5">
+            <Checkbox
+              checked={values.activityPublic}
+              className="mt-0.5"
+              onCheckedChange={(checked) =>
+                setValues((current) => ({
+                  ...current,
+                  activityPublic: checked === true,
+                }))
+              }
+            />
+            <span>
+              <span className="block text-sm font-medium">
+                Make my profile activity public
+              </span>
+              <span className="block text-xs text-foreground-muted">
+                Turn this off to hide your library, ratings, review history, and
+                activity counts from profile visitors.
+              </span>
+            </span>
+          </label>
+          <FieldError errors={state.fields?.activityPublic} />
+        </div>
 
         {state.error ? (
           <p className="text-sm text-danger" role="alert">

@@ -23,6 +23,12 @@ export const audiencePulseCategories = [
   colour: string;
 }[];
 
+export function ratingBadge(category: RatingCategory | undefined) {
+  return (
+    audiencePulseCategories.find((entry) => entry.category === category) ?? null
+  );
+}
+
 const ratingInput = z.strictObject({
   titleId: canonicalIdSchema,
   category: z.enum(audiencePulseCategories.map(({ category }) => category)),

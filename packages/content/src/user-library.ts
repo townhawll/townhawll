@@ -9,6 +9,7 @@ import type {
 } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
+import { ratingBadge } from "./audience-pulse.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import {
   cardSelect,
@@ -26,6 +27,7 @@ const gameStatuses = [
   "ABANDONED",
 ] as const;
 const statusSchema = z.enum([...gameStatuses, "INTERESTED_IN", "WATCHED"]);
+export { statusSchema as libraryStatusSchema };
 const statusInput = z.strictObject({
   titleId: canonicalIdSchema,
   status: statusSchema.nullable(),
@@ -77,6 +79,24 @@ const entryStateSelect = { status: true, owned: true } as const;
 type EntryState = Prisma.LibraryEntryGetPayload<{
   select: typeof entryStateSelect;
 }>;
+
+export function libraryCardTitleSelect(userId: string) {
+  return {
+    ...cardSelect,
+    ratings: { where: { userId }, select: { category: true } },
+  } satisfies Prisma.TitleSelect;
+}
+
+export function toLibraryCardTitle(
+  title: Prisma.TitleGetPayload<{
+    select: ReturnType<typeof libraryCardTitleSelect>;
+  }>,
+) {
+  return {
+    title: toCard(title),
+    rating: ratingBadge(title.ratings[0]?.category),
+  };
+}
 
 function releaseState(title: LibraryTitle, now: Date) {
   const release = readCatalogueRelease(
@@ -291,7 +311,7 @@ export async function listUserLibrary(
           ...entryStateSelect,
           createdAt: true,
           updatedAt: true,
-          title: { select: cardSelect },
+          title: { select: libraryCardTitleSelect(userId) },
         },
       });
       const groups = await tx.libraryEntry.groupBy({
@@ -321,7 +341,7 @@ export async function listUserLibrary(
       return {
         items: entries.map(({ title, createdAt, updatedAt, ...entry }) => ({
           ...entry,
-          title: toCard(title),
+          ...toLibraryCardTitle(title),
           createdAt: createdAt.toISOString(),
           updatedAt: updatedAt.toISOString(),
         })),

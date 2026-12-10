@@ -3,11 +3,7 @@ import {
   requireVerifiedUser,
 } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
-import type {
-  Prisma,
-  PrismaClient,
-  RatingCategory,
-} from "@townhawll/db/runtime-client";
+import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { resolveProfileAvatarUrl } from "@townhawll/profile/avatar";
 import {
   getPublicProfilePath,
@@ -15,7 +11,7 @@ import {
 } from "@townhawll/profile/public-profile";
 import { z } from "zod";
 
-import { audiencePulseCategories } from "./audience-pulse.ts";
+import { ratingBadge } from "./audience-pulse.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
 
@@ -71,10 +67,19 @@ async function authorDetails(
   };
 }
 
-function ratingBadge(category: RatingCategory | undefined) {
-  return (
-    audiencePulseCategories.find((entry) => entry.category === category) ?? null
-  );
+export function reviewPresentation(
+  row: { text: string; spoiler: boolean; createdAt: Date; updatedAt: Date },
+  showSpoilers: boolean,
+) {
+  const hidden = row.spoiler && !showSpoilers;
+  return {
+    text: hidden ? null : row.text,
+    spoilerPreview: hidden ? Array.from(row.text).slice(0, 180).join("") : null,
+    spoiler: row.spoiler,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    edited: row.updatedAt > row.createdAt,
+  };
 }
 
 export async function getViewerTitleReview(
@@ -186,15 +191,7 @@ export async function getTitleReviews(
         id: row.id,
         author: await authorDetails(row.user.profile!),
         rating: ratingBadge(ratings.get(row.userId)),
-        text: row.spoiler && !showSpoilers ? null : row.text,
-        spoilerPreview:
-          row.spoiler && !showSpoilers
-            ? Array.from(row.text).slice(0, 180).join("")
-            : null,
-        spoiler: row.spoiler,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-        edited: row.updatedAt > row.createdAt,
+        ...reviewPresentation(row, showSpoilers),
         isOwn: row.userId === userId,
       })),
     ),

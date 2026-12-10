@@ -65,6 +65,7 @@ model Profile {
   avatarUrl                String?       @map("avatar_url") @db.Text
   avatarObjectKey          String?       @map("avatar_object_key") @db.Text
   bio                      String?       @db.VarChar(500)
+  activityPublic           Boolean       @default(true) @map("activity_public")
   contentFocus             ContentFocus? @map("content_focus")
   onboardingProfileSavedAt DateTime?     @map("onboarding_profile_saved_at")
   onboardingCompletedAt    DateTime?     @map("onboarding_completed_at")

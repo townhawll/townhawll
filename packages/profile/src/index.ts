@@ -57,10 +57,9 @@ export const onboardingFocusSchema = z.object({
   contentFocus: contentFocusSchema,
 });
 
-export const profileDetailsSchema = onboardingProfileSchema.pick({
-  displayName: true,
-  bio: true,
-});
+export const profileDetailsSchema = onboardingProfileSchema
+  .pick({ displayName: true, bio: true })
+  .extend({ activityPublic: z.boolean().optional() });
 
 export const usernameChangeSchema = z
   .object({

@@ -27,6 +27,8 @@ import {
   getCatalogueTitleHref,
   TitleArtwork,
 } from "@/components/catalogue";
+import { ReviewRatingBadge } from "@/components/title-detail/title-review-row";
+
 import {
   buildLibraryHref,
   computeLibraryCounts,
@@ -221,7 +223,7 @@ export function MyLibraryView({
   const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
-  const serializedIncoming = `${buildLibraryHref(initialFilters, defaultTab)}|${initialEntries.map((e) => `${e.id}:${e.status}:${e.owned}`).join(",")}`;
+  const serializedIncoming = `${buildLibraryHref(initialFilters, defaultTab)}|${initialEntries.map((e) => `${e.id}:${e.status}:${e.owned}:${e.rating?.category ?? ""}`).join(",")}`;
   const [prevSerialized, setPrevSerialized] = useState(serializedIncoming);
   if (prevSerialized !== serializedIncoming) {
     setPrevSerialized(serializedIncoming);
@@ -726,6 +728,11 @@ export function MyLibraryView({
                           <Badge variant="neutral">Owned</Badge>
                         ) : null}
                       </div>
+                      {entry.rating && (
+                        <div className="flex">
+                          <ReviewRatingBadge rating={entry.rating} />
+                        </div>
+                      )}
                     </div>
                   </article>
                 );
