@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import {
   CollectionOperationError,
+  collectionViewerId,
   listOwnCollectionsSchema,
   maxCollectionsPerOwner,
   readableCollectionWhere,
@@ -20,6 +21,9 @@ import {
 } from "./public-catalogue.ts";
 
 export const maxCollectionItems = 200;
+const collectionItemPageSchema = listOwnCollectionsSchema.extend({
+  pageSize: z.number().int().min(1).max(maxCollectionItems).default(20),
+});
 
 export const collectionItemSchema = z.strictObject({
   collectionId: canonicalIdSchema,
@@ -200,10 +204,11 @@ export async function listCollectionItems(
   db: PrismaClient,
   lookup: CollectionLookup,
   session: CollectionSession = null,
-  input: z.input<typeof listOwnCollectionsSchema> = {},
+  input: z.input<typeof collectionItemPageSchema> = {},
 ) {
-  const { page, pageSize } = listOwnCollectionsSchema.parse(input);
+  const { page, pageSize } = collectionItemPageSchema.parse(input);
   const collection = readableCollectionWhere(lookup, session);
+  const viewerId = collectionViewerId(session);
   return db.$transaction(
     async (tx) => {
       const row = await tx.collection.findFirst({
@@ -218,10 +223,29 @@ export async function listCollectionItems(
         orderBy: { position: "asc" },
         skip: (page - 1) * pageSize,
         take: pageSize,
-        select: { title: { select: cardSelect } },
+        select: { createdAt: true, title: { select: cardSelect } },
       });
+      const completed =
+        viewerId && rows.length
+          ? await tx.libraryEntry.findMany({
+              where: {
+                userId: viewerId,
+                user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
+                titleId: { in: rows.map(({ title }) => title.id) },
+                status: { in: ["WATCHED", "COMPLETED"] },
+              },
+              select: { titleId: true },
+            })
+          : [];
       return {
         items: rows.map(({ title }) => toCard(title)),
+        addedAtByTitleId: Object.fromEntries(
+          rows.map(({ title, createdAt }) => [
+            title.id,
+            createdAt.toISOString(),
+          ]),
+        ),
+        completedTitleIds: completed.map(({ titleId }) => titleId),
         total,
         page,
         pageSize,

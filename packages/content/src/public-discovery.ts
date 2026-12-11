@@ -25,7 +25,7 @@ function pageWindow({ page, pageSize }: Page) {
   return { skip: (page - 1) * pageSize, take: pageSize };
 }
 
-function textMatch(query: string) {
+export function textMatch(query: string) {
   return {
     contains: query.replace(/[\\%_]/g, "\\$&"),
     mode: "insensitive",
@@ -494,17 +494,17 @@ export async function findPublicFranchise(
   );
 }
 
-const searchInput = z.strictObject({
+export const publicSearchSchema = z.strictObject({
   query: queryText,
   limit: z.number().int().min(1).max(30).default(10),
 });
-export type PublicSearchInput = z.input<typeof searchInput>;
+export type PublicSearchInput = z.input<typeof publicSearchSchema>;
 
 export async function searchPublicCatalogue(
   db: Pick<PrismaClient, "title" | "person">,
   input: PublicSearchInput,
 ) {
-  const { query, limit } = searchInput.parse(input);
+  const { query, limit } = publicSearchSchema.parse(input);
   const [titles, people] = query
     ? await Promise.all([
         db.title.findMany({

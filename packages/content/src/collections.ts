@@ -58,9 +58,17 @@ export class CollectionOperationError extends Error {
 
 export type CollectionSession = Parameters<typeof requireUser>[0];
 type Session = CollectionSession;
-const eligibleOwners = {
+export const eligibleCollectionOwners = {
   status: { in: ["ACTIVE", "RESTRICTED"] },
 } satisfies Prisma.UserWhereInput;
+export const availableCollectionWhere = {
+  deletedAt: null,
+  owner: eligibleCollectionOwners,
+} satisfies Prisma.CollectionWhereInput;
+export const shareableCollectionWhere = {
+  ...availableCollectionWhere,
+  visibility: { in: ["PUBLIC", "UNLISTED"] },
+} satisfies Prisma.CollectionWhereInput;
 const collectionSelect = {
   id: true,
   ownerId: true,
@@ -88,20 +96,26 @@ export type CollectionRecord = ReturnType<typeof toCollection>;
 export function withCollectionOwner<T>(
   db: PrismaClient,
   session: Session,
-  write: (tx: Prisma.TransactionClient, ownerId: string) => Promise<T>,
+  write: (
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    status: "ACTIVE" | "RESTRICTED",
+  ) => Promise<T>,
 ) {
   const { id } = requireVerifiedUser(session);
   return db.$transaction(
     async (tx) => {
       // Serialize collection writes for this owner and check current account state.
-      const eligible = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM users WHERE id = ${id}
+      const [eligible] = await tx.$queryRaw<
+        { status: "ACTIVE" | "RESTRICTED" }[]
+      >`
+      SELECT status::text AS status FROM users WHERE id = ${id}
       AND email_verified IS NOT NULL AND status IN ('ACTIVE', 'RESTRICTED')
       FOR NO KEY UPDATE
     `;
-      if (eligible.length === 0)
+      if (!eligible)
         throw new AccountUnavailableError("This account is unavailable.");
-      return write(tx, id);
+      return write(tx, id, eligible.status);
     },
     { isolationLevel: "ReadCommitted" },
   );
@@ -184,18 +198,22 @@ export function readableCollectionWhere(
   session: Session,
 ) {
   const where = collectionLookupSchema.parse(lookup);
-  const viewer = session?.user;
-  const canReadOwn =
-    viewer?.status === "ACTIVE" || viewer?.status === "RESTRICTED";
+  const viewerId = collectionViewerId(session);
   return {
     ...where,
-    deletedAt: null,
-    owner: eligibleOwners,
+    ...availableCollectionWhere,
     OR: [
-      { visibility: { in: ["PUBLIC", "UNLISTED"] } },
-      ...(canReadOwn ? [{ ownerId: viewer.id }] : []),
+      { visibility: shareableCollectionWhere.visibility },
+      ...(viewerId ? [{ ownerId: viewerId }] : []),
     ],
   } satisfies Prisma.CollectionWhereInput;
+}
+
+export function collectionViewerId(session: Session) {
+  const user = session?.user;
+  return user?.status === "ACTIVE" || user?.status === "RESTRICTED"
+    ? user.id
+    : null;
 }
 
 export async function getCollection(
@@ -230,7 +248,7 @@ export async function listOwnCollections(
 ) {
   const { id: ownerId } = requireUser(session);
   const { page, pageSize } = listOwnCollectionsSchema.parse(input);
-  const where = { ownerId, deletedAt: null, owner: eligibleOwners };
+  const where = { ...availableCollectionWhere, ownerId };
   const [total, rows] = await db.$transaction(
     [
       db.collection.count({ where }),

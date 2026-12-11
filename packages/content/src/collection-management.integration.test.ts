@@ -179,6 +179,20 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
     await db.libraryEntry.create({
       data: { userId: owner.user.id, titleId: movie.id, status: "WATCHED" },
     });
+    const timestamps = await storedOrder(collectionId);
+    expect(
+      await listCollectionItems(db, { id: collectionId }, owner, {
+        pageSize: 200,
+      }),
+    ).toMatchObject({
+      completedTitleIds: [movie.id],
+      addedAtByTitleId: Object.fromEntries(
+        timestamps.map(({ titleId, createdAt }) => [
+          titleId,
+          createdAt.toISOString(),
+        ]),
+      ),
+    });
     expect(
       await removeCollectionItem(db, owner, {
         collectionId,

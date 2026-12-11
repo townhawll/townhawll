@@ -11,6 +11,7 @@ import {
   getAccountMenuLinks,
   getVisibleDiscoveryDestinations,
   getVisibleMobileBottomNavigation,
+  getVisiblePrimaryNavigation,
   isDiscoveryPathActive,
   isNavItemActive,
   PUBLIC_NAV_ACTIONS,
@@ -20,6 +21,7 @@ import { DiscoveryTileGrid } from "./public-discovery-menu";
 import {
   Bookmark,
   Compass,
+  Folder,
   Film,
   Gamepad2,
   Home,
@@ -52,6 +54,9 @@ export function PublicMobileBottomNav({
   const bottomItems = getVisibleMobileBottomNavigation();
   const discoveryItems = getVisibleDiscoveryDestinations(Boolean(user));
   const accountLinks = user ? getAccountMenuLinks(user) : [];
+  const collectionsMenu = getVisiblePrimaryNavigation(false).find(
+    (item) => item.id === "collections",
+  );
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -172,6 +177,27 @@ export function PublicMobileBottomNav({
             </div>
           ) : null}
 
+          {collectionsMenu?.kind === "dropdown" && (
+            <div className="mb-3 space-y-1">
+              {collectionsMenu.children.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  onClick={() => setOpenPathname(null)}
+                  aria-current={
+                    isNavItemActive(pathname, item.href) ? "page" : undefined
+                  }
+                  className="flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
+                >
+                  <Folder className="size-4" aria-hidden="true" />
+                  {item.id === "collections-discover"
+                    ? "Discover Collections"
+                    : item.label}
+                </Link>
+              ))}
+              <Separator className="my-2" />
+            </div>
+          )}
           {user ? (
             <div className="space-y-1">
               <div className="flex items-center gap-3 px-2 py-2">

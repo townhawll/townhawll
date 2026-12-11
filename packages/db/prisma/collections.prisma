@@ -17,10 +17,38 @@ model Collection {
   deletedAt      DateTime?            @map("deleted_at")
   owner          User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   items          CollectionItem[]
+  likes          CollectionLike[]
+  bookmarks      CollectionBookmark[]
 
   @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, updatedAt(sort: Desc), id])
+  @@index([visibility, deletedAt, createdAt(sort: Desc), id])
   @@map("collections")
+}
+
+model CollectionLike {
+  userId       String     @map("user_id")
+  collectionId String     @map("collection_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, collectionId])
+  @@index([collectionId])
+  @@map("collection_likes")
+}
+
+model CollectionBookmark {
+  userId       String     @map("user_id")
+  collectionId String     @map("collection_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, collectionId])
+  @@index([userId, createdAt(sort: Desc), collectionId])
+  @@index([collectionId])
+  @@map("collection_bookmarks")
 }
 
 model CollectionItem {

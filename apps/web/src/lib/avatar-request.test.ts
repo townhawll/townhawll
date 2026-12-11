@@ -1,5 +1,36 @@
 import { expect, test } from "vitest";
-import { AVATAR_MAX_REQUEST_BYTES, readAvatarFormData } from "./avatar-request";
+import {
+  AVATAR_MAX_REQUEST_BYTES,
+  isSameOriginAvatarRequest,
+  readAvatarFormData,
+} from "./avatar-request";
+
+test("accepts a framework-normalized loopback URL only for the incoming host and port", () => {
+  const inbound = (origin: string, host: string) =>
+    new Request("http://localhost:3000/api/collections/id/cover", {
+      headers: { host, origin },
+    });
+  expect(
+    isSameOriginAvatarRequest(
+      inbound("http://127.0.0.1:3000", "127.0.0.1:3000"),
+    ),
+  ).toBe(true);
+  expect(
+    isSameOriginAvatarRequest(
+      inbound("http://127.0.0.1:3001", "127.0.0.1:3000"),
+    ),
+  ).toBe(false);
+  expect(
+    isSameOriginAvatarRequest(
+      inbound("https://external.example", "external.example"),
+    ),
+  ).toBe(false);
+  expect(
+    isSameOriginAvatarRequest(
+      inbound("http://localhost:3000", "127.0.0.1:3000"),
+    ),
+  ).toBe(false);
+});
 
 test("multipart request limits apply even without Content-Length", async () => {
   let cancelled = false;

@@ -65,7 +65,7 @@ export function Select<T extends string>({
         ref={trigger}
         data-slot="select"
         className={cn(
-          "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border-default bg-surface-1 px-3 text-left text-[13px] font-medium text-foreground outline-none hover:border-border-strong focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-foreground/20 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger data-[state=open]:border-border-strong [&>span:first-child]:truncate",
+          "flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border-default bg-surface-1 px-3 text-left text-[13px] font-medium text-foreground outline-none hover:border-border-strong focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-foreground/20 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger data-[state=open]:border-border-strong [&>span:first-child]:truncate",
           className,
         )}
       >

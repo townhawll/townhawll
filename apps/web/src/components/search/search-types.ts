@@ -37,11 +37,14 @@ export interface SearchCollectionResult {
   coverUrl?: string | null | undefined;
   creatorName?: string | null | undefined;
   creatorUsername?: string | null | undefined;
+  description?: string | null | undefined;
   href?: string | null | undefined;
   id: string;
   itemCount?: number | null | undefined;
   kind: "collection";
+  likeCount?: number | undefined;
   name: string;
+  slug?: string | undefined;
 }
 
 export type SearchResultItem =

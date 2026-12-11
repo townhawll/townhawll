@@ -51,6 +51,14 @@
       "browser": null,
       "default": "./src/collection-covers.ts"
     },
+    "./collection-engagement": {
+      "browser": null,
+      "default": "./src/collection-engagement.ts"
+    },
+    "./collection-discovery": {
+      "browser": null,
+      "default": "./src/collection-discovery.ts"
+    },
     "./audience-pulse": {
       "browser": null,
       "default": "./src/audience-pulse.ts"

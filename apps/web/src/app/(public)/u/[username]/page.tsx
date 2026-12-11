@@ -1,4 +1,8 @@
 import {
+  listCreatedCollectionCards,
+  listPublicProfileCollections,
+} from "@townhawll/content/collection-discovery";
+import {
   getProfileActivity,
   profileActivityQuerySchema,
   type ProfileActivityQuery,
@@ -19,6 +23,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense, cache } from "react";
 
 import { getCurrentSession } from "@/lib/current-user";
+import { CollectionGrid } from "@/components/collections/collection-grid";
+import { CollectionPagination } from "@/components/collections/collection-list-layout";
 import { ProfileActivityView } from "@/components/profile/profile-activity-view";
 
 const getProfile = cache(getPublicProfileByUsername);
@@ -98,6 +104,7 @@ async function ProfileContent({
   const session = await getCurrentSession();
   const avatarUrl = getProfileAvatarUrl(profile.avatarUrl);
   const fields = profileActivityQuerySchema.shape;
+  const viewingCollections = search.tab === "collections";
   const tab =
     search.tab === "library" || search.tab === "reviews"
       ? search.tab
@@ -108,7 +115,7 @@ async function ProfileContent({
       : 1;
   const query: ProfileActivityQuery = {
     tab,
-    page,
+    page: viewingCollections ? 1 : page,
     kind:
       tab === "library" || tab === "ratings"
         ? fields.kind.safeParse(search.kind).data
@@ -126,6 +133,22 @@ async function ProfileContent({
   const activity = await getProfileActivity(db, profile.userId, session, query);
   if (!activity) notFound();
   const owner = activity.access === "visible" && activity.owner;
+  const collectionInput = {
+    page: viewingCollections ? page : 1,
+    pageSize: viewingCollections ? 12 : 1,
+  };
+  const collections =
+    activity.access === "visible"
+      ? owner
+        ? await listCreatedCollectionCards(db, session, collectionInput)
+        : await listPublicProfileCollections(
+            db,
+            profile.userId,
+            collectionInput,
+            session,
+          )
+      : null;
+  const base = getPublicProfilePath(profile.username);
   const privateActivity =
     activity.access === "private" || !activity.activityPublic;
 
@@ -195,6 +218,7 @@ async function ProfileContent({
                     ["Ratings", activity.data.stats.rated],
                     ["Reviews", activity.data.stats.reviews],
                     ["Tracked", activity.data.stats.tracked],
+                    ["Collections", collections?.total ?? 0],
                   ] as const
                 ).map(([label, count]) => (
                   <div className="flex min-w-0 flex-col" key={label}>
@@ -219,9 +243,25 @@ async function ProfileContent({
         ) : (
           <ProfileActivityView
             activity={activity}
-            base={getPublicProfilePath(profile.username)}
+            base={base}
             now={new Date().getTime()}
             query={query}
+            collections={
+              viewingCollections && collections ? (
+                <section aria-label="Collections" className="space-y-5 py-5">
+                  <CollectionGrid
+                    items={collections.items}
+                    showVisibility={owner}
+                    empty="No collections to show."
+                  />
+                  <CollectionPagination
+                    base={base}
+                    query={{ tab: "collections" }}
+                    {...collections}
+                  />
+                </section>
+              ) : undefined
+            }
           />
         )}
       </article>
