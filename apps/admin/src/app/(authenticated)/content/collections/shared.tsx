@@ -1,8 +1,6 @@
 import { Badge } from "@townhawll/ui";
 import Image from "next/image";
 
-import logo from "../../../../../../web/public/brand/townhawll-logo-full.png";
-
 export const editorialCollectionsPath = "/content/collections";
 
 export function EditorialCover({ src }: { src: string | null }) {
@@ -11,7 +9,14 @@ export function EditorialCover({ src }: { src: string | null }) {
       {src ? (
         <Image alt="" src={src} fill unoptimized className="object-cover" />
       ) : (
-        <Image alt="" src={logo} className="h-auto w-[45%]" />
+        <Image
+          alt=""
+          src="/brand/townhawll-logo-full.png"
+          width={2049}
+          height={420}
+          unoptimized
+          className="h-auto w-[45%]"
+        />
       )}
     </div>
   );
