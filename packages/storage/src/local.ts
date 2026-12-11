@@ -56,11 +56,17 @@ async function ignoreMissingDelete(filePath: string): Promise<void> {
 export async function createLocalStorage(options?: {
   rootDirectory?: string;
   publicPath?: string;
-}): Promise<ObjectStorage> {
+  privateDirectory?: boolean;
+}): Promise<ObjectStorage & Required<Pick<ObjectStorage, "readObject">>> {
   const workspaceRoot = await findWorkspaceRoot(process.cwd());
   const root = path.resolve(
     /* turbopackIgnore: true */
-    options?.rootDirectory ?? path.join(workspaceRoot, ".tmp", "storage"),
+    options?.rootDirectory ??
+      path.join(
+        workspaceRoot,
+        ".tmp",
+        options?.privateDirectory ? "private-storage" : "storage",
+      ),
   );
   const getPublicUrl = (key: string) =>
     buildPublicObjectUrl(options?.publicPath ?? "/api/storage", key);

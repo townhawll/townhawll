@@ -25,3 +25,9 @@ export interface ObjectStorage {
   getPublicUrl(key: string): string;
   readObject?(key: string): Promise<ReadObjectResult | null>;
 }
+
+export interface PrivateObjectStorage {
+  uploadObject(input: UploadObjectInput): Promise<void>;
+  deleteObject(key: string): Promise<void>;
+  readObject(key: string): Promise<ReadObjectResult | null>;
+}
