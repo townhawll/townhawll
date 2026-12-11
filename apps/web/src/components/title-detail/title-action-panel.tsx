@@ -1,7 +1,8 @@
 import { Button, cn } from "@townhawll/ui";
-import { FolderPlus, Play } from "lucide-react";
+import { Play } from "lucide-react";
 
 import { getCatalogueTitleHref } from "@/components/catalogue";
+import { CollectionMembership } from "@/components/collections/collection-membership";
 import {
   LibraryTrackingControls,
   type LibraryEntryState,
@@ -74,16 +75,12 @@ export function TitleActionPanel({
         titleName={data.title}
       />
 
-      <Button
-        className="w-full justify-center"
-        disabled
-        size="md"
-        type="button"
-        variant="secondary"
-      >
-        <FolderPlus aria-hidden="true" className="size-4" />
-        <span>Low-key collection</span>
-      </Button>
+      <CollectionMembership
+        titleId={data.id}
+        titleName={data.title}
+        signedIn={isAuthenticated}
+        loginHref={loginHref}
+      />
 
       {showTrailer && data.hasTrailer ? (
         <Button

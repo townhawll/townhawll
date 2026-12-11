@@ -641,6 +641,9 @@ importers:
       '@townhawll/storage':
         specifier: workspace:*
         version: link:../storage
+      sharp:
+        specifier: 'catalog:'
+        version: 0.35.4(@types/node@26.4.1)
       zod:
         specifier: 'catalog:'
         version: 4.5.4

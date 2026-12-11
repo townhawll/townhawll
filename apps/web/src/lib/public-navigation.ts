@@ -110,26 +110,26 @@ export const PUBLIC_PRIMARY_NAVIGATION: readonly PublicPrimaryNavItem[] = [
   {
     children: [
       {
-        enabled: false,
+        enabled: true,
         href: "/collections/discover",
         id: "collections-discover",
         label: "Discover",
       },
       {
-        enabled: false,
+        enabled: true,
         href: "/collections/all",
         id: "collections-all",
         label: "All Collections",
       },
       {
-        enabled: false,
+        enabled: true,
         href: "/collections/my-collections",
         id: "collections-mine",
         label: "My Collections",
         requiresAuth: true,
       },
     ],
-    enabled: false,
+    enabled: true,
     id: "collections",
     kind: "dropdown",
     label: "Collections",
@@ -266,7 +266,7 @@ export function getAccountMenuLinks(
       requiresAuth: true,
     },
     {
-      enabled: false,
+      enabled: true,
       href: "/collections/my-collections",
       id: "my-collections",
       label: "My Collections",

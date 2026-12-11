@@ -39,6 +39,30 @@
       "browser": null,
       "default": "./src/user-library.ts"
     },
+    "./collections": {
+      "browser": null,
+      "default": "./src/collections.ts"
+    },
+    "./collection-items": {
+      "browser": null,
+      "default": "./src/collection-items.ts"
+    },
+    "./collection-covers": {
+      "browser": null,
+      "default": "./src/collection-covers.ts"
+    },
+    "./collection-engagement": {
+      "browser": null,
+      "default": "./src/collection-engagement.ts"
+    },
+    "./editorial-collections": {
+      "browser": null,
+      "default": "./src/editorial-collections.ts"
+    },
+    "./collection-discovery": {
+      "browser": null,
+      "default": "./src/collection-discovery.ts"
+    },
     "./audience-pulse": {
       "browser": null,
       "default": "./src/audience-pulse.ts"
@@ -121,6 +145,7 @@
     "@townhawll/observability": "workspace:*",
     "@townhawll/profile": "workspace:*",
     "@townhawll/storage": "workspace:*",
+    "sharp": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

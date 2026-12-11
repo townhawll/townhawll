@@ -1,8 +1,12 @@
-import { expect, test, vi } from "vitest";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { beforeEach, expect, test, vi } from "vitest";
+import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { createPrivateStorage } from "./config.ts";
 import { createR2Storage } from "./r2.ts";
 
 const send = vi.hoisted(() => vi.fn<(command: unknown) => Promise<unknown>>());
+beforeEach(() => {
+  send.mockReset();
+});
 vi.mock("@aws-sdk/client-s3", async (original) => {
   const actual = await original<typeof import("@aws-sdk/client-s3")>();
   return {
@@ -11,6 +15,55 @@ vi.mock("@aws-sdk/client-s3", async (original) => {
       send = send;
     },
   };
+});
+
+test("private R2 requires a dedicated bucket and serves bytes through the client", async () => {
+  const environment = {
+    NODE_ENV: "test",
+    STORAGE_DRIVER: "r2",
+    R2_ACCOUNT_ID: "account",
+    R2_ACCESS_KEY_ID: "key",
+    R2_SECRET_ACCESS_KEY: "secret",
+    R2_BUCKET_NAME: "public-media",
+    R2_PUBLIC_URL: "https://media.example.com/",
+  };
+  await expect(createPrivateStorage(environment)).rejects.toThrow(
+    "separate R2_PRIVATE_BUCKET_NAME",
+  );
+  await expect(
+    createPrivateStorage({
+      ...environment,
+      R2_PRIVATE_BUCKET_NAME: "public-media",
+    }),
+  ).rejects.toThrow("separate R2_PRIVATE_BUCKET_NAME");
+  const storage = await createPrivateStorage({
+    ...environment,
+    R2_PRIVATE_BUCKET_NAME: "private-media",
+  });
+  const key = "private/collections/id/cover/object.webp";
+  const body = Uint8Array.of(1, 2);
+  send.mockResolvedValueOnce({
+    ContentType: "image/webp",
+    Body: {
+      transformToByteArray: () => Promise.resolve(body),
+    },
+  });
+  expect(await storage.readObject(key)).toEqual({
+    body,
+    contentType: "image/webp",
+  });
+  const command = send.mock.lastCall?.[0];
+  if (!(command instanceof GetObjectCommand))
+    throw new Error("Expected a private object read.");
+  expect(command.input).toEqual({ Bucket: "private-media", Key: key });
+  send.mockRejectedValueOnce(new Error("Read failed"));
+  await expect(storage.readObject(key)).rejects.toMatchObject({
+    code: "OPERATION_FAILED",
+  });
+  send.mockRejectedValueOnce(
+    Object.assign(new Error("Missing object"), { name: "NoSuchKey" }),
+  );
+  expect(await storage.readObject(key)).toBeNull();
 });
 
 test("R2 creates immutable objects with accurate MIME and cache headers", async () => {

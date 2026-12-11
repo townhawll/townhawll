@@ -4,7 +4,19 @@ import { StorageValidationError } from "@townhawll/storage";
 export const AVATAR_MAX_REQUEST_BYTES = AVATAR_MAX_BYTES + 64 * 1024;
 
 export function isSameOriginAvatarRequest(request: Request): boolean {
-  return request.headers.get("origin") === new URL(request.url).origin;
+  const url = new URL(request.url);
+  const origin = request.headers.get("origin");
+  // Next can normalize the request URL to "localhost" for loopback traffic.
+  // Use Host for recognized loopback names on the exact same port.
+  const loopback = ["localhost", "127.0.0.1", "[::1]"];
+  const port = url.port ? `:${url.port}` : "";
+  const host = request.headers.get("host");
+  if (
+    loopback.includes(url.hostname) &&
+    loopback.some((name) => host === `${name}${port}`)
+  )
+    return origin === `${url.protocol}//${host}`;
+  return origin === url.origin;
 }
 
 /** Bound actual bytes, including multipart overhead; Content-Length is only a hint. */

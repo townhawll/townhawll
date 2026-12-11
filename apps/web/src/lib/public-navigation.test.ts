@@ -21,10 +21,10 @@ const baseUser: PublicNavUser = {
 test("exposes only enabled primary desktop navigation items", () => {
   expect(
     getVisiblePrimaryNavigation(false).map((item) => item.id),
-  ).toStrictEqual(["browse"]);
+  ).toStrictEqual(["browse", "collections"]);
   expect(
     getVisiblePrimaryNavigation(true).map((item) => item.id),
-  ).toStrictEqual(["browse"]);
+  ).toStrictEqual(["browse", "collections"]);
 });
 
 test("exposes only enabled mobile bottom navigation destinations", () => {
@@ -85,6 +85,7 @@ test("builds account menu links with profile when username is present", () => {
   expect(getAccountMenuLinks(baseUser).map((item) => item.href)).toStrictEqual([
     "/u/alex",
     "/library",
+    "/collections/my-collections",
     "/settings/profile",
   ]);
 
@@ -92,7 +93,11 @@ test("builds account menu links with profile when username is present", () => {
     getAccountMenuLinks({ ...baseUser, username: null }).map(
       (item) => item.href,
     ),
-  ).toStrictEqual(["/library", "/settings/profile"]);
+  ).toStrictEqual([
+    "/library",
+    "/collections/my-collections",
+    "/settings/profile",
+  ]);
 });
 
 test("detects active routes accurately without marking Home active on other routes", () => {

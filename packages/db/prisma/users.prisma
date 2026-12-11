@@ -37,6 +37,9 @@ model User {
   libraryEntries            LibraryEntry[]
   ratings                   Rating[]
   reviews                   Review[]
+  collections               Collection[]
+  collectionLikes           CollectionLike[]
+  collectionBookmarks       CollectionBookmark[]
 
   @@map("users")
 }

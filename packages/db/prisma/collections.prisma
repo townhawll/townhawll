@@ -1,0 +1,75 @@
+enum CollectionVisibility {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+}
+
+enum CollectionSource {
+  COMMUNITY
+  EDITORIAL
+}
+
+model Collection {
+  id             String               @id @default(cuid())
+  ownerId        String?              @map("owner_id")
+  name           String               @db.VarChar(100)
+  slug           String               @unique @db.Uuid
+  description    String?              @db.VarChar(2000)
+  visibility     CollectionVisibility @default(PRIVATE)
+  source         CollectionSource     @default(COMMUNITY)
+  publishedAt    DateTime?            @map("published_at")
+  featured       Boolean              @default(false)
+  coverObjectKey String?              @map("cover_object_key") @db.Text
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
+  deletedAt      DateTime?            @map("deleted_at")
+  owner          User?                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items          CollectionItem[]
+  likes          CollectionLike[]
+  bookmarks      CollectionBookmark[]
+
+  @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
+  @@index([visibility, deletedAt, updatedAt(sort: Desc), id])
+  @@index([visibility, deletedAt, createdAt(sort: Desc), id])
+  @@index([source, deletedAt, publishedAt])
+  @@map("collections")
+}
+
+model CollectionLike {
+  userId       String     @map("user_id")
+  collectionId String     @map("collection_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, collectionId])
+  @@index([collectionId])
+  @@map("collection_likes")
+}
+
+model CollectionBookmark {
+  userId       String     @map("user_id")
+  collectionId String     @map("collection_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, collectionId])
+  @@index([userId, createdAt(sort: Desc), collectionId])
+  @@index([collectionId])
+  @@map("collection_bookmarks")
+}
+
+model CollectionItem {
+  collectionId String     @map("collection_id")
+  titleId      String     @map("title_id")
+  position     Int
+  createdAt    DateTime   @default(now()) @map("created_at")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  title        Title      @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, titleId])
+  @@unique([collectionId, position])
+  @@index([titleId])
+  @@map("collection_items")
+}

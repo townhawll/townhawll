@@ -77,7 +77,7 @@ const SAMPLE_BUNDLE: SearchResultsBundle = {
 test("exposes only supported filters in production vs all filters when enabled", () => {
   expect(
     getAvailableSearchFilters(PRODUCTION_SUPPORTED_FILTERS).map((f) => f.value),
-  ).toStrictEqual(["all", "games", "screen", "people", "users"]);
+  ).toStrictEqual(["all", "games", "screen", "people", "users", "collections"]);
 });
 
 test("parses supported search filters and rejects unsupported ones", () => {
@@ -88,7 +88,7 @@ test("parses supported search filters and rejects unsupported ones", () => {
     "users",
   );
   expect(parseSearchFilter("collections", PRODUCTION_SUPPORTED_FILTERS)).toBe(
-    "all",
+    "collections",
   );
   expect(parseSearchFilter("unknown", PRODUCTION_SUPPORTED_FILTERS)).toBe(
     "all",

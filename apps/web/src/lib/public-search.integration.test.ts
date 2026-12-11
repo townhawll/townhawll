@@ -428,11 +428,134 @@ describe.skipIf(!enabled)("public discovery", () => {
       titles: [],
       people: [],
       users: [],
+      collections: [],
     });
     expect(await searchPublic({ query: "  " })).toEqual({
       titles: [],
       people: [],
       users: [],
+      collections: [],
     });
+  });
+
+  it("returns public collections in global search and removes them after visibility changes or deletion", async () => {
+    const { runPublicSearchBundle } = await import("./public-search.ts");
+    const { GET } = await import("../app/api/search/route.ts");
+    const marker = randomUUID().slice(0, 12);
+    const username = `search_${randomUUID().slice(0, 8)}`;
+    const owner = await db.user.create({
+      data: {
+        email: `${username}@example.test`,
+        emailVerified: new Date(),
+        profile: {
+          create: {
+            username,
+            displayName: "Collection curator",
+            onboardingCompletedAt: new Date(),
+          },
+        },
+      },
+    });
+    try {
+      const pub = await db.collection.create({
+        data: {
+          ownerId: owner.id,
+          slug: randomUUID(),
+          name: "Searchable list",
+          description: `Public ${marker}_%`,
+          visibility: "PUBLIC",
+        },
+      });
+      for (const visibility of ["PRIVATE", "UNLISTED", "PUBLIC"] as const) {
+        await db.collection.create({
+          data: {
+            ownerId: owner.id,
+            slug: randomUUID(),
+            name: `${visibility} ${marker}`,
+            visibility,
+            ...(visibility === "PUBLIC" && { deletedAt: new Date() }),
+          },
+        });
+      }
+      const listed = {
+        id: pub.id,
+        slug: pub.slug,
+        name: pub.name,
+        description: pub.description,
+        creatorUsername: username,
+        creatorName: "Collection curator",
+        coverUrl: null,
+        itemCount: 0,
+        likeCount: 0,
+      };
+      expect(
+        (await runPublicSearchBundle(`${marker.toUpperCase()}_%`, "all"))
+          .collections,
+      ).toMatchObject([listed]);
+      const request = new Request(
+        `http://localhost/api/search?q=${marker}&type=collections`,
+      );
+      const result = await GET(request);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({
+        collections: [listed],
+        titles: [],
+        users: [],
+        people: [],
+      });
+      await db.collection.update({
+        where: { id: pub.id },
+        data: { visibility: "UNLISTED" },
+      });
+      expect((await runPublicSearchBundle(marker, "all")).collections).toEqual(
+        [],
+      );
+      await db.collection.update({
+        where: { id: pub.id },
+        data: { visibility: "PUBLIC", deletedAt: new Date() },
+      });
+      expect(
+        (await runPublicSearchBundle(marker, "collections")).collections,
+      ).toEqual([]);
+    } finally {
+      await db.user.delete({ where: { id: owner.id } });
+    }
+  });
+  it("identifies only published editorial collections as official in global search", async () => {
+    const { runPublicSearchBundle } = await import("./public-search.ts");
+    const marker = randomUUID().slice(0, 12);
+    const published = await db.collection.create({
+      data: {
+        slug: randomUUID(),
+        source: "EDITORIAL",
+        name: marker,
+        publishedAt: new Date(),
+      },
+    });
+    const draft = await db.collection.create({
+      data: { slug: randomUUID(), source: "EDITORIAL", name: marker },
+    });
+    try {
+      expect(
+        (await runPublicSearchBundle(marker, "all")).collections,
+      ).toMatchObject([
+        {
+          id: published.id,
+          creatorName: "TownHawll · Official",
+          coverUrl: null,
+        },
+      ]);
+      await db.collection.update({
+        where: { id: published.id },
+        data: { publishedAt: null },
+      });
+      expect(
+        (await runPublicSearchBundle(marker, "collections")).collections,
+      ).toEqual([]);
+    } finally {
+      await db.collection.deleteMany({
+        where: { id: { in: [published.id, draft.id] } },
+      });
+    }
   });
 });

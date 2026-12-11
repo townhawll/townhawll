@@ -1,12 +1,10 @@
 "use client";
 
 import { Avatar, cn } from "@townhawll/ui";
-import { Folder } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
 
 import { CompactTitleCard } from "@/components/catalogue";
+import { CollectionCover } from "@/components/collections/collection-cover";
 import { getSearchResultHref } from "./search-helpers";
 import type {
   SearchCollectionResult,
@@ -14,69 +12,6 @@ import type {
   SearchResultItem,
   SearchUserResult,
 } from "./search-types";
-
-function CollectionArtwork({
-  collageUrls,
-  coverUrl,
-  name,
-}: {
-  collageUrls?: readonly string[] | undefined;
-  coverUrl?: string | null | undefined;
-  name: string;
-}) {
-  const [failedCover, setFailedCover] = useState<string | null>(null);
-  const validCollage = (collageUrls ?? []).filter(Boolean).slice(0, 4);
-  const trimmedCover = coverUrl?.trim() || null;
-
-  if (validCollage.length >= 2) {
-    return (
-      <div
-        aria-label={`${name} artwork collage`}
-        className="grid size-10 shrink-0 grid-cols-2 grid-rows-2 gap-px overflow-hidden rounded-sm bg-border-subtle"
-        role="img"
-      >
-        {validCollage.map((url, idx) => (
-          <div className="relative bg-surface-2" key={`${url}-${idx}`}>
-            <Image
-              alt=""
-              className="object-cover"
-              fill
-              sizes="20px"
-              src={url}
-              unoptimized={/^https?:\/\//i.test(url)}
-            />
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (trimmedCover && failedCover !== trimmedCover) {
-    return (
-      <div className="relative size-10 shrink-0 overflow-hidden rounded-sm bg-surface-2">
-        <Image
-          alt={`${name} cover`}
-          className="object-cover"
-          fill
-          onError={() => setFailedCover(trimmedCover)}
-          sizes="40px"
-          src={trimmedCover}
-          unoptimized={/^https?:\/\//i.test(trimmedCover)}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div
-      aria-label={`${name} collection`}
-      className="flex size-10 shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-surface-2 text-foreground-disabled"
-      role="img"
-    >
-      <Folder aria-hidden="true" className="size-4" />
-    </div>
-  );
-}
 
 function PersonRowContent({ person }: { person: SearchPersonResult }) {
   return (
@@ -142,11 +77,9 @@ function CollectionRowContent({
 
   return (
     <>
-      <CollectionArtwork
-        collageUrls={collection.collageUrls}
-        coverUrl={collection.coverUrl}
-        name={collection.name}
-      />
+      <div className="w-16 shrink-0">
+        <CollectionCover src={collection.coverUrl} />
+      </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium leading-snug text-foreground sm:text-sm">
           {collection.name}

@@ -1,25 +1,31 @@
-import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 
 import { StorageError } from "./errors.ts";
 import { assertSafeObjectKey, buildPublicObjectUrl } from "./keys.ts";
-import type { ObjectStorage } from "./types.ts";
+import type {
+  ObjectStorage,
+  PrivateObjectStorage,
+  UploadObjectInput,
+} from "./types.ts";
 import { createR2Client } from "./r2-client.ts";
 
-export function createR2Storage(config: {
+type BucketConfig = {
   accountId: string;
   accessKeyId: string;
   secretAccessKey: string;
   bucketName: string;
-  publicUrl: string;
-}): ObjectStorage {
-  const client = createR2Client(config);
-  const getPublicUrl = (key: string) =>
-    buildPublicObjectUrl(config.publicUrl, key);
+};
 
+function objectWrites(
+  config: BucketConfig,
+  client: ReturnType<typeof createR2Client>,
+) {
   return {
-    driver: "r2",
-    getPublicUrl,
-    async uploadObject(input) {
+    async uploadObject(input: UploadObjectInput) {
       assertSafeObjectKey(input.key);
       try {
         await client.send(
@@ -39,9 +45,8 @@ export function createR2Storage(config: {
           { cause: error },
         );
       }
-      return { key: input.key, publicUrl: getPublicUrl(input.key) };
     },
-    async deleteObject(key) {
+    async deleteObject(key: string) {
       assertSafeObjectKey(key);
       try {
         await client.send(
@@ -53,6 +58,50 @@ export function createR2Storage(config: {
           "OPERATION_FAILED",
           { cause: error },
         );
+      }
+    },
+  };
+}
+
+export function createR2Storage(
+  config: BucketConfig & { publicUrl: string },
+): ObjectStorage {
+  const writes = objectWrites(config, createR2Client(config));
+  const getPublicUrl = (key: string) =>
+    buildPublicObjectUrl(config.publicUrl, key);
+  return {
+    ...writes,
+    driver: "r2",
+    getPublicUrl,
+    async uploadObject(input) {
+      await writes.uploadObject(input);
+      return { key: input.key, publicUrl: getPublicUrl(input.key) };
+    },
+  };
+}
+
+export function createR2PrivateStorage(
+  config: BucketConfig,
+): PrivateObjectStorage {
+  const client = createR2Client(config);
+  return {
+    ...objectWrites(config, client),
+    async readObject(key) {
+      assertSafeObjectKey(key);
+      try {
+        const object = await client.send(
+          new GetObjectCommand({ Bucket: config.bucketName, Key: key }),
+        );
+        if (!object.Body) return null;
+        return {
+          body: await object.Body.transformToByteArray(),
+          contentType: object.ContentType ?? "application/octet-stream",
+        };
+      } catch (error) {
+        if (error instanceof Error && error.name === "NoSuchKey") return null;
+        throw new StorageError("The object read failed.", "OPERATION_FAILED", {
+          cause: error,
+        });
       }
     },
   };

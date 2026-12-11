@@ -32,6 +32,7 @@ const tabs = [
   { value: "ratings", label: "Ratings" },
   { value: "reviews", label: "Reviews" },
   { value: "library", label: "Library" },
+  { value: "collections", label: "Collections" },
 ] as const;
 
 const kinds = [
@@ -146,11 +147,13 @@ export function ProfileActivityView({
   base,
   query,
   now,
+  collections,
 }: {
   activity: Activity;
   base: string;
   query: ProfileActivityQuery;
   now: number;
+  collections?: React.ReactNode;
 }) {
   const { data, owner } = activity;
   if (data.tab === "overview") return null;
@@ -158,22 +161,27 @@ export function ProfileActivityView({
   const change = (params: ProfileActivityQuery) =>
     link({ ...query, ...params, page: 1 });
   const tabLabel = tabs.find(({ value }) => value === data.tab)?.label;
+  const active = collections ? "collections" : data.tab;
 
   return (
     <>
       <nav
         aria-label="Profile sections"
-        className="flex gap-6 border-b border-border-subtle sm:gap-8"
+        className="flex flex-wrap gap-x-5 border-b border-border-subtle sm:gap-x-8"
       >
         {tabs.map(({ value, label }) => (
           <Link
-            aria-current={data.tab === value ? "page" : undefined}
+            aria-current={active === value ? "page" : undefined}
             className={
-              data.tab === value
+              active === value
                 ? "border-b border-accent py-3 text-sm font-semibold text-foreground"
                 : "border-b border-transparent py-3 text-sm text-foreground-secondary hover:text-foreground"
             }
-            href={link({ tab: value })}
+            href={
+              value === "collections"
+                ? `${base}?tab=collections`
+                : link({ tab: value })
+            }
             key={value}
           >
             {label}
@@ -181,123 +189,125 @@ export function ProfileActivityView({
         ))}
       </nav>
 
-      <section aria-label={tabLabel} className="space-y-5 py-5">
-        {data.tab !== "reviews" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <ProfileActivitySelect
-              label="Content type"
-              options={kinds.map((option) => ({
-                ...option,
-                href: change({
-                  kind: option.value === "all" ? undefined : option.value,
-                  ownedOnly: false,
-                }),
-              }))}
-              value={query.kind ?? "all"}
-            />
-            {data.tab === "library" ? (
-              <>
+      {collections ?? (
+        <section aria-label={tabLabel} className="space-y-5 py-5">
+          {data.tab !== "reviews" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <ProfileActivitySelect
+                label="Content type"
+                options={kinds.map((option) => ({
+                  ...option,
+                  href: change({
+                    kind: option.value === "all" ? undefined : option.value,
+                    ownedOnly: false,
+                  }),
+                }))}
+                value={query.kind ?? "all"}
+              />
+              {data.tab === "library" ? (
+                <>
+                  <ProfileActivitySelect
+                    label="Tracking status"
+                    options={[
+                      {
+                        label: "All statuses",
+                        value: "all",
+                        href: change({ status: undefined }),
+                      },
+                      ...Object.entries(LIBRARY_STATUS_LABELS).map(
+                        ([value, label]) => ({
+                          label,
+                          value,
+                          href: change({
+                            status: value as NonNullable<
+                              ProfileActivityQuery["status"]
+                            >,
+                          }),
+                        }),
+                      ),
+                    ]}
+                    value={query.status ?? "all"}
+                  />
+                  <Link
+                    aria-current={query.ownedOnly ? "true" : undefined}
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: query.ownedOnly ? "primary" : "secondary",
+                    })}
+                    href={change({
+                      kind: undefined,
+                      status: undefined,
+                      ownedOnly: !query.ownedOnly,
+                    })}
+                  >
+                    Owned Games
+                  </Link>
+                  {owner && (
+                    <Link
+                      className="ml-auto py-1 text-xs text-foreground-secondary hover:underline"
+                      href="/library"
+                    >
+                      My Library
+                    </Link>
+                  )}
+                </>
+              ) : (
                 <ProfileActivitySelect
-                  label="Tracking status"
+                  label="Rating category"
                   options={[
                     {
-                      label: "All statuses",
+                      label: "All categories",
                       value: "all",
-                      href: change({ status: undefined }),
+                      href: change({ category: undefined }),
                     },
-                    ...Object.entries(LIBRARY_STATUS_LABELS).map(
-                      ([value, label]) => ({
-                        label,
-                        value,
-                        href: change({
-                          status: value as NonNullable<
-                            ProfileActivityQuery["status"]
-                          >,
-                        }),
-                      }),
-                    ),
+                    ...audiencePulseCategories.map(({ category, label }) => ({
+                      label,
+                      value: category,
+                      href: change({ category }),
+                    })),
                   ]}
-                  value={query.status ?? "all"}
+                  value={query.category ?? "all"}
                 />
+              )}
+            </div>
+          )}
+          {data.items.length === 0 ? (
+            <p className="py-8 text-center text-sm text-foreground-secondary">
+              {emptyMessages[data.tab]}
+            </p>
+          ) : data.tab === "reviews" ? (
+            <ProfileReviews entries={data.items} now={now} />
+          ) : (
+            <ProfilePosters entries={data.items} />
+          )}
+          {data.paging.pageCount > 1 && (
+            <nav
+              aria-label="Profile pages"
+              className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs"
+            >
+              {data.paging.page > 1 && (
                 <Link
-                  aria-current={query.ownedOnly ? "true" : undefined}
-                  className={buttonVariants({
-                    size: "sm",
-                    variant: query.ownedOnly ? "primary" : "secondary",
-                  })}
-                  href={change({
-                    kind: undefined,
-                    status: undefined,
-                    ownedOnly: !query.ownedOnly,
-                  })}
+                  className="hover:underline"
+                  href={link({ ...query, page: data.paging.page - 1 })}
                 >
-                  Owned Games
+                  Previous
                 </Link>
-                {owner && (
-                  <Link
-                    className="ml-auto py-1 text-xs text-foreground-secondary hover:underline"
-                    href="/library"
-                  >
-                    My Library
-                  </Link>
-                )}
-              </>
-            ) : (
-              <ProfileActivitySelect
-                label="Rating category"
-                options={[
-                  {
-                    label: "All categories",
-                    value: "all",
-                    href: change({ category: undefined }),
-                  },
-                  ...audiencePulseCategories.map(({ category, label }) => ({
-                    label,
-                    value: category,
-                    href: change({ category }),
-                  })),
-                ]}
-                value={query.category ?? "all"}
-              />
-            )}
-          </div>
-        )}
-        {data.items.length === 0 ? (
-          <p className="py-8 text-center text-sm text-foreground-secondary">
-            {emptyMessages[data.tab]}
-          </p>
-        ) : data.tab === "reviews" ? (
-          <ProfileReviews entries={data.items} now={now} />
-        ) : (
-          <ProfilePosters entries={data.items} />
-        )}
-        {data.paging.pageCount > 1 && (
-          <nav
-            aria-label="Profile pages"
-            className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs"
-          >
-            {data.paging.page > 1 && (
-              <Link
-                className="hover:underline"
-                href={link({ ...query, page: data.paging.page - 1 })}
-              >
-                Previous
-              </Link>
-            )}
-            <span className="text-foreground-secondary">
-              Page {data.paging.page} of {data.paging.pageCount}
-            </span>
-            {data.paging.page < data.paging.pageCount && (
-              <Link
-                className="hover:underline"
-                href={link({ ...query, page: data.paging.page + 1 })}
-              >
-                Next
-              </Link>
-            )}
-          </nav>
-        )}
-      </section>
+              )}
+              <span className="text-foreground-secondary">
+                Page {data.paging.page} of {data.paging.pageCount}
+              </span>
+              {data.paging.page < data.paging.pageCount && (
+                <Link
+                  className="hover:underline"
+                  href={link({ ...query, page: data.paging.page + 1 })}
+                >
+                  Next
+                </Link>
+              )}
+            </nav>
+          )}
+        </section>
+      )}
     </>
   );
 }

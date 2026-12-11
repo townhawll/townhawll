@@ -1,23 +1,52 @@
 import {
+  searchPublicCollections,
+  type CollectionCard,
+} from "@townhawll/content/collection-discovery";
+import {
   searchPublicCatalogue,
   type PublicSearchInput,
 } from "@townhawll/content/public-discovery";
 import { db } from "@townhawll/db";
 import { searchPublicProfiles } from "@townhawll/profile/public-profile";
 
-import {
-  EMPTY_SEARCH_RESULTS,
-  type SearchFilter,
-  type SearchResultsBundle,
-} from "@/components/search";
+import { EMPTY_SEARCH_RESULTS } from "@/components/search/search-helpers";
+import type {
+  SearchCollectionResult,
+  SearchFilter,
+  SearchResultsBundle,
+} from "@/components/search/search-types";
 import { toCatalogueTitleItem } from "@/lib/public-catalogue-adapters";
+import { collectionHref } from "@/lib/collection-ui";
 
-export async function searchPublic(input: PublicSearchInput) {
-  const [catalogue, users] = await Promise.all([
+export async function searchPublic(
+  input: PublicSearchInput,
+  includeCollections = true,
+) {
+  const [catalogue, users, collections] = await Promise.all([
     searchPublicCatalogue(db, input),
     searchPublicProfiles(db, input),
+    includeCollections ? searchPublicCollections(db, input) : [],
   ]);
-  return { ...catalogue, users };
+  return { ...catalogue, users, collections };
+}
+
+function toSearchCollection(card: CollectionCard): SearchCollectionResult {
+  return {
+    kind: "collection",
+    id: card.id,
+    slug: card.slug,
+    href: collectionHref(card.slug),
+    name: card.name,
+    description: card.description,
+    coverUrl: card.coverUrl,
+    creatorName:
+      card.source === "EDITORIAL"
+        ? "TownHawll · Official"
+        : card.creator?.displayName,
+    creatorUsername: card.creator?.username,
+    itemCount: card.titleCount,
+    likeCount: card.likeCount,
+  };
 }
 
 export async function runPublicSearchBundle(
@@ -26,12 +55,21 @@ export async function runPublicSearchBundle(
   limit = 24,
 ): Promise<SearchResultsBundle> {
   const trimmed = query.trim();
-  if (!trimmed || filter === "collections") {
+  if (!trimmed) {
     return EMPTY_SEARCH_RESULTS;
   }
 
   const boundedLimit = Math.min(Math.max(1, limit), 30);
-  const raw = await searchPublic({ limit: boundedLimit, query: trimmed });
+  const input = { limit: boundedLimit, query: trimmed };
+  if (filter === "collections") {
+    return {
+      ...EMPTY_SEARCH_RESULTS,
+      collections: (await searchPublicCollections(db, input)).map(
+        toSearchCollection,
+      ),
+    };
+  }
+  const raw = await searchPublic(input, filter === "all");
 
   const includeTitles =
     filter === "all" || filter === "games" || filter === "screen";
@@ -73,7 +111,7 @@ export async function runPublicSearchBundle(
     : [];
 
   return {
-    collections: [],
+    collections: raw.collections.map(toSearchCollection),
     people,
     titles,
     users,

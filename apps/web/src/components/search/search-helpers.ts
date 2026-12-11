@@ -32,6 +32,7 @@ export const PRODUCTION_SUPPORTED_FILTERS: readonly SearchFilter[] = [
   "screen",
   "people",
   "users",
+  "collections",
 ];
 
 export function getAvailableSearchFilters(
@@ -130,6 +131,7 @@ export function filterSearchBundle(
     ? bundle.collections.filter(
         (collection) =>
           collection.name.toLowerCase().includes(trimmed) ||
+          Boolean(collection.description?.toLowerCase().includes(trimmed)) ||
           Boolean(collection.creatorName?.toLowerCase().includes(trimmed)),
       )
     : [];
