@@ -29,12 +29,22 @@ export default async function AllCollectionsPage({
   const query =
     typeof search.q === "string" ? search.q.slice(0, 150).trim() : "";
   const kind = collectionDiscoverySchema.shape.kind.safeParse(search.kind).data;
+  const source = collectionDiscoverySchema.shape.source.safeParse(
+    search.source,
+  ).data;
   const sort =
     collectionDiscoverySchema.shape.sort.safeParse(search.sort).data ??
     "created";
   const result = await listPublicCollections(
     db,
-    { query, kind, sort, page: readCollectionPage(search.page), pageSize: 12 },
+    {
+      query,
+      kind,
+      sort,
+      source,
+      page: readCollectionPage(search.page),
+      pageSize: 12,
+    },
     session,
   );
   return (
@@ -42,11 +52,12 @@ export default async function AllCollectionsPage({
       <CollectionNavigation current="all" signedIn={Boolean(session)} />
       <h1 className="text-3xl font-semibold tracking-tight">All Collections</h1>
       <CollectionListControls
-        key={`${query}:${kind ?? ""}:${sort}`}
+        key={`${query}:${kind ?? ""}:${sort}:${source ?? ""}`}
         base="/collections/all"
         query={query}
         selectedKind={kind ?? "all"}
         selectedSort={sort}
+        selectedSource={source ?? "all"}
       />
       <CollectionGrid
         items={result.items}

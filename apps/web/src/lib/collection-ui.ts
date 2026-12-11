@@ -28,3 +28,9 @@ export type CollectionVisibility =
 export function visibilityLabel(value: CollectionVisibility) {
   return collectionVisibilities.find((option) => option.value === value)?.label;
 }
+
+export const collectionSources = [
+  { value: "all", label: "All collections" },
+  { value: "EDITORIAL", label: "TownHawll collections" },
+  { value: "COMMUNITY", label: "Community collections" },
+] as const;

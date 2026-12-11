@@ -55,6 +55,10 @@
       "browser": null,
       "default": "./src/collection-engagement.ts"
     },
+    "./editorial-collections": {
+      "browser": null,
+      "default": "./src/editorial-collections.ts"
+    },
     "./collection-discovery": {
       "browser": null,
       "default": "./src/collection-discovery.ts"

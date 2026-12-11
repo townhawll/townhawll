@@ -1,6 +1,7 @@
 export { Badge, badgeVariants, type BadgeProps } from "./components/badge";
 export { Avatar, type AvatarProps } from "./components/avatar";
 export { Button, buttonVariants, type ButtonProps } from "./components/button";
+export { CollectionCoverPicker } from "./components/collection-cover-picker";
 export { Checkbox } from "./components/checkbox";
 export {
   Select,

@@ -62,12 +62,27 @@ export const eligibleCollectionOwners = {
   status: { in: ["ACTIVE", "RESTRICTED"] },
 } satisfies Prisma.UserWhereInput;
 export const availableCollectionWhere = {
+  source: "COMMUNITY",
   deletedAt: null,
   owner: eligibleCollectionOwners,
 } satisfies Prisma.CollectionWhereInput;
-export const shareableCollectionWhere = {
+export const publishedEditorialCollectionWhere = {
+  source: "EDITORIAL",
+  deletedAt: null,
+  publishedAt: { not: null },
+} satisfies Prisma.CollectionWhereInput;
+export const publicCommunityCollectionWhere = {
   ...availableCollectionWhere,
-  visibility: { in: ["PUBLIC", "UNLISTED"] },
+  visibility: "PUBLIC",
+} satisfies Prisma.CollectionWhereInput;
+export const publicCollectionWhere = {
+  OR: [publicCommunityCollectionWhere, publishedEditorialCollectionWhere],
+} satisfies Prisma.CollectionWhereInput;
+export const shareableCollectionWhere = {
+  OR: [
+    { ...availableCollectionWhere, visibility: { in: ["PUBLIC", "UNLISTED"] } },
+    publishedEditorialCollectionWhere,
+  ],
 } satisfies Prisma.CollectionWhereInput;
 const collectionSelect = {
   id: true,
@@ -201,10 +216,9 @@ export function readableCollectionWhere(
   const viewerId = collectionViewerId(session);
   return {
     ...where,
-    ...availableCollectionWhere,
     OR: [
-      { visibility: shareableCollectionWhere.visibility },
-      ...(viewerId ? [{ ownerId: viewerId }] : []),
+      ...shareableCollectionWhere.OR,
+      ...(viewerId ? [{ ...availableCollectionWhere, ownerId: viewerId }] : []),
     ],
   } satisfies Prisma.CollectionWhereInput;
 }

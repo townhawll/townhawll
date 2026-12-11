@@ -39,7 +39,10 @@ function toSearchCollection(card: CollectionCard): SearchCollectionResult {
     name: card.name,
     description: card.description,
     coverUrl: card.coverUrl,
-    creatorName: card.creator?.displayName,
+    creatorName:
+      card.source === "EDITORIAL"
+        ? "TownHawll · Official"
+        : card.creator?.displayName,
     creatorUsername: card.creator?.username,
     itemCount: card.titleCount,
     likeCount: card.likeCount,

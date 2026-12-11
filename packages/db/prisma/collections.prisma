@@ -4,18 +4,26 @@ enum CollectionVisibility {
   UNLISTED
 }
 
+enum CollectionSource {
+  COMMUNITY
+  EDITORIAL
+}
+
 model Collection {
   id             String               @id @default(cuid())
-  ownerId        String               @map("owner_id")
+  ownerId        String?              @map("owner_id")
   name           String               @db.VarChar(100)
   slug           String               @unique @db.Uuid
   description    String?              @db.VarChar(2000)
   visibility     CollectionVisibility @default(PRIVATE)
+  source         CollectionSource     @default(COMMUNITY)
+  publishedAt    DateTime?            @map("published_at")
+  featured       Boolean              @default(false)
   coverObjectKey String?              @map("cover_object_key") @db.Text
   createdAt      DateTime             @default(now()) @map("created_at")
   updatedAt      DateTime             @updatedAt @map("updated_at")
   deletedAt      DateTime?            @map("deleted_at")
-  owner          User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner          User?                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   items          CollectionItem[]
   likes          CollectionLike[]
   bookmarks      CollectionBookmark[]
@@ -23,6 +31,7 @@ model Collection {
   @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, createdAt(sort: Desc), id])
+  @@index([source, deletedAt, publishedAt])
   @@map("collections")
 }
 

@@ -101,48 +101,55 @@ export function addCollectionItems(
   session: CollectionSession,
   input: z.input<typeof addCollectionItemsSchema>,
 ) {
-  const { collectionId, titleIds } = addCollectionItemsSchema.parse(input);
+  const parsed = addCollectionItemsSchema.parse(input);
   return withCollectionOwner(db, session, async (tx, ownerId) => {
-    await requireOwnedCollection(tx, collectionId, ownerId);
-    const items = await readOrderedItems(tx, collectionId);
-    const existing = new Set(items.map(({ titleId }) => titleId));
-    const addedTitleIds = [...new Set(titleIds)].filter(
-      (id) => !existing.has(id),
-    );
-    if (addedTitleIds.length === 0) return { addedTitleIds };
-    if (items.length + addedTitleIds.length > maxCollectionItems)
-      throw new CollectionOperationError(
-        "LIMIT_REACHED",
-        "A collection can contain up to 200 titles.",
-      );
-
-    // The catalogue editor takes an incompatible lock when changing visibility.
-    await tx.$queryRaw`SELECT id FROM titles WHERE id = ANY(${addedTitleIds}::text[]) ORDER BY id FOR SHARE`;
-    const available = await tx.title.count({
-      where: { ...publicCatalogueVisibility, id: { in: addedTitleIds } },
-    });
-    if (available !== addedTitleIds.length)
-      throw new CollectionItemError(
-        "TITLE_UNAVAILABLE",
-        "One or more titles are unavailable.",
-      );
-
-    let nextPosition = (items.at(-1)?.position ?? -1) + 1;
-    // A hard catalogue deletion can leave gaps through the foreign key cascade.
-    if (nextPosition + addedTitleIds.length > maxCollectionItems) {
-      await writeOrder(tx, collectionId, items);
-      nextPosition = items.length;
-    }
-    await tx.collectionItem.createMany({
-      data: addedTitleIds.map((titleId, index) => ({
-        collectionId,
-        titleId,
-        position: nextPosition + index,
-      })),
-    });
-    await touch(tx, collectionId);
-    return { addedTitleIds };
+    await requireOwnedCollection(tx, parsed.collectionId, ownerId);
+    return addCollectionItemsInTransaction(tx, parsed);
   });
+}
+
+export async function addCollectionItemsInTransaction(
+  tx: Tx,
+  { collectionId, titleIds }: z.output<typeof addCollectionItemsSchema>,
+) {
+  const items = await readOrderedItems(tx, collectionId);
+  const existing = new Set(items.map(({ titleId }) => titleId));
+  const addedTitleIds = [...new Set(titleIds)].filter(
+    (id) => !existing.has(id),
+  );
+  if (addedTitleIds.length === 0) return { addedTitleIds };
+  if (items.length + addedTitleIds.length > maxCollectionItems)
+    throw new CollectionOperationError(
+      "LIMIT_REACHED",
+      "A collection can contain up to 200 titles.",
+    );
+
+  // The catalogue editor takes an incompatible lock when changing visibility.
+  await tx.$queryRaw`SELECT id FROM titles WHERE id = ANY(${addedTitleIds}::text[]) ORDER BY id FOR SHARE`;
+  const available = await tx.title.count({
+    where: { ...publicCatalogueVisibility, id: { in: addedTitleIds } },
+  });
+  if (available !== addedTitleIds.length)
+    throw new CollectionItemError(
+      "TITLE_UNAVAILABLE",
+      "One or more titles are unavailable.",
+    );
+
+  let nextPosition = (items.at(-1)?.position ?? -1) + 1;
+  // A hard catalogue deletion can leave gaps through the foreign key cascade.
+  if (nextPosition + addedTitleIds.length > maxCollectionItems) {
+    await writeOrder(tx, collectionId, items);
+    nextPosition = items.length;
+  }
+  await tx.collectionItem.createMany({
+    data: addedTitleIds.map((titleId, index) => ({
+      collectionId,
+      titleId,
+      position: nextPosition + index,
+    })),
+  });
+  await touch(tx, collectionId);
+  return { addedTitleIds };
 }
 
 export function removeCollectionItem(
@@ -150,16 +157,23 @@ export function removeCollectionItem(
   session: CollectionSession,
   input: z.input<typeof collectionItemSchema>,
 ) {
-  const { collectionId, titleId } = collectionItemSchema.parse(input);
+  const parsed = collectionItemSchema.parse(input);
   return withCollectionOwner(db, session, async (tx, ownerId) => {
-    await requireOwnedCollection(tx, collectionId, ownerId);
-    const items = await readOrderedItems(tx, collectionId);
-    const remaining = items.filter((item) => item.titleId !== titleId);
-    if (remaining.length === items.length) return { removed: false };
-    await writeOrder(tx, collectionId, remaining);
-    await touch(tx, collectionId);
-    return { removed: true };
+    await requireOwnedCollection(tx, parsed.collectionId, ownerId);
+    return removeCollectionItemInTransaction(tx, parsed);
   });
+}
+
+export async function removeCollectionItemInTransaction(
+  tx: Tx,
+  { collectionId, titleId }: z.output<typeof collectionItemSchema>,
+) {
+  const items = await readOrderedItems(tx, collectionId);
+  const remaining = items.filter((item) => item.titleId !== titleId);
+  if (remaining.length === items.length) return { removed: false };
+  await writeOrder(tx, collectionId, remaining);
+  await touch(tx, collectionId);
+  return { removed: true };
 }
 
 export function reorderCollectionItems(
@@ -167,37 +181,44 @@ export function reorderCollectionItems(
   session: CollectionSession,
   input: z.input<typeof reorderCollectionItemsSchema>,
 ) {
-  const { collectionId, titleIds } = reorderCollectionItemsSchema.parse(input);
+  const parsed = reorderCollectionItemsSchema.parse(input);
   return withCollectionOwner(db, session, async (tx, ownerId) => {
-    await requireOwnedCollection(tx, collectionId, ownerId);
-    const items = await readOrderedItems(tx, collectionId);
-    const current = await tx.collectionItem.findMany({
-      where: { collectionId, title: publicCatalogueVisibility },
-      select: { titleId: true },
-    });
-    const visible = new Set(current.map(({ titleId }) => titleId));
-    if (
-      titleIds.length !== visible.size ||
-      titleIds.some((id) => !visible.has(id))
-    )
-      throw new CollectionItemError(
-        "INVALID_ORDER",
-        "The order must include each available title in this collection.",
-      );
-
-    // Unavailable members retain their relative slots and never need to be sent by the client.
-    const byTitle = new Map(items.map((item) => [item.titleId, item]));
-    let index = 0;
-    const ordered = items.map((item) =>
-      visible.has(item.titleId) ? byTitle.get(titleIds[index++]!)! : item,
-    );
-    const changed = ordered.some((item, position) => item !== items[position]);
-    if (changed) {
-      await writeOrder(tx, collectionId, ordered);
-      await touch(tx, collectionId);
-    }
-    return { changed };
+    await requireOwnedCollection(tx, parsed.collectionId, ownerId);
+    return reorderCollectionItemsInTransaction(tx, parsed);
   });
+}
+
+export async function reorderCollectionItemsInTransaction(
+  tx: Tx,
+  { collectionId, titleIds }: z.output<typeof reorderCollectionItemsSchema>,
+) {
+  const items = await readOrderedItems(tx, collectionId);
+  const current = await tx.collectionItem.findMany({
+    where: { collectionId, title: publicCatalogueVisibility },
+    select: { titleId: true },
+  });
+  const visible = new Set(current.map(({ titleId }) => titleId));
+  if (
+    titleIds.length !== visible.size ||
+    titleIds.some((id) => !visible.has(id))
+  )
+    throw new CollectionItemError(
+      "INVALID_ORDER",
+      "The order must include each available title in this collection.",
+    );
+
+  // Unavailable members retain their relative slots and never need to be sent by the client.
+  const byTitle = new Map(items.map((item) => [item.titleId, item]));
+  let index = 0;
+  const ordered = items.map((item) =>
+    visible.has(item.titleId) ? byTitle.get(titleIds[index++]!)! : item,
+  );
+  const changed = ordered.some((item, position) => item !== items[position]);
+  if (changed) {
+    await writeOrder(tx, collectionId, ordered);
+    await touch(tx, collectionId);
+  }
+  return { changed };
 }
 
 export async function listCollectionItems(

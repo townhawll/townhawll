@@ -1,3 +1,4 @@
+import { TownHawllLogo } from "@/components/brand/townhawll-logo";
 import { getCollectionCard } from "@townhawll/content/collection-discovery";
 import { listCollectionItems } from "@townhawll/content/collection-items";
 import {
@@ -76,7 +77,7 @@ export default async function CollectionPage({ params }: Route) {
   const result = await readPage(slug);
   if (!result) notFound();
   const { card, ownerId, session } = result;
-  const owner = collectionViewerId(session) === ownerId;
+  const owner = ownerId !== null && collectionViewerId(session) === ownerId;
   const mayEdit = owner && Boolean(session?.user.emailVerified);
   const [list, creator] = await Promise.all([
     listCollectionItems(db, { id: card.id }, session, { pageSize: 200 }),
@@ -119,6 +120,15 @@ export default async function CollectionPage({ params }: Route) {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-foreground-secondary">
+              {card.source === "EDITORIAL" && (
+                <span className="inline-flex items-center gap-2">
+                  <TownHawllLogo variant="mark" decorative className="h-5" />
+                  <span>TownHawll</span>
+                  <span className="rounded-full border border-border-subtle px-2 py-0.5 text-xs">
+                    Official
+                  </span>
+                </span>
+              )}
               {card.creator && (
                 <Link
                   className="inline-flex min-w-0 items-center gap-2 font-medium text-foreground hover:underline"

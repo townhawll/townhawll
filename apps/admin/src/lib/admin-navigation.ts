@@ -1,6 +1,7 @@
 import { PERMISSION, type Permission } from "@townhawll/auth/permissions";
 import {
   Library,
+  FolderOpen,
   LayoutDashboard,
   ListPlus,
   Tags,
@@ -35,6 +36,13 @@ export const ADMIN_NAVIGATION = [
     icon: Library,
     label: "Catalogue Library",
     requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
+  },
+  {
+    group: "Catalogue",
+    href: "/content/collections",
+    icon: FolderOpen,
+    label: "Editorial collections",
+    requirement: { mode: "all", permissions: [PERMISSION.EDITORIAL_MANAGE] },
   },
   {
     group: "Content",

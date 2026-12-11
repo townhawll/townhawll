@@ -5,13 +5,18 @@ import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { collectionKinds, collectionSorts } from "@/lib/collection-ui";
+import {
+  collectionKinds,
+  collectionSorts,
+  collectionSources,
+} from "@/lib/collection-ui";
 
 export function CollectionListControls({
   base,
   query,
   selectedKind = "all",
   selectedSort = "created",
+  selectedSource,
   tab,
   showFilters = true,
 }: {
@@ -19,6 +24,7 @@ export function CollectionListControls({
   query: string;
   selectedKind?: (typeof collectionKinds)[number]["value"];
   selectedSort?: (typeof collectionSorts)[number]["value"];
+  selectedSource?: (typeof collectionSources)[number]["value"];
   tab?: string;
   showFilters?: boolean;
 }) {
@@ -26,11 +32,12 @@ export function CollectionListControls({
   const [pending, startTransition] = useTransition();
   const [text, setText] = useState(query);
 
-  function navigate(kind: string, sort: string) {
+  function navigate(kind: string, sort: string, source = selectedSource) {
     const params = new URLSearchParams();
     if (tab) params.set("tab", tab);
     if (text.trim()) params.set("q", text.trim());
     if (kind !== "all") params.set("kind", kind);
+    if (source && source !== "all") params.set("source", source);
     if (sort !== "created") params.set("sort", sort);
     const suffix = params.toString();
     startTransition(() => router.push(suffix ? `${base}?${suffix}` : base));
@@ -61,6 +68,18 @@ export function CollectionListControls({
       <Button size="sm" variant="secondary" type="submit" disabled={pending}>
         Search
       </Button>
+      {selectedSource && (
+        <Select
+          className="w-auto"
+          aria-label="Collection source"
+          options={collectionSources}
+          value={selectedSource}
+          disabled={pending}
+          onValueChange={(source) =>
+            navigate(selectedKind, selectedSort, source)
+          }
+        />
+      )}
       {showFilters && (
         <>
           <Select

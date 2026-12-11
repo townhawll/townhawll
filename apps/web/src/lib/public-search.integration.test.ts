@@ -521,4 +521,41 @@ describe.skipIf(!enabled)("public discovery", () => {
       await db.user.delete({ where: { id: owner.id } });
     }
   });
+  it("identifies only published editorial collections as official in global search", async () => {
+    const { runPublicSearchBundle } = await import("./public-search.ts");
+    const marker = randomUUID().slice(0, 12);
+    const published = await db.collection.create({
+      data: {
+        slug: randomUUID(),
+        source: "EDITORIAL",
+        name: marker,
+        publishedAt: new Date(),
+      },
+    });
+    const draft = await db.collection.create({
+      data: { slug: randomUUID(), source: "EDITORIAL", name: marker },
+    });
+    try {
+      expect(
+        (await runPublicSearchBundle(marker, "all")).collections,
+      ).toMatchObject([
+        {
+          id: published.id,
+          creatorName: "TownHawll · Official",
+          coverUrl: null,
+        },
+      ]);
+      await db.collection.update({
+        where: { id: published.id },
+        data: { publishedAt: null },
+      });
+      expect(
+        (await runPublicSearchBundle(marker, "collections")).collections,
+      ).toEqual([]);
+    } finally {
+      await db.collection.deleteMany({
+        where: { id: { in: [published.id, draft.id] } },
+      });
+    }
+  });
 });

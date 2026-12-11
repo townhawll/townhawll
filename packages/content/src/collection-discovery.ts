@@ -14,6 +14,8 @@ import {
   eligibleCollectionOwners,
   listOwnCollectionsSchema,
   readableCollectionWhere,
+  publicCollectionWhere,
+  publicCommunityCollectionWhere,
   shareableCollectionWhere,
   type CollectionLookup,
   type CollectionSession,
@@ -29,6 +31,8 @@ import {
 export const collectionDiscoverySchema = listOwnCollectionsSchema.extend({
   query: z.string().trim().max(150).optional(),
   kind: z.enum(["GAME", "MOVIE", "SERIES", "ANIME"]).optional(),
+  source: z.enum(["COMMUNITY", "EDITORIAL"]).optional(),
+  featured: z.boolean().optional(),
   sort: z.enum(["created", "updated", "most-liked"]).default("created"),
 });
 export type CollectionDiscoveryInput = z.input<
@@ -40,11 +44,6 @@ const bookmarkedCollectionsSchema = collectionDiscoverySchema.pick({
   pageSize: true,
   query: true,
 });
-
-const publicCollections = {
-  ...availableCollectionWhere,
-  visibility: "PUBLIC",
-} satisfies Prisma.CollectionWhereInput;
 
 function cardSelect(session: CollectionSession) {
   const engagement = collectionEngagementSelect(session);
@@ -61,6 +60,7 @@ function cardSelect(session: CollectionSession) {
     name: true,
     description: true,
     visibility: true,
+    source: true,
     coverObjectKey: true,
     createdAt: true,
     updatedAt: true,
@@ -82,16 +82,21 @@ function cardSelect(session: CollectionSession) {
 function toCard(
   row: Prisma.CollectionGetPayload<{ select: ReturnType<typeof cardSelect> }>,
 ) {
-  const profile = row.owner.profile;
+  const profile = row.owner?.profile;
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     description: row.description,
-    visibility: row.visibility,
+    visibility:
+      row.source === "EDITORIAL" ? ("PUBLIC" as const) : row.visibility,
+    source: row.source,
     coverUrl: getCollectionCoverUrl(row),
     creator:
-      profile?.onboardingCompletedAt && profile.username && profile.displayName
+      row.owner &&
+      profile?.onboardingCompletedAt &&
+      profile.username &&
+      profile.displayName
         ? {
             id: row.owner.id,
             username: profile.username,
@@ -115,7 +120,7 @@ export async function getCollectionCard(
     where: readableCollectionWhere(lookup, session),
     select: cardSelect(session),
   });
-  return row ? { card: toCard(row), ownerId: row.owner.id } : null;
+  return row ? { card: toCard(row), ownerId: row.owner?.id ?? null } : null;
 }
 
 function filters({
@@ -181,7 +186,11 @@ export function listPublicCollections(
   const query = collectionDiscoverySchema.parse(input);
   return listCards(
     db,
-    { ...publicCollections, ...filters(query) },
+    {
+      AND: [publicCollectionWhere, filters(query)],
+      ...(query.source && { source: query.source }),
+      ...(query.featured !== undefined && { featured: query.featured }),
+    },
     query,
     session,
   );
@@ -198,7 +207,7 @@ export function listPublicProfileCollections(
   return listCards(
     db,
     {
-      ...publicCollections,
+      ...publicCommunityCollectionWhere,
       ...filters(query),
       ownerId,
       owner: {
@@ -243,7 +252,7 @@ export async function listBookmarkedCollections(
   const where = {
     userId,
     user: eligibleCollectionOwners,
-    collection: { ...shareableCollectionWhere, ...filters({ query }) },
+    collection: { AND: [shareableCollectionWhere, filters({ query })] },
   };
   const [total, rows] = await db.$transaction(
     [
@@ -273,7 +282,7 @@ export async function searchPublicCollections(
   const { query, limit } = publicSearchSchema.parse(input);
   if (!query) return [];
   const rows = await db.collection.findMany({
-    where: { ...publicCollections, ...filters({ query }) },
+    where: { AND: [publicCollectionWhere, filters({ query })] },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     take: limit,
     select: cardSelect(null),

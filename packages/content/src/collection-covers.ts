@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@townhawll/db/runtime-client";
+import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { createLogger } from "@townhawll/observability";
 import {
   createObjectKey,
@@ -9,7 +9,6 @@ import {
 import { validateImageBytes } from "@townhawll/storage/validation";
 
 import {
-  collectionNotFound,
   getCollection,
   requireOwnedCollection,
   withCollectionOwner,
@@ -65,7 +64,7 @@ async function prepareCover(input: CollectionCoverUpload) {
       .toBuffer();
   } catch {
     throw new StorageValidationError(
-      "Choose a non-animated JPEG, PNG, or WebP image at least 320×180 pixels and up to 16 megapixels.",
+      "Choose a non-animated JPEG, PNG, or WebP image at least 320Ãƒâ€”180 pixels and up to 16 megapixels.",
       "INVALID_FILE",
     );
   }
@@ -117,16 +116,52 @@ async function removeDetachedCover(
   }
 }
 
-export async function replaceCollectionCover(
+type CoverAccess = <T>(
+  id: string,
+  work: (
+    tx: Prisma.TransactionClient,
+    row: { coverObjectKey: string | null },
+  ) => Promise<T>,
+) => Promise<T>;
+type CoverAudit = (
+  tx: Prisma.TransactionClient,
+  id: string,
+  hasCover: boolean,
+) => Promise<unknown>;
+
+function ownerCoverAccess(
+  db: PrismaClient,
+  session: CollectionSession,
+): CoverAccess {
+  return (id, work) =>
+    withCollectionOwner(db, session, async (tx, ownerId) =>
+      work(tx, await requireOwnedCollection(tx, id, ownerId)),
+    );
+}
+
+export function replaceCollectionCover(
   db: PrismaClient,
   session: CollectionSession,
   input: CollectionCoverUpload,
   storage?: PrivateObjectStorage,
 ) {
-  const id = canonicalIdSchema.parse(input.collectionId);
-  const previous = await withCollectionOwner(db, session, (tx, ownerId) =>
-    requireOwnedCollection(tx, id, ownerId),
+  return replaceManagedCollectionCover(
+    db,
+    ownerCoverAccess(db, session),
+    input,
+    storage,
   );
+}
+
+export async function replaceManagedCollectionCover(
+  db: PrismaClient,
+  access: CoverAccess,
+  input: CollectionCoverUpload,
+  storage?: PrivateObjectStorage,
+  audit?: CoverAudit,
+) {
+  const id = canonicalIdSchema.parse(input.collectionId);
+  const previous = await access(id, (_tx, row) => Promise.resolve(row));
   const body = await prepareCover(input);
   const resolved = storage ?? (await getPrivateStorage());
   const key = createObjectKey({ prefix: coverPrefix(id), extension: "webp" });
@@ -139,18 +174,16 @@ export async function replaceCollectionCover(
 
   // Compare-and-swap outside the upload. If the commit outcome is uncertain,
   // retain the new object so a persisted reference cannot become broken.
-  const updated = await withCollectionOwner(db, session, (tx, ownerId) =>
-    tx.collection.updateMany({
-      where: {
-        id,
-        ownerId,
-        deletedAt: null,
-        coverObjectKey: previous.coverObjectKey,
-      },
+  const updated = await access(id, async (tx, row) => {
+    if (row.coverObjectKey !== previous.coverObjectKey) return false;
+    await tx.collection.update({
+      where: { id },
       data: { coverObjectKey: key },
-    }),
-  );
-  if (!updated.count) {
+    });
+    await audit?.(tx, id, true);
+    return true;
+  });
+  if (!updated) {
     await removeDetachedCover(db, resolved, id, key);
     throw new CollectionCoverConflictError();
   }
@@ -166,21 +199,35 @@ export async function replaceCollectionCover(
   };
 }
 
-export async function removeCollectionCover(
+export function removeCollectionCover(
   db: PrismaClient,
   session: CollectionSession,
   collectionId: string,
   storage?: PrivateObjectStorage,
 ) {
+  return removeManagedCollectionCover(
+    db,
+    ownerCoverAccess(db, session),
+    collectionId,
+    storage,
+  );
+}
+
+export async function removeManagedCollectionCover(
+  db: PrismaClient,
+  access: CoverAccess,
+  collectionId: string,
+  storage?: PrivateObjectStorage,
+  audit?: CoverAudit,
+) {
   const id = canonicalIdSchema.parse(collectionId);
-  const key = await withCollectionOwner(db, session, async (tx, ownerId) => {
-    const { coverObjectKey } = await requireOwnedCollection(tx, id, ownerId);
+  const key = await access(id, async (tx, { coverObjectKey }) => {
     if (!coverObjectKey) return null;
-    const { count } = await tx.collection.updateMany({
-      where: { id, ownerId, deletedAt: null },
+    await tx.collection.update({
+      where: { id },
       data: { coverObjectKey: null },
     });
-    if (!count) throw collectionNotFound();
+    await audit?.(tx, id, false);
     return coverObjectKey;
   });
   if (key === null)
@@ -209,6 +256,13 @@ export async function readCollectionCover(
   const parsed = canonicalIdSchema.safeParse(collectionId);
   if (!parsed.success) return null;
   const row = await getCollection(db, { id: parsed.data }, session);
+  return readStoredCollectionCover(row, storage);
+}
+
+export async function readStoredCollectionCover(
+  row: { id: string; coverObjectKey: string | null } | null,
+  storage?: PrivateObjectStorage,
+) {
   if (!row?.coverObjectKey || !coverVersion(row.id, row.coverObjectKey))
     return null;
   const object = await (storage ?? (await getPrivateStorage())).readObject(

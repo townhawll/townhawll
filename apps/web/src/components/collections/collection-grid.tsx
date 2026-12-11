@@ -38,6 +38,9 @@ export function CollectionGrid({
             </h3>
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-secondary">
+            {item.source === "EDITORIAL" && (
+              <Badge variant="neutral">Official · TownHawll</Badge>
+            )}
             {item.creator && (
               <Link
                 className="max-w-full truncate hover:underline"
