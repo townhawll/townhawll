@@ -11,6 +11,8 @@ import {
   editTitleReview,
   revealTitleReview,
   ReviewOperationError,
+  setReviewHelpfulVote,
+  type ReviewHelpfulVoteInput,
   type TitleReviewInput,
 } from "@townhawll/content/title-reviews";
 import { db } from "@townhawll/db";
@@ -82,6 +84,40 @@ export async function revealTitleReviewAction(
     return {
       ok: false,
       error: "Could not reveal this review. Please try again.",
+    } as const;
+  }
+}
+
+export async function setReviewHelpfulVoteAction(
+  input: ReviewHelpfulVoteInput,
+) {
+  try {
+    const state = await setReviewHelpfulVote(
+      db,
+      await getCurrentSession(),
+      input,
+    );
+    refresh();
+    return { ok: true, state } as const;
+  } catch (error) {
+    if (error instanceof AuthenticationRequiredError)
+      return { ok: false, error: "Sign in to vote on this review." } as const;
+    if (error instanceof EmailVerificationRequiredError)
+      return {
+        ok: false,
+        error: "Verify your email to vote on this review.",
+      } as const;
+    if (error instanceof AccountUnavailableError)
+      return {
+        ok: false,
+        error: "Your account cannot make this vote change.",
+      } as const;
+    return {
+      ok: false,
+      error:
+        error instanceof ReviewOperationError
+          ? error.message
+          : "Could not save your vote. Please try again.",
     } as const;
   }
 }

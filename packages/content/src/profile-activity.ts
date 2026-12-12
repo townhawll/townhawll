@@ -10,7 +10,11 @@ import {
   publicCatalogueVisibility,
   toCard,
 } from "./public-catalogue.ts";
-import { reviewPresentation } from "./title-reviews.ts";
+import {
+  reviewHelpfulSelect,
+  reviewPresentation,
+  toReviewHelpfulState,
+} from "./title-reviews.ts";
 import {
   libraryCardTitleSelect,
   libraryStatusSchema,
@@ -51,14 +55,17 @@ const ratingSelect = {
   category: true,
   updatedAt: true,
 } as const;
-const reviewSelect = {
-  title: { select: cardSelect },
-  id: true,
-  text: true,
-  spoiler: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
+type Session = Parameters<typeof requireUser>[0];
+const reviewSelect = (session: Session) =>
+  ({
+    ...reviewHelpfulSelect(session),
+    title: { select: cardSelect },
+    id: true,
+    text: true,
+    spoiler: true,
+    createdAt: true,
+    updatedAt: true,
+  }) as const;
 const recentTitleOrder = [{ updatedAt: "desc" }, { titleId: "asc" }] as const;
 const recentReviewOrder = [{ updatedAt: "desc" }, { id: "asc" }] as const;
 
@@ -85,7 +92,7 @@ function ratingItem(
 async function reviewItems(
   tx: Tx,
   userId: string,
-  rows: Prisma.ReviewGetPayload<{ select: typeof reviewSelect }>[],
+  rows: Prisma.ReviewGetPayload<{ select: ReturnType<typeof reviewSelect> }>[],
 ) {
   const ratings = rows.length
     ? await tx.rating.findMany({
@@ -101,6 +108,7 @@ async function reviewItems(
     title: toCard(row.title),
     rating: ratingBadge(categories.get(row.title.id)),
     ...reviewPresentation(row, false),
+    ...toReviewHelpfulState(row),
   }));
 }
 
@@ -114,6 +122,7 @@ async function readActivity(
   tx: Tx,
   userId: string,
   query: z.output<typeof querySchema>,
+  session: Session,
 ) {
   const visible = { userId, title: publicCatalogueVisibility };
   const tracked = { ...visible, status: { not: null } };
@@ -187,7 +196,7 @@ async function readActivity(
       const rows = await tx.review.findMany({
         where: visible,
         orderBy: [...recentReviewOrder],
-        select: reviewSelect,
+        select: reviewSelect(session),
         skip: paging.skip,
         take: pageSize,
       });
@@ -223,7 +232,7 @@ async function readActivity(
       });
       const reviewRows = await tx.review.findMany({
         where: visible,
-        select: reviewSelect,
+        select: reviewSelect(session),
         orderBy: [...recentReviewOrder],
         take: previewSize,
       });
@@ -295,7 +304,7 @@ export async function getProfileActivity(
         access: "visible",
         owner,
         activityPublic: profile.activityPublic,
-        data: await readActivity(tx, userId, query),
+        data: await readActivity(tx, userId, query, session),
       } as const;
     },
     { isolationLevel: "RepeatableRead" },

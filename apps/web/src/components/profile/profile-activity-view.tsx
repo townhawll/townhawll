@@ -96,9 +96,13 @@ function ProfilePosters({ entries }: { entries: readonly CardEntry[] }) {
 function ProfileReviews({
   entries,
   now,
+  owner,
+  signInHref,
 }: {
   entries: TabData<"reviews">["items"];
   now: number;
+  owner: boolean;
+  signInHref?: string | undefined;
 }) {
   return (
     <ul className="divide-y divide-border-subtle">
@@ -126,6 +130,8 @@ function ProfileReviews({
             <TitleReviewRow
               now={now}
               review={review}
+              isOwn={owner}
+              signInHref={signInHref}
               titleId={title.id}
               titleLink={{
                 href,
@@ -148,11 +154,13 @@ export function ProfileActivityView({
   query,
   now,
   collections,
+  signInHref,
 }: {
   activity: Activity;
   base: string;
   query: ProfileActivityQuery;
   now: number;
+  signInHref?: string | undefined;
   collections?: React.ReactNode;
 }) {
   const { data, owner } = activity;
@@ -276,7 +284,12 @@ export function ProfileActivityView({
               {emptyMessages[data.tab]}
             </p>
           ) : data.tab === "reviews" ? (
-            <ProfileReviews entries={data.items} now={now} />
+            <ProfileReviews
+              entries={data.items}
+              now={now}
+              owner={owner}
+              signInHref={signInHref}
+            />
           ) : (
             <ProfilePosters entries={data.items} />
           )}

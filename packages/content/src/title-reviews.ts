@@ -24,7 +24,7 @@ const reviewInput = z.strictObject({
 });
 const reviewQuery = z.strictObject({
   page: z.number().int().min(1).max(100_000).default(1),
-  sort: z.enum(["newest", "oldest"]).default("newest"),
+  sort: z.enum(["newest", "oldest", "most-helpful"]).default("newest"),
   showSpoilers: z.boolean().default(false),
 });
 export type TitleReviewInput = z.input<typeof reviewInput>;
@@ -55,6 +55,113 @@ function viewerId(session: Session) {
   return user?.status === "ACTIVE" || user?.status === "RESTRICTED"
     ? user.id
     : undefined;
+}
+
+const publicReviewWhere = {
+  title: publicCatalogueVisibility,
+  user: publicAuthor,
+} satisfies Prisma.ReviewWhereInput;
+
+export function reviewHelpfulSelect(session: Session) {
+  const userId = viewerId(session);
+  return {
+    _count: { select: { helpfulVotes: true } },
+    helpfulVotes: {
+      where: { userId: userId ?? "" },
+      take: userId ? 1 : 0,
+      select: { userId: true },
+    },
+  } satisfies Prisma.ReviewSelect;
+}
+
+export function toReviewHelpfulState(
+  row: Prisma.ReviewGetPayload<{
+    select: ReturnType<typeof reviewHelpfulSelect>;
+  }>,
+) {
+  return {
+    helpfulCount: row._count.helpfulVotes,
+    viewerHasVoted: row.helpfulVotes.length > 0,
+  };
+}
+
+const helpfulVoteInput = z.strictObject({
+  reviewId: canonicalIdSchema,
+  enabled: z.boolean(),
+});
+export type ReviewHelpfulVoteInput = z.input<typeof helpfulVoteInput>;
+
+export async function getReviewHelpfulState(
+  db: PrismaClient,
+  rawReviewId: string,
+  session: Session = null,
+) {
+  const id = canonicalIdSchema.parse(rawReviewId);
+  const review = await db.$transaction(
+    (tx) =>
+      tx.review.findUnique({
+        where: { id, ...publicReviewWhere },
+        select: reviewHelpfulSelect(session),
+      }),
+    { isolationLevel: "RepeatableRead" },
+  );
+  return review ? toReviewHelpfulState(review) : null;
+}
+
+export async function setReviewHelpfulVote(
+  db: PrismaClient,
+  session: Session,
+  input: ReviewHelpfulVoteInput,
+) {
+  const { id: userId } = requireVerifiedUser(session);
+  const { reviewId, enabled } = helpfulVoteInput.parse(input);
+  const rate = await takeRateLimit({
+    namespace: "review-helpful:mutation",
+    signal: userId,
+    limit: 30,
+    windowSeconds: 60,
+  });
+  if (!rate.allowed)
+    throw new ReviewOperationError("Too many vote changes. Try again shortly.");
+
+  return db.$transaction(async (tx) => {
+    const [account] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status::text AS status FROM users
+      WHERE id = ${userId} AND email_verified IS NOT NULL FOR NO KEY UPDATE
+    `;
+    if (
+      account?.status !== "ACTIVE" &&
+      !(account?.status === "RESTRICTED" && !enabled)
+    )
+      throw new AccountUnavailableError("This account is unavailable.");
+
+    // Keep the title and review lifecycle checks stable until the vote commits.
+    // Lock the title first, matching the order used for review edits and deletion.
+    await tx.$queryRaw`
+      SELECT titles.id FROM titles JOIN reviews ON reviews.title_id = titles.id
+      WHERE reviews.id = ${reviewId} FOR SHARE OF titles
+    `;
+    await tx.$queryRaw`SELECT id FROM reviews WHERE id = ${reviewId} FOR SHARE`;
+    const target = await tx.review.findUnique({
+      where: { id: reviewId, ...publicReviewWhere },
+      select: { userId: true },
+    });
+    if (!target) throw new ReviewOperationError("This review is unavailable.");
+    if (target.userId === userId)
+      throw new ReviewOperationError("You cannot vote on your own review.");
+
+    const where = { userId, reviewId };
+    if (enabled)
+      await tx.reviewHelpfulVote.createMany({
+        data: where,
+        skipDuplicates: true,
+      });
+    else await tx.reviewHelpfulVote.deleteMany({ where });
+    return {
+      helpfulCount: await tx.reviewHelpfulVote.count({ where: { reviewId } }),
+      viewerHasVoted: enabled,
+    };
+  });
 }
 
 async function authorDetails(
@@ -119,19 +226,26 @@ export async function getTitleReviews(
         return null;
       const where = {
         titleId,
-        user: publicAuthor,
+        ...publicReviewWhere,
       } satisfies Prisma.ReviewWhereInput;
       const total = await tx.review.count({ where });
       const pageCount = Math.max(1, Math.ceil(total / pageSize));
       const currentPage = Math.min(page, pageCount);
-      const direction = sort === "newest" ? "desc" : "asc";
+      const direction = sort === "oldest" ? "asc" : "desc";
       const rows = await tx.review.findMany({
         where,
-        orderBy: [{ createdAt: direction }, { id: direction }],
+        orderBy: [
+          ...(sort === "most-helpful"
+            ? [{ helpfulVotes: { _count: "desc" } } as const]
+            : []),
+          { createdAt: direction },
+          { id: direction },
+        ],
         skip: (currentPage - 1) * pageSize,
         take: pageSize,
         select: {
           ...ownSelect,
+          ...reviewHelpfulSelect(session),
           userId: true,
           createdAt: true,
           updatedAt: true,
@@ -193,6 +307,7 @@ export async function getTitleReviews(
         rating: ratingBadge(ratings.get(row.userId)),
         ...reviewPresentation(row, showSpoilers),
         isOwn: row.userId === userId,
+        ...toReviewHelpfulState(row),
       })),
     ),
   };
@@ -213,8 +328,7 @@ export async function revealTitleReview(
     where: {
       id,
       titleId,
-      title: publicCatalogueVisibility,
-      user: publicAuthor,
+      ...publicReviewWhere,
     },
     select: { text: true },
   });

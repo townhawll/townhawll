@@ -37,6 +37,7 @@ model User {
   libraryEntries            LibraryEntry[]
   ratings                   Rating[]
   reviews                   Review[]
+  reviewHelpfulVotes        ReviewHelpfulVote[]
   collections               Collection[]
   collectionLikes           CollectionLike[]
   collectionBookmarks       CollectionBookmark[]

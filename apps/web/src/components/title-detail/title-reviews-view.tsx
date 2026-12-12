@@ -23,6 +23,7 @@ import { ReviewRatingBadge, TitleReviewRow } from "./title-review-row";
 const sortOptions = [
   { value: "newest", label: "Newest" },
   { value: "oldest", label: "Oldest" },
+  { value: "most-helpful", label: "Most Liked" },
 ] as const;
 
 export function TitleReviewsView({
@@ -131,7 +132,7 @@ export function TitleReviewsView({
   ) {
     const next = new URLSearchParams(params);
     for (const [key, value] of [
-      ["reviewSort", sort === "oldest" ? sort : ""],
+      ["reviewSort", sort === "newest" ? "" : sort],
       ["reviewSpoilers", showSpoilers ? "1" : ""],
       ["reviewPage", page > 1 ? String(page) : ""],
     ] as const) {
@@ -300,7 +301,7 @@ export function TitleReviewsView({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
               <Select
                 aria-label="Sort reviews"
-                className="w-28"
+                className="w-36"
                 disabled={loading}
                 onValueChange={(sort) =>
                   updateFilters(sort, reviews.showSpoilers, 1)
@@ -334,6 +335,7 @@ export function TitleReviewsView({
                   }
                   onEdit={review.isOwn && canWrite ? beginEdit : undefined}
                   review={review}
+                  signInHref={signInHref}
                   titleId={titleId}
                 />
               ))}

@@ -11,13 +11,16 @@ import {
 } from "vitest";
 
 import { removeTitleRating, setTitleRating } from "./audience-pulse.ts";
+import { getProfileActivity } from "./profile-activity.ts";
 import {
   createTitleReview,
   deleteTitleReview,
   editTitleReview,
+  getReviewHelpfulState,
   getTitleReviews,
   getViewerTitleReview,
   revealTitleReview,
+  setReviewHelpfulVote,
 } from "./title-reviews.ts";
 
 vi.mock("@townhawll/cache", () => ({ takeRateLimit: vi.fn() }));
@@ -313,5 +316,211 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
       expect.objectContaining({ signal: actor.user.id }),
     );
     expect(await db.review.count({ where: { titleId } })).toBe(0);
+  });
+  it("counts distinct concurrent helpful votes and keeps ratings independent", async () => {
+    const [author, first, second] = await Promise.all([
+      viewer(),
+      viewer(),
+      viewer(),
+    ]);
+    const { id: titleId } = await title();
+    await createTitleReview(db, author, {
+      titleId,
+      text: "Helpful review",
+      spoiler: false,
+    });
+    const { id: reviewId } = (await getViewerTitleReview(db, author, titleId))!;
+    const vote = (actor: typeof first, enabled: boolean) =>
+      setReviewHelpfulVote(db, actor, { reviewId, enabled });
+
+    expect(await getReviewHelpfulState(db, reviewId)).toEqual({
+      helpfulCount: 0,
+      viewerHasVoted: false,
+    });
+    await Promise.all([
+      vote(first, true),
+      vote(first, true),
+      vote(second, true),
+    ]);
+    expect(await db.reviewHelpfulVote.count({ where: { reviewId } })).toBe(2);
+    expect(await getReviewHelpfulState(db, reviewId, first)).toEqual({
+      helpfulCount: 2,
+      viewerHasVoted: true,
+    });
+    expect(await getTitleReviews(db, titleId, author)).toMatchObject({
+      items: [
+        {
+          id: reviewId,
+          isOwn: true,
+          helpfulCount: 2,
+          viewerHasVoted: false,
+          rating: null,
+        },
+      ],
+    });
+    expect(
+      await getProfileActivity(db, author.user.id, second, { tab: "reviews" }),
+    ).toMatchObject({
+      access: "visible",
+      data: {
+        items: [{ id: reviewId, helpfulCount: 2, viewerHasVoted: true }],
+      },
+    });
+    expect(await db.rating.count({ where: { titleId } })).toBe(0);
+
+    await Promise.all([vote(first, false), vote(first, false)]);
+    await db.user.update({
+      where: { id: second.user.id },
+      data: { status: "RESTRICTED" },
+    });
+    await expect(vote(second, true)).rejects.toThrow("account is unavailable");
+    expect(await vote(second, false)).toEqual({
+      helpfulCount: 0,
+      viewerHasVoted: false,
+    });
+    expect(await getReviewHelpfulState(db, reviewId, first)).toEqual({
+      helpfulCount: 0,
+      viewerHasVoted: false,
+    });
+  });
+
+  it("enforces vote authorization, rate limits and review visibility", async () => {
+    const [author, voter, unverified] = await Promise.all([
+      viewer(),
+      viewer(),
+      viewer({ verified: false }),
+    ]);
+    const { id: titleId } = await title();
+    await createTitleReview(db, author, {
+      titleId,
+      text: "Restricted targets",
+      spoiler: false,
+    });
+    const { id: reviewId } = (await getViewerTitleReview(db, author, titleId))!;
+    const input = { reviewId, enabled: true };
+    await expect(setReviewHelpfulVote(db, null, input)).rejects.toMatchObject({
+      name: "AuthenticationRequiredError",
+    });
+    await expect(
+      setReviewHelpfulVote(db, unverified, input),
+    ).rejects.toMatchObject({ name: "EmailVerificationRequiredError" });
+    await expect(setReviewHelpfulVote(db, author, input)).rejects.toThrow(
+      "own review",
+    );
+
+    vi.mocked(takeRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: 20,
+    });
+    await expect(setReviewHelpfulVote(db, voter, input)).rejects.toThrow(
+      "Too many vote changes",
+    );
+    expect(await db.reviewHelpfulVote.count({ where: { reviewId } })).toBe(0);
+
+    await db.user.update({
+      where: { id: voter.user.id },
+      data: { status: "BANNED" },
+    });
+    await expect(setReviewHelpfulVote(db, voter, input)).rejects.toMatchObject({
+      name: "AccountUnavailableError",
+    });
+    await db.user.update({
+      where: { id: voter.user.id },
+      data: { status: "ACTIVE" },
+    });
+    await db.user.update({
+      where: { id: author.user.id },
+      data: { status: "SUSPENDED" },
+    });
+    expect(await getReviewHelpfulState(db, reviewId)).toBeNull();
+    await expect(setReviewHelpfulVote(db, voter, input)).rejects.toThrow(
+      "review is unavailable",
+    );
+    await db.user.update({
+      where: { id: author.user.id },
+      data: { status: "ACTIVE" },
+    });
+    await db.profile.update({
+      where: { userId: author.user.id },
+      data: { activityPublic: false },
+    });
+    expect(
+      await getProfileActivity(db, author.user.id, voter, { tab: "reviews" }),
+    ).toEqual({ access: "private" });
+    // Written reviews still appear on the title page under the existing activity privacy policy.
+    await setReviewHelpfulVote(db, voter, input);
+    await db.title.update({
+      where: { id: titleId },
+      data: { deletedAt: new Date() },
+    });
+    expect(await getReviewHelpfulState(db, reviewId, voter)).toBeNull();
+    await expect(
+      setReviewHelpfulVote(db, voter, { ...input, enabled: false }),
+    ).rejects.toThrow("review is unavailable");
+    await db.review.delete({ where: { id: reviewId } });
+    expect(await db.reviewHelpfulVote.count({ where: { reviewId } })).toBe(0);
+    await expect(setReviewHelpfulVote(db, voter, input)).rejects.toThrow(
+      "review is unavailable",
+    );
+  });
+
+  it("sorts by helpful count before paginating with deterministic ties", async () => {
+    const { id: titleId } = await title();
+    const authors = await Promise.all(
+      Array.from({ length: 12 }, () => viewer()),
+    );
+    const votes = await Promise.all([viewer(), viewer()]);
+    const rows = await Promise.all(
+      authors.map((author, i) =>
+        db.review.create({
+          data: {
+            userId: author.user.id,
+            titleId,
+            text: `Sort fixture ${i}`,
+            createdAt: new Date("2025-01-01"),
+          },
+          select: { id: true },
+        }),
+      ),
+    );
+    const ids = rows
+      .map(({ id }) => id)
+      .sort()
+      .reverse();
+    const winner = ids.at(-1)!;
+    const runner = ids.at(-2)!;
+    await setReviewHelpfulVote(db, votes[0], {
+      reviewId: runner,
+      enabled: true,
+    });
+    await setReviewHelpfulVote(db, votes[0], {
+      reviewId: winner,
+      enabled: true,
+    });
+    await setReviewHelpfulVote(db, votes[1], {
+      reviewId: winner,
+      enabled: true,
+    });
+    const firstPage = await getTitleReviews(db, titleId, votes[1], {
+      sort: "most-helpful",
+    });
+    const secondPage = await getTitleReviews(db, titleId, null, {
+      sort: "most-helpful",
+      page: 2,
+    });
+    expect(firstPage).toMatchObject({
+      total: 12,
+      page: 1,
+      pageCount: 2,
+      items: [
+        { id: winner, helpfulCount: 2, viewerHasVoted: true },
+        { id: runner, helpfulCount: 1, viewerHasVoted: false },
+        ...ids
+          .slice(0, 8)
+          .map((id) => ({ id, helpfulCount: 0, viewerHasVoted: false })),
+      ],
+    });
+    expect(secondPage?.items.map(({ id }) => id)).toEqual(ids.slice(8, 10));
   });
 });

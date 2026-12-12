@@ -1,3 +1,4 @@
+import { getLoginUrl } from "@townhawll/auth";
 import {
   listCreatedCollectionCards,
   listPublicProfileCollections,
@@ -246,6 +247,9 @@ async function ProfileContent({
             base={base}
             now={new Date().getTime()}
             query={query}
+            signInHref={
+              session?.user ? undefined : getLoginUrl(`${base}?tab=reviews`)
+            }
             collections={
               viewingCollections && collections ? (
                 <section aria-label="Collections" className="space-y-5 py-5">
