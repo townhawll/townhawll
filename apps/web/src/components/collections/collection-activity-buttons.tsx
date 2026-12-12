@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import { Button, buttonVariants } from "@townhawll/ui";
 import { Bookmark, Heart, Share2 } from "lucide-react";
 import Link from "next/link";
@@ -205,7 +207,7 @@ export function CollectionActivityButtons({
               : "text-xs text-foreground-secondary"
           }
         >
-          {notice.text}
+          <CommunityFeedback message={notice.text} />
         </p>
       )}
     </div>

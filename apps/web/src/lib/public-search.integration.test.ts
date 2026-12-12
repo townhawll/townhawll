@@ -9,6 +9,11 @@ import {
 } from "@townhawll/content/public-discovery";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-key";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { getCurrentSession } from "@/lib/current-user";
+
+vi.mock("@/lib/current-user", () => ({
+  getCurrentSession: vi.fn().mockResolvedValue(null),
+}));
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -456,6 +461,12 @@ describe.skipIf(!enabled)("public discovery", () => {
         },
       },
     });
+    const viewer = await db.user.create({
+      data: {
+        email: `block_search_${marker}@example.test`,
+        emailVerified: new Date(),
+      },
+    });
     try {
       const pub = await db.collection.create({
         data: {
@@ -503,6 +514,24 @@ describe.skipIf(!enabled)("public discovery", () => {
         users: [],
         people: [],
       });
+      await db.userBlock.create({
+        data: { blockerId: owner.id, blockedId: viewer.id },
+      });
+      vi.mocked(getCurrentSession).mockResolvedValueOnce({
+        user: {
+          id: viewer.id,
+          status: viewer.status,
+          emailVerified: viewer.emailVerified,
+          username: null,
+        },
+        expires: "2099-01-01T00:00:00Z",
+      });
+      const blockedResult = await GET(request);
+      expect(blockedResult.status).toBe(200);
+      expect(blockedResult.headers.get("cache-control")).toBe(
+        "private, no-store",
+      );
+      expect(await blockedResult.json()).toMatchObject({ collections: [] });
       await db.collection.update({
         where: { id: pub.id },
         data: { visibility: "UNLISTED" },
@@ -518,7 +547,9 @@ describe.skipIf(!enabled)("public discovery", () => {
         (await runPublicSearchBundle(marker, "collections")).collections,
       ).toEqual([]);
     } finally {
-      await db.user.delete({ where: { id: owner.id } });
+      await db.user.deleteMany({
+        where: { id: { in: [owner.id, viewer.id] } },
+      });
     }
   });
   it("identifies only published editorial collections as official in global search", async () => {

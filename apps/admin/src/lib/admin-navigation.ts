@@ -8,6 +8,8 @@ import {
   ScrollText,
   Activity,
   UsersRound,
+  Flag,
+  Shield,
   type LucideIcon,
 } from "lucide-react";
 
@@ -64,6 +66,20 @@ export const ADMIN_NAVIGATION = [
     icon: Activity,
     label: "Catalogue operations",
     requirement: { mode: "all", permissions: [PERMISSION.OPERATIONS_READ] },
+  },
+  {
+    group: "Moderation",
+    href: "/moderation/reports",
+    icon: Flag,
+    label: "Reports",
+    requirement: { mode: "all", permissions: [PERMISSION.MODERATION_READ] },
+  },
+  {
+    group: "Moderation",
+    href: "/moderation/history",
+    icon: Shield,
+    label: "Enforcement History",
+    requirement: { mode: "all", permissions: [PERMISSION.MODERATION_READ] },
   },
   {
     group: "System",

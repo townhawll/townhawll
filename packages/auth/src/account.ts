@@ -1,3 +1,7 @@
+import {
+  accountStatusSelect,
+  effectiveAccountStatus,
+} from "@townhawll/db/account-enforcement";
 import { normalizeUsername } from "@townhawll/profile";
 
 function normalizeIdentifier(value: string): string {
@@ -37,10 +41,17 @@ export async function findUserByIdentifier(identifier: string) {
         { profile: { is: { username: normalizedIdentifier } } },
       ],
     },
-    include: { profile: { select: { username: true } } },
+    include: {
+      profile: { select: { username: true } },
+      moderationTargetActions: accountStatusSelect().moderationTargetActions,
+    },
   });
 
   return user === null
     ? null
-    : { ...user, username: user.profile?.username ?? null };
+    : {
+        ...user,
+        status: effectiveAccountStatus(user),
+        username: user.profile?.username ?? null,
+      };
 }

@@ -187,7 +187,7 @@ export function listPublicCollections(
   return listCards(
     db,
     {
-      AND: [publicCollectionWhere, filters(query)],
+      AND: [publicCollectionWhere(collectionViewerId(session)), filters(query)],
       ...(query.source && { source: query.source }),
       ...(query.featured !== undefined && { featured: query.featured }),
     },
@@ -207,13 +207,14 @@ export function listPublicProfileCollections(
   return listCards(
     db,
     {
-      ...publicCommunityCollectionWhere,
+      ...publicCommunityCollectionWhere(),
       ...filters(query),
       ownerId,
       owner: {
-        ...publicProfileVisibility.user,
+        ...publicProfileVisibility(collectionViewerId(session)).user,
         profile: {
-          onboardingCompletedAt: publicProfileVisibility.onboardingCompletedAt,
+          onboardingCompletedAt:
+            publicProfileVisibility().onboardingCompletedAt,
           username: { not: null },
           displayName: { not: null },
           ...(collectionViewerId(session) !== ownerId && {
@@ -236,7 +237,7 @@ export function listCreatedCollectionCards(
   const query = collectionDiscoverySchema.parse(input);
   return listCards(
     db,
-    { ...availableCollectionWhere, ...filters(query), ownerId },
+    { ...availableCollectionWhere(), ...filters(query), ownerId },
     query,
     session,
   );
@@ -251,8 +252,8 @@ export async function listBookmarkedCollections(
   const { page, pageSize, query } = bookmarkedCollectionsSchema.parse(input);
   const where = {
     userId,
-    user: eligibleCollectionOwners,
-    collection: { AND: [shareableCollectionWhere, filters({ query })] },
+    user: eligibleCollectionOwners(),
+    collection: { AND: [shareableCollectionWhere(userId), filters({ query })] },
   };
   const [total, rows] = await db.$transaction(
     [
@@ -278,14 +279,20 @@ export async function listBookmarkedCollections(
 export async function searchPublicCollections(
   db: Pick<PrismaClient, "collection">,
   input: PublicSearchInput,
+  session: CollectionSession = null,
 ) {
   const { query, limit } = publicSearchSchema.parse(input);
   if (!query) return [];
   const rows = await db.collection.findMany({
-    where: { AND: [publicCollectionWhere, filters({ query })] },
+    where: {
+      AND: [
+        publicCollectionWhere(collectionViewerId(session)),
+        filters({ query }),
+      ],
+    },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     take: limit,
-    select: cardSelect(null),
+    select: cardSelect(session),
   });
   return rows.map(toCard);
 }

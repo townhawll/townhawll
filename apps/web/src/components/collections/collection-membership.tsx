@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import { Button, Input, buttonVariants } from "@townhawll/ui";
 import { Check, FolderPlus, Plus } from "lucide-react";
 import Link from "next/link";
@@ -153,7 +155,7 @@ function MembershipDialog({
       )}
       {notice && (
         <p role="alert" className="text-sm text-danger">
-          {notice}
+          <CommunityFeedback message={notice} />
         </p>
       )}
       {shown?.length === 0 && (

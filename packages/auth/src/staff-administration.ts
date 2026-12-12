@@ -1,3 +1,4 @@
+import { readEffectiveAccountStatus } from "./account-enforcement.ts";
 import type { Prisma, StaffRole } from "@townhawll/db";
 import { z } from "zod";
 import {
@@ -146,7 +147,8 @@ export async function createStaffAdministration(audit: StaffAudit) {
           const actorRoles =
             actor?.staffRoleAssignments.map(({ role }) => role) ?? [];
           if (
-            actor?.status !== "ACTIVE" ||
+            !actor ||
+            (await readEffectiveAccountStatus(tx, actorId)) !== "ACTIVE" ||
             !actor.emailVerified ||
             !hasPermission(actorRoles, PERMISSION.STAFF_READ)
           )
@@ -215,7 +217,8 @@ export async function createStaffAdministration(audit: StaffAudit) {
             return deny("forbidden");
           if (
             added.length &&
-            (target.status !== "ACTIVE" || !target.emailVerified)
+            ((await readEffectiveAccountStatus(tx, userId)) !== "ACTIVE" ||
+              !target.emailVerified)
           )
             return "ineligible";
           if (!added.length && !removed.length) return "unchanged";

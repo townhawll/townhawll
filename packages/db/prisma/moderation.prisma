@@ -1,0 +1,122 @@
+enum ReportTargetType {
+  PROFILE
+  REVIEW
+  COLLECTION
+  TITLE
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE_SPEECH
+  INAPPROPRIATE
+  UNMARKED_SPOILERS
+  IMPERSONATION
+  INCORRECT_INFORMATION
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model Report {
+  id             String             @id @default(cuid())
+  reporterId     String?            @map("reporter_id")
+  targetType     ReportTargetType   @map("target_type")
+  // Canonical reference remains available after a hard deletion clears the FK.
+  targetId       String             @map("target_id")
+  targetUserId   String?            @map("target_user_id")
+  reviewId       String?            @map("review_id")
+  collectionId   String?            @map("collection_id")
+  titleId        String?            @map("title_id")
+  reason         ReportReason
+  explanation    String?            @db.VarChar(1000)
+  status         ReportStatus       @default(PENDING)
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  resolvedAt     DateTime?          @map("resolved_at")
+  resolvedById   String?            @map("resolved_by_id")
+  notes          ReportNote[]
+  actions        ModerationAction[]
+  resolutionNote String?            @map("resolution_note") @db.VarChar(1000)
+  reporter       User?              @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  targetUser     User?              @relation("ReportedUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  review         Review?            @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  collection     Collection?        @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  title          Title?             @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  resolvedBy     User?              @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt, id])
+  @@index([targetType, targetId, status])
+  @@index([reason, status])
+  @@index([reporterId])
+  @@index([targetUserId])
+  @@index([reviewId])
+  @@index([collectionId])
+  @@index([titleId])
+  @@index([resolvedById])
+  @@map("reports")
+}
+
+enum ModerationActionType {
+  WARN
+  RESTRICT
+  BAN
+  HIDE_REVIEW
+  HIDE_COLLECTION
+}
+
+model ModerationAction {
+  id               String               @id @default(cuid())
+  type             ModerationActionType
+  actorId          String?              @map("actor_id")
+  targetId         String               @map("target_id")
+  targetUserId     String?              @map("target_user_id")
+  affectedUserId   String?              @map("affected_user_id")
+  reviewId         String?              @map("review_id")
+  collectionId     String?              @map("collection_id")
+  reportId         String?              @map("report_id")
+  reason           String               @db.VarChar(500)
+  userFacingReason String?              @map("user_facing_reason") @db.VarChar(500)
+  internalNote     String?              @map("internal_note") @db.VarChar(1000)
+  createdAt        DateTime             @default(now()) @map("created_at")
+  expiresAt        DateTime?            @map("expires_at")
+  revokedAt        DateTime?            @map("revoked_at")
+  revokedById      String?              @map("revoked_by_id")
+  revokeReason     String?              @map("revoke_reason") @db.VarChar(500)
+  actor            User?                @relation("ModerationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  targetUser       User?                @relation("ModerationTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  affectedUser     User?                @relation("ModerationAffectedUser", fields: [affectedUserId], references: [id], onDelete: SetNull)
+  review           Review?              @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  collection       Collection?          @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  report           Report?              @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  revokedBy        User?                @relation("ModerationRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId, type, revokedAt, expiresAt])
+  @@index([affectedUserId, createdAt, id])
+  @@index([type, targetId, revokedAt])
+  @@index([reviewId])
+  @@index([collectionId])
+  @@index([reportId])
+  @@index([actorId])
+  @@index([revokedById])
+  @@map("moderation_actions")
+}
+
+model ReportNote {
+  id        String   @id @default(cuid())
+  reportId  String   @map("report_id")
+  authorId  String?  @map("author_id")
+  text      String   @db.VarChar(1000)
+  createdAt DateTime @default(now()) @map("created_at")
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([reportId, createdAt, id])
+  @@index([authorId])
+  @@map("report_notes")
+}

@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import { Badge, Button, Checkbox, Input, Select, cn } from "@townhawll/ui";
 import { SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
@@ -244,7 +246,7 @@ export function CollectionDetail({
               }
               role={notice.error ? "alert" : "status"}
             >
-              {notice.text}
+              <CommunityFeedback message={notice.text} />
             </p>
           )}
           {shown.length === 0 ? (

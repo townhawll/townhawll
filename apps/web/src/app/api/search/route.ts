@@ -6,6 +6,7 @@ import {
   PRODUCTION_SUPPORTED_FILTERS,
 } from "@/components/search/search-helpers";
 import { runPublicSearchBundle } from "@/lib/public-search";
+import { getCurrentSession } from "@/lib/current-user";
 
 const log = createLogger("web");
 
@@ -27,9 +28,14 @@ export async function GET(request: Request) {
   const limit = filter === "all" ? 12 : 24;
 
   try {
-    const bundle = await runPublicSearchBundle(rawQuery, filter, limit);
+    const bundle = await runPublicSearchBundle(
+      rawQuery,
+      filter,
+      limit,
+      await getCurrentSession(),
+    );
     return NextResponse.json(bundle, {
-      headers: { "Cache-Control": "no-store" },
+      headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },
     });
   } catch (error) {
     log.error(

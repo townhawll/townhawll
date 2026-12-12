@@ -1,6 +1,8 @@
+import { getLoginUrl } from "@townhawll/auth";
 import { cn } from "@townhawll/ui";
 
-import { CatalogueRow } from "@/components/catalogue";
+import { CatalogueRow, getCatalogueTitleHref } from "@/components/catalogue";
+import { ReportDialog } from "@/components/reporting/report-dialog";
 import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
@@ -84,6 +86,14 @@ export function TitleDetailPage({
             className="min-w-0 space-y-8 border-t border-border-subtle pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
           >
             <TitleFactsPanel data={data} />
+            <ReportDialog
+              target={{ targetType: "TITLE", targetId: data.id }}
+              signInHref={
+                isAuthenticated
+                  ? undefined
+                  : getLoginUrl(getCatalogueTitleHref(data.kind, data.slug))
+              }
+            />
 
             {data.kind === "GAME" ? (
               <>

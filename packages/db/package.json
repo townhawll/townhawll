@@ -21,6 +21,14 @@
       "browser": null,
       "default": "./src/media-controls.ts"
     },
+    "./account-enforcement": {
+      "browser": null,
+      "default": "./src/account-enforcement.ts"
+    },
+    "./user-blocking": {
+      "browser": null,
+      "default": "./src/user-blocking.ts"
+    },
     "./runtime-client": {
       "types": "./generated/prisma/client.ts",
       "workerd": "./generated/prisma-worker/client.ts",

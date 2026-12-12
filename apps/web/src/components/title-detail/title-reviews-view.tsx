@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
 import {
   Avatar,
@@ -23,6 +25,7 @@ import { ReviewRatingBadge, TitleReviewRow } from "./title-review-row";
 const sortOptions = [
   { value: "newest", label: "Newest" },
   { value: "oldest", label: "Oldest" },
+  { value: "most-helpful", label: "Most Liked" },
 ] as const;
 
 export function TitleReviewsView({
@@ -32,6 +35,7 @@ export function TitleReviewsView({
   textLimit,
   canWrite,
   canDelete,
+  restricted,
   signInHref,
   verifyHref,
   onboardingHref,
@@ -42,6 +46,7 @@ export function TitleReviewsView({
   textLimit: number;
   canWrite: boolean;
   canDelete: boolean;
+  restricted?: boolean;
   signInHref?: string | undefined;
   verifyHref?: string | undefined;
   onboardingHref?: string | undefined;
@@ -131,7 +136,7 @@ export function TitleReviewsView({
   ) {
     const next = new URLSearchParams(params);
     for (const [key, value] of [
-      ["reviewSort", sort === "oldest" ? sort : ""],
+      ["reviewSort", sort === "newest" ? "" : sort],
       ["reviewSpoilers", showSpoilers ? "1" : ""],
       ["reviewPage", page > 1 ? String(page) : ""],
     ] as const) {
@@ -264,7 +269,11 @@ export function TitleReviewsView({
               </Link>
             ) : (
               <p className="text-sm text-foreground-secondary">
-                Your account can’t write reviews.
+                {restricted ? (
+                  <CommunityFeedback />
+                ) : (
+                  "Your account can’t write reviews."
+                )}
               </p>
             )}
             {canDelete && ownReview && (
@@ -286,7 +295,7 @@ export function TitleReviewsView({
         )}
         {error && (
           <p className="text-sm text-danger" role="alert">
-            {error}
+            <CommunityFeedback message={error} />
           </p>
         )}
       </div>
@@ -300,7 +309,7 @@ export function TitleReviewsView({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
               <Select
                 aria-label="Sort reviews"
-                className="w-28"
+                className="w-36"
                 disabled={loading}
                 onValueChange={(sort) =>
                   updateFilters(sort, reviews.showSpoilers, 1)
@@ -334,6 +343,7 @@ export function TitleReviewsView({
                   }
                   onEdit={review.isOwn && canWrite ? beginEdit : undefined}
                   review={review}
+                  signInHref={signInHref}
                   titleId={titleId}
                 />
               ))}
@@ -403,7 +413,7 @@ export function TitleReviewsView({
         </p>
         {deleteError && (
           <p className="mt-3 text-danger" role="alert">
-            {deleteError}
+            <CommunityFeedback message={deleteError} />
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2 text-xs">

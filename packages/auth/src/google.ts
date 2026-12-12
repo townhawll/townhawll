@@ -1,3 +1,7 @@
+import {
+  accountStatusSelect,
+  effectiveAccountStatus,
+} from "@townhawll/db/account-enforcement";
 import { takeRateLimit } from "@townhawll/cache";
 import type { AccountStatus, StaffRole } from "@townhawll/db";
 import type { Adapter } from "next-auth/adapters";
@@ -45,10 +49,11 @@ export type AdminGoogleSignInDecision =
 const prismaGoogleSignInRepository: GoogleSignInRepository = {
   async findByEmail(email) {
     const { db } = await import("@townhawll/db");
-    return db.user.findUnique({
+    const user = await db.user.findUnique({
       where: { email },
-      select: { id: true, status: true },
+      select: { id: true, ...accountStatusSelect() },
     });
+    return user ? { id: user.id, status: effectiveAccountStatus(user) } : null;
   },
   async findByProviderAccountId(providerAccountId) {
     const { db } = await import("@townhawll/db");
@@ -59,9 +64,11 @@ const prismaGoogleSignInRepository: GoogleSignInRepository = {
           providerAccountId,
         },
       },
-      select: { user: { select: { id: true, status: true } } },
+      select: { user: { select: { id: true, ...accountStatusSelect() } } },
     });
-    return account?.user ?? null;
+    return account
+      ? { id: account.user.id, status: effectiveAccountStatus(account.user) }
+      : null;
   },
 };
 
@@ -72,7 +79,7 @@ const prismaAdminGoogleSignInRepository: GoogleSignInRepository = {
       where: { email },
       select: {
         id: true,
-        status: true,
+        ...accountStatusSelect(),
         staffRoleAssignments: { select: { role: true } },
       },
     });
@@ -80,7 +87,7 @@ const prismaAdminGoogleSignInRepository: GoogleSignInRepository = {
       ? {
           id: user.id,
           roles: user.staffRoleAssignments.map(({ role }) => role),
-          status: user.status,
+          status: effectiveAccountStatus(user),
         }
       : null;
   },
@@ -97,7 +104,7 @@ const prismaAdminGoogleSignInRepository: GoogleSignInRepository = {
         user: {
           select: {
             id: true,
-            status: true,
+            ...accountStatusSelect(),
             staffRoleAssignments: { select: { role: true } },
           },
         },
@@ -107,7 +114,7 @@ const prismaAdminGoogleSignInRepository: GoogleSignInRepository = {
       ? {
           id: account.user.id,
           roles: account.user.staffRoleAssignments.map(({ role }) => role),
-          status: account.user.status,
+          status: effectiveAccountStatus(account.user),
         }
       : null;
   },

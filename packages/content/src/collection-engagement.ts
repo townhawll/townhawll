@@ -1,9 +1,13 @@
 import {
-  AccountUnavailableError,
+  CommunityRestrictedError,
   requireVerifiedUser,
 } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import {
+  hasBlockingRelationship,
+  lockBlockingPair,
+} from "@townhawll/db/user-blocking";
 import { z } from "zod";
 
 import {
@@ -41,7 +45,7 @@ export class CollectionEngagementError extends Error {
 export function collectionEngagementSelect(session: CollectionSession) {
   const viewerId = collectionViewerId(session);
   const own = {
-    where: { userId: viewerId ?? "", user: eligibleCollectionOwners },
+    where: { userId: viewerId ?? "", user: eligibleCollectionOwners() },
     take: viewerId ? 1 : 0,
     select: { collectionId: true },
   } as const;
@@ -110,12 +114,12 @@ async function withEngagementTarget<T>(
   }
   return withCollectionOwner(db, session, async (tx, userId, status) => {
     if (status === "RESTRICTED" && kind === "like" && input.enabled)
-      throw new AccountUnavailableError("This account is unavailable.");
+      throw new CommunityRestrictedError();
 
     // Keep the visibility and lifecycle check valid until the write commits.
     await tx.$queryRaw`SELECT id FROM collections WHERE id = ${input.collectionId} FOR SHARE`;
     const target = await tx.collection.findUnique({
-      where: { id: input.collectionId, ...shareableCollectionWhere },
+      where: { id: input.collectionId, ...shareableCollectionWhere() },
       select: { ownerId: true },
     });
     if (!target) throw collectionNotFound();
@@ -124,6 +128,11 @@ async function withEngagementTarget<T>(
         "OWN_COLLECTION",
         "You cannot like or bookmark your own collection.",
       );
+    if (target.ownerId) {
+      await lockBlockingPair(tx, userId, target.ownerId);
+      if (await hasBlockingRelationship(tx, userId, target.ownerId))
+        throw collectionNotFound();
+    }
     return write(tx, userId, input);
   });
 }

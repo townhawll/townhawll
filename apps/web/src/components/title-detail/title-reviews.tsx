@@ -54,7 +54,10 @@ async function ReviewsContent({
       : 1;
   const reviews = await getTitleReviews(db, data.id, session, {
     page,
-    sort: query.reviewSort === "oldest" ? "oldest" : "newest",
+    sort:
+      query.reviewSort === "oldest" || query.reviewSort === "most-helpful"
+        ? query.reviewSort
+        : "newest",
     showSpoilers: query.reviewSpoilers === "1",
   }).catch(() => {
     logger.warn({ titleId: data.id }, "Could not load title reviews.");
@@ -88,6 +91,7 @@ async function ReviewsContent({
           : undefined
       }
       reviews={reviews}
+      restricted={user?.status === "RESTRICTED"}
       signInHref={user ? undefined : getLoginUrl(href)}
       textLimit={reviewTextLimit}
       titleId={data.id}

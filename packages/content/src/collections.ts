@@ -1,10 +1,9 @@
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
+import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
 import { randomUUID } from "node:crypto";
-import {
-  AccountUnavailableError,
-  requireUser,
-  requireVerifiedUser,
-} from "@townhawll/auth/guards";
+import { requireUser, requireVerifiedUser } from "@townhawll/auth/guards";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { unblockedUserWhere } from "@townhawll/db/user-blocking";
 import { z } from "zod";
 
 import { canonicalIdSchema } from "./contracts.ts";
@@ -58,32 +57,41 @@ export class CollectionOperationError extends Error {
 
 export type CollectionSession = Parameters<typeof requireUser>[0];
 type Session = CollectionSession;
-export const eligibleCollectionOwners = {
-  status: { in: ["ACTIVE", "RESTRICTED"] },
-} satisfies Prisma.UserWhereInput;
-export const availableCollectionWhere = {
-  source: "COMMUNITY",
-  deletedAt: null,
-  owner: eligibleCollectionOwners,
-} satisfies Prisma.CollectionWhereInput;
+export const eligibleCollectionOwners = publicAccountWhere;
+export const availableCollectionWhere = (viewerId?: string | null) =>
+  ({
+    source: "COMMUNITY",
+    deletedAt: null,
+    moderationHiddenAt: null,
+    owner: { ...eligibleCollectionOwners(), ...unblockedUserWhere(viewerId) },
+  }) satisfies Prisma.CollectionWhereInput;
 export const publishedEditorialCollectionWhere = {
   source: "EDITORIAL",
   deletedAt: null,
   publishedAt: { not: null },
 } satisfies Prisma.CollectionWhereInput;
-export const publicCommunityCollectionWhere = {
-  ...availableCollectionWhere,
-  visibility: "PUBLIC",
-} satisfies Prisma.CollectionWhereInput;
-export const publicCollectionWhere = {
-  OR: [publicCommunityCollectionWhere, publishedEditorialCollectionWhere],
-} satisfies Prisma.CollectionWhereInput;
-export const shareableCollectionWhere = {
-  OR: [
-    { ...availableCollectionWhere, visibility: { in: ["PUBLIC", "UNLISTED"] } },
-    publishedEditorialCollectionWhere,
-  ],
-} satisfies Prisma.CollectionWhereInput;
+export const publicCommunityCollectionWhere = (viewerId?: string | null) =>
+  ({
+    ...availableCollectionWhere(viewerId),
+    visibility: "PUBLIC",
+  }) satisfies Prisma.CollectionWhereInput;
+export const publicCollectionWhere = (viewerId?: string | null) =>
+  ({
+    OR: [
+      publicCommunityCollectionWhere(viewerId),
+      publishedEditorialCollectionWhere,
+    ],
+  }) satisfies Prisma.CollectionWhereInput;
+export const shareableCollectionWhere = (viewerId?: string | null) =>
+  ({
+    OR: [
+      {
+        ...availableCollectionWhere(viewerId),
+        visibility: { in: ["PUBLIC", "UNLISTED"] },
+      },
+      publishedEditorialCollectionWhere,
+    ],
+  }) satisfies Prisma.CollectionWhereInput;
 const collectionSelect = {
   id: true,
   ownerId: true,
@@ -120,17 +128,7 @@ export function withCollectionOwner<T>(
   const { id } = requireVerifiedUser(session);
   return db.$transaction(
     async (tx) => {
-      // Serialize collection writes for this owner and check current account state.
-      const [eligible] = await tx.$queryRaw<
-        { status: "ACTIVE" | "RESTRICTED" }[]
-      >`
-      SELECT status::text AS status FROM users WHERE id = ${id}
-      AND email_verified IS NOT NULL AND status IN ('ACTIVE', 'RESTRICTED')
-      FOR NO KEY UPDATE
-    `;
-      if (!eligible)
-        throw new AccountUnavailableError("This account is unavailable.");
-      return write(tx, id, eligible.status);
+      return write(tx, id, await lockVerifiedAccount(tx, id, "legacy-cleanup"));
     },
     { isolationLevel: "ReadCommitted" },
   );
@@ -179,7 +177,7 @@ export function updateCollection(
     const { id, name, description, visibility } =
       updateCollectionSchema.parse(input);
     const [row] = await tx.collection.updateManyAndReturn({
-      where: { id, ownerId, deletedAt: null },
+      where: { id, ownerId, deletedAt: null, moderationHiddenAt: null },
       data: {
         ...(name !== undefined && { name }),
         ...(description !== undefined && { description: description || null }),
@@ -217,8 +215,10 @@ export function readableCollectionWhere(
   return {
     ...where,
     OR: [
-      ...shareableCollectionWhere.OR,
-      ...(viewerId ? [{ ...availableCollectionWhere, ownerId: viewerId }] : []),
+      ...shareableCollectionWhere(viewerId).OR,
+      ...(viewerId
+        ? [{ ...availableCollectionWhere(), ownerId: viewerId }]
+        : []),
     ],
   } satisfies Prisma.CollectionWhereInput;
 }
@@ -247,8 +247,9 @@ export async function requireOwnedCollection(
   id: string,
   ownerId: string,
 ) {
+  await tx.$queryRaw`SELECT id FROM collections WHERE id = ${id} AND owner_id = ${ownerId} FOR NO KEY UPDATE`;
   const row = await tx.collection.findUnique({
-    where: { id, ownerId, deletedAt: null },
+    where: { id, ownerId, deletedAt: null, moderationHiddenAt: null },
     select: { id: true, coverObjectKey: true },
   });
   if (!row) throw collectionNotFound();
@@ -262,7 +263,7 @@ export async function listOwnCollections(
 ) {
   const { id: ownerId } = requireUser(session);
   const { page, pageSize } = listOwnCollectionsSchema.parse(input);
-  const where = { ...availableCollectionWhere, ownerId };
+  const where = { ...availableCollectionWhere(), ownerId };
   const [total, rows] = await db.$transaction(
     [
       db.collection.count({ where }),

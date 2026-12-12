@@ -1,7 +1,6 @@
-import {
-  AccountUnavailableError,
-  requireVerifiedUser,
-} from "@townhawll/auth/guards";
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
+import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
+import { requireVerifiedUser } from "@townhawll/auth/guards";
 import type {
   LibraryStatus,
   Prisma,
@@ -181,7 +180,10 @@ export async function getTitleLibraryState(
     where: { ...publicCatalogueVisibility, id },
     select: {
       ...libraryTitleSelect,
-      libraryEntries: { where: { userId }, select: entryStateSelect },
+      libraryEntries: {
+        where: { userId, user: publicAccountWhere() },
+        select: entryStateSelect,
+      },
     },
   });
   return title
@@ -196,14 +198,7 @@ async function writeLibraryState(
 ): Promise<TitleLibraryState> {
   const { titleId } = input;
   return db.$transaction(async (tx) => {
-    // Serialize this user's mutations even when the library row is absent.
-    const accounts = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM users WHERE id = ${userId}
-      AND email_verified IS NOT NULL AND status IN ('ACTIVE', 'RESTRICTED')
-      FOR NO KEY UPDATE
-    `;
-    if (accounts.length === 0)
-      throw new AccountUnavailableError("This account is unavailable.");
+    await lockVerifiedAccount(tx, userId);
 
     // The catalogue editor locks the same title before changing its lifecycle or release metadata.
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;
@@ -287,7 +282,11 @@ export async function listUserLibrary(
 ) {
   const { id: userId } = requireVerifiedUser(session);
   const { query, kind, status, owned, page, pageSize } = listInput.parse(input);
-  const visible = { userId, title: publicCatalogueVisibility };
+  const visible = {
+    userId,
+    user: publicAccountWhere(),
+    title: publicCatalogueVisibility,
+  };
   const where: Prisma.LibraryEntryWhereInput = {
     ...visible,
     title: {

@@ -1,15 +1,32 @@
 model Review {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  titleId   String   @map("title_id")
-  text      String   @db.VarChar(1000)
-  spoiler   Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  id                 String             @id @default(cuid())
+  userId             String             @map("user_id")
+  titleId            String             @map("title_id")
+  text               String             @db.VarChar(1000)
+  moderationHiddenAt DateTime?          @map("moderation_hidden_at")
+  moderationActions  ModerationAction[]
+  spoiler            Boolean            @default(false)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              Title              @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  helpfulVotes ReviewHelpfulVote[]
+  reports      Report[]
 
   @@unique([userId, titleId])
   @@index([titleId, createdAt, id])
   @@map("reviews")
+}
+
+model ReviewHelpfulVote {
+  userId    String   @map("user_id")
+  reviewId  String   @map("review_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@id([userId, reviewId])
+  @@index([reviewId])
+  @@map("review_helpful_votes")
 }

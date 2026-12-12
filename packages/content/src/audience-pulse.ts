@@ -1,7 +1,6 @@
-import {
-  AccountUnavailableError,
-  requireVerifiedUser,
-} from "@townhawll/auth/guards";
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
+import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
+import { requireVerifiedUser } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import type {
   PrismaClient,
@@ -83,7 +82,10 @@ async function viewerRating(
   const user = session?.user;
   if (user?.status !== "ACTIVE" && user?.status !== "RESTRICTED") return null;
   const rating = await db.rating.findUnique({
-    where: { userId_titleId: { userId: user.id, titleId } },
+    where: {
+      userId_titleId: { userId: user.id, titleId },
+      user: publicAccountWhere(),
+    },
     select: { category: true },
   });
   return rating?.category ?? null;
@@ -181,19 +183,11 @@ async function writeRating(
   }
 
   return db.$transaction(async (tx) => {
-    // Recheck current eligibility and serialize concurrent writes by this voter.
-    const [account] = await tx.$queryRaw<{ status: string }[]>`
-      SELECT status::text AS status FROM users
-      WHERE id = ${userId} AND email_verified IS NOT NULL
-      FOR NO KEY UPDATE
-    `;
-    // Restricted users can withdraw an existing vote.
-    if (
-      account?.status !== "ACTIVE" &&
-      !(account?.status === "RESTRICTED" && category === null)
-    ) {
-      throw new AccountUnavailableError("This account is unavailable.");
-    }
+    await lockVerifiedAccount(
+      tx,
+      userId,
+      category === null ? "legacy-cleanup" : "community",
+    );
 
     // Catalogue lifecycle changes take an exclusive lock on this title.
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;

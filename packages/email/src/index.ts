@@ -149,3 +149,19 @@ export async function sendPasswordResetEmail(input: {
     text: `Reset your password\n\nWe received a request to reset the password for your TownHawll account:\n\n${input.resetUrl}\n\nThis link expires in 1 hour and can be used only once. If you did not request this reset, you can safely ignore this email.`,
   });
 }
+
+export async function sendSuspensionStatusEmail(input: {
+  email: string;
+  code: string;
+  idempotencyKey: string;
+}) {
+  const notice =
+    "Enter this code on TownHawll’s suspension status page within 15 minutes. It works once. If you did not request it, ignore this email.";
+  await sendTransactionalEmail({
+    email: input.email,
+    idempotencyKey: input.idempotencyKey,
+    subject: "Your TownHawll account status code",
+    html: `<p>${notice}</p><p><code>${escapeHtml(input.code)}</code></p>`,
+    text: `${notice}\n\n${input.code}`,
+  });
+}

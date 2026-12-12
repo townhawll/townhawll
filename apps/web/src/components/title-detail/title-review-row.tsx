@@ -1,12 +1,20 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
 import { Avatar, Button, cn } from "@townhawll/ui";
-import { Ellipsis } from "lucide-react";
+import { Heart } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 
-import { revealTitleReviewAction } from "@/lib/title-review-actions";
+import { ContextOptions } from "@/components/context-options";
+import { ReportDialog } from "@/components/reporting/report-dialog";
+
+import {
+  revealTitleReviewAction,
+  setReviewHelpfulVoteAction,
+} from "@/lib/title-review-actions";
 
 type Review = TitleReviewPage["items"][number];
 type ReviewIdentity =
@@ -41,6 +49,103 @@ export function ReviewRatingBadge({ rating }: { rating: Review["rating"] }) {
   );
 }
 
+function HelpfulVote({
+  review,
+  isOwn,
+  signInHref,
+}: {
+  review: Pick<Review, "id" | "helpfulCount" | "viewerHasVoted">;
+  isOwn: boolean;
+  signInHref?: string | undefined;
+}) {
+  const [vote, setOptimisticVote] = useOptimistic({
+    helpfulCount: review.helpfulCount,
+    viewerHasVoted: review.viewerHasVoted,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const tally = `${vote.helpfulCount} ${vote.helpfulCount === 1 ? "like" : "likes"}`;
+  const layout = "inline-flex items-center gap-1.5 text-xs";
+  const interactive = `${layout} min-h-8 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default`;
+  const content = (
+    <>
+      <Heart
+        aria-hidden="true"
+        className={cn("size-3.5", vote.viewerHasVoted && "fill-current")}
+      />
+      <span className="tabular-nums">{vote.helpfulCount}</span>
+    </>
+  );
+  if (isOwn)
+    return (
+      <span className={cn(layout, "text-foreground-muted")} title={tally}>
+        {content}
+        <span className="sr-only">
+          {" "}
+          {vote.helpfulCount === 1 ? "like" : "likes"}
+        </span>
+      </span>
+    );
+  if (signInHref)
+    return (
+      <Link
+        href={signInHref}
+        aria-label={`Sign in to like this review (${tally})`}
+        title="Sign in to like this review"
+        className={cn(
+          interactive,
+          "text-foreground-muted hover:text-foreground",
+        )}
+      >
+        {content}
+      </Link>
+    );
+
+  return (
+    <div className="space-y-1">
+      <button
+        type="button"
+        aria-label={`Like review (${tally})`}
+        aria-pressed={vote.viewerHasVoted}
+        title={vote.viewerHasVoted ? "Unlike review" : "Like review"}
+        className={cn(
+          interactive,
+          vote.viewerHasVoted
+            ? "text-danger"
+            : "text-foreground-muted hover:text-foreground",
+        )}
+        disabled={pending}
+        onClick={() => {
+          const enabled = !review.viewerHasVoted;
+          setError(null);
+          startTransition(async () => {
+            setOptimisticVote({
+              helpfulCount: review.helpfulCount + (enabled ? 1 : -1),
+              viewerHasVoted: enabled,
+            });
+            try {
+              const result = await setReviewHelpfulVoteAction({
+                reviewId: review.id,
+                enabled,
+              });
+              if (!result.ok) setError(result.error);
+            } catch {
+              setError("Could not save your vote. Please try again.");
+            }
+          });
+        }}
+      >
+        {content}
+      </button>
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          <CommunityFeedback message={error} />
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function TitleReviewRow({
   review,
   now,
@@ -48,9 +153,13 @@ export function TitleReviewRow({
   titleLink,
   onEdit,
   onDelete,
+  signInHref,
+  isOwn = "isOwn" in review && review.isOwn,
 }: ReviewIdentity & {
   now: number;
   titleId: string;
+  isOwn?: boolean;
+  signInHref?: string | undefined;
   onEdit?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }) {
@@ -134,45 +243,43 @@ export function TitleReviewRow({
           </div>
         </div>
         <ReviewRatingBadge rating={review.rating} />
-        {(onEdit || onDelete) && (
-          <details className="relative text-xs">
-            <summary
-              aria-label="Review options"
-              className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-foreground-secondary hover:bg-surface-hover [&::-webkit-details-marker]:hidden"
-            >
-              <Ellipsis aria-hidden="true" className="size-4" />
-            </summary>
-            <div className="absolute top-full right-0 z-10 grid min-w-28 rounded-md border border-border-default bg-surface-2 p-1">
-              {onEdit && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={(event) => {
-                    event.currentTarget
-                      .closest("details")
-                      ?.removeAttribute("open");
-                    onEdit();
-                  }}
-                >
-                  Edit review
-                </Button>
-              )}
-              {onDelete && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={(event) => {
-                    const details = event.currentTarget.closest("details");
-                    details?.removeAttribute("open");
-                    details?.querySelector("summary")?.focus();
-                    onDelete();
-                  }}
-                >
-                  Delete review
-                </Button>
-              )}
-            </div>
-          </details>
+        {(!isOwn || onEdit || onDelete) && (
+          <ContextOptions label="Review options">
+            {!isOwn && (
+              <ReportDialog
+                target={{ targetType: "REVIEW", targetId: review.id }}
+                signInHref={signInHref}
+              />
+            )}
+            {onEdit && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  event.currentTarget
+                    .closest("details")
+                    ?.removeAttribute("open");
+                  onEdit();
+                }}
+              >
+                Edit review
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  const details = event.currentTarget.closest("details");
+                  details?.removeAttribute("open");
+                  details?.querySelector("summary")?.focus();
+                  onDelete();
+                }}
+              >
+                Delete review
+              </Button>
+            )}
+          </ContextOptions>
         )}
       </header>
       {text === null ? (
@@ -218,6 +325,7 @@ export function TitleReviewRow({
           )}
         </div>
       )}
+      <HelpfulVote review={review} isOwn={isOwn} signInHref={signInHref} />
     </article>
   );
 }

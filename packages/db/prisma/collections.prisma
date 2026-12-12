@@ -10,23 +10,26 @@ enum CollectionSource {
 }
 
 model Collection {
-  id             String               @id @default(cuid())
-  ownerId        String?              @map("owner_id")
-  name           String               @db.VarChar(100)
-  slug           String               @unique @db.Uuid
-  description    String?              @db.VarChar(2000)
-  visibility     CollectionVisibility @default(PRIVATE)
-  source         CollectionSource     @default(COMMUNITY)
-  publishedAt    DateTime?            @map("published_at")
-  featured       Boolean              @default(false)
-  coverObjectKey String?              @map("cover_object_key") @db.Text
-  createdAt      DateTime             @default(now()) @map("created_at")
-  updatedAt      DateTime             @updatedAt @map("updated_at")
-  deletedAt      DateTime?            @map("deleted_at")
-  owner          User?                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  items          CollectionItem[]
-  likes          CollectionLike[]
-  bookmarks      CollectionBookmark[]
+  id                 String               @id @default(cuid())
+  ownerId            String?              @map("owner_id")
+  name               String               @db.VarChar(100)
+  slug               String               @unique @db.Uuid
+  description        String?              @db.VarChar(2000)
+  visibility         CollectionVisibility @default(PRIVATE)
+  source             CollectionSource     @default(COMMUNITY)
+  publishedAt        DateTime?            @map("published_at")
+  featured           Boolean              @default(false)
+  coverObjectKey     String?              @map("cover_object_key") @db.Text
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  moderationHiddenAt DateTime?            @map("moderation_hidden_at")
+  moderationActions  ModerationAction[]
+  deletedAt          DateTime?            @map("deleted_at")
+  owner              User?                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items              CollectionItem[]
+  likes              CollectionLike[]
+  bookmarks          CollectionBookmark[]
+  reports            Report[]
 
   @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, updatedAt(sort: Desc), id])

@@ -13,6 +13,15 @@ export class AccountUnavailableError extends Error {
   override name = "AccountUnavailableError";
 }
 
+export const communityRestrictedMessage =
+  "Your account is restricted from making this change.";
+
+export class CommunityRestrictedError extends AccountUnavailableError {
+  constructor() {
+    super(communityRestrictedMessage);
+  }
+}
+
 export function requireUser(session: Session | null) {
   if (session === null) {
     throw new AuthenticationRequiredError("Authentication is required.");

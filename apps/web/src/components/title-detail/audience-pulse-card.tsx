@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type {
   AudiencePulse,
   AudiencePulseCategory,
@@ -117,12 +119,14 @@ export function AudiencePulseCard({
   canRate,
   canRemove,
   initialPulse,
+  restricted,
   signInHref,
   verifyHref,
 }: {
   canRate: boolean;
   canRemove: boolean;
   initialPulse: AudiencePulse;
+  restricted?: boolean;
   signInHref?: string | undefined;
   verifyHref?: string | undefined;
 }) {
@@ -253,7 +257,11 @@ export function AudiencePulseCard({
           </Link>
         ) : (
           <p className="text-sm text-foreground-secondary">
-            Your account can’t submit ratings.
+            {restricted ? (
+              <CommunityFeedback />
+            ) : (
+              "Your account can’t submit ratings."
+            )}
           </p>
         )}
         {canRemove && pulse.viewerRating ? (
@@ -269,7 +277,7 @@ export function AudiencePulseCard({
         ) : null}
         {error ? (
           <p className="text-sm text-foreground" role="alert">
-            {error}
+            <CommunityFeedback message={error} />
           </p>
         ) : null}
       </div>

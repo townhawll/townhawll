@@ -158,6 +158,21 @@ export const auditChangesSchema = z.strictObject({
   reviewStatus: change(
     z.enum(["NEEDS_REVIEW", "APPROVED", "REJECTED"]),
   ).optional(),
+  moderation: z
+    .strictObject({
+      actionId: id.optional(),
+      reportId: id.optional(),
+      before: z
+        .string()
+        .regex(/^[A-Z_]{1,32}$/)
+        .optional(),
+      after: z
+        .string()
+        .regex(/^[A-Z_]{1,32}$/)
+        .optional(),
+      expiresAt: z.iso.datetime().optional(),
+    })
+    .optional(),
   roles: change(z.array(staffRoleSchema).max(5)).optional(),
 });
 export const auditEventSchema = z.strictObject({
