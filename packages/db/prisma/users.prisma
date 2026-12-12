@@ -45,6 +45,12 @@ model User {
   collectionLikes           CollectionLike[]
   collectionBookmarks       CollectionBookmark[]
 
+  moderationActionsIssued  ModerationAction[] @relation("ModerationActor")
+  moderationTargetActions  ModerationAction[] @relation("ModerationTargetUser")
+  moderationActionsRevoked ModerationAction[] @relation("ModerationRevoker")
+
+  reportNotes ReportNote[]
+
   @@map("users")
 }
 

@@ -14,6 +14,10 @@
     ".": "./src/index.ts",
     "./account": "./src/account.ts",
     "./cookies": "./src/cookies.ts",
+    "./account-enforcement": {
+      "browser": null,
+      "default": "./src/account-enforcement.ts"
+    },
     "./guards": "./src/guards.ts",
     "./google": "./src/google.ts",
     "./login": "./src/login.ts",

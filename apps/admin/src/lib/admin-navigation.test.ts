@@ -109,3 +109,14 @@ test("staff management navigation requires staff read access", () => {
     ).not.toContain("Staff & roles");
   }
 });
+
+test("moderation navigation requires moderation read access", () => {
+  const labelsFor = (role: "MODERATOR" | "CONTENT_EDITOR") =>
+    getVisibleAdminNavigation(getEffectivePermissions([role])).map(
+      ({ href }) => href,
+    );
+  expect(labelsFor("MODERATOR")).toContain("/moderation/reports");
+  expect(labelsFor("MODERATOR")).toContain("/moderation/history");
+  expect(labelsFor("CONTENT_EDITOR")).not.toContain("/moderation/reports");
+  expect(labelsFor("CONTENT_EDITOR")).not.toContain("/moderation/history");
+});

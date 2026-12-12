@@ -1,3 +1,4 @@
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
 import { requireUser } from "@townhawll/auth/guards";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { z } from "zod";
@@ -251,7 +252,7 @@ export async function listCollectionItems(
           ? await tx.libraryEntry.findMany({
               where: {
                 userId: viewerId,
-                user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
+                user: publicAccountWhere(),
                 titleId: { in: rows.map(({ title }) => title.id) },
                 status: { in: ["WATCHED", "COMPLETED"] },
               },
@@ -286,8 +287,9 @@ export async function listOwnCollectionsForTitle(
   const rows = await db.collection.findMany({
     where: {
       ownerId,
+      moderationHiddenAt: null,
       deletedAt: null,
-      owner: { status: { in: ["ACTIVE", "RESTRICTED"] } },
+      owner: publicAccountWhere(),
     },
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     take: maxCollectionsPerOwner,

@@ -1,3 +1,7 @@
+import {
+  accountStatusSelect,
+  effectiveAccountStatus,
+} from "@townhawll/db/account-enforcement";
 import type { AccountStatus, StaffRole } from "@townhawll/db";
 
 import { getEffectivePermissions, type Permission } from "./permissions.ts";
@@ -55,7 +59,7 @@ const defaultSessionLookupDependencies: SessionLookupDependencies = {
             id: true,
             name: true,
             profile: { select: { username: true } },
-            status: true,
+            ...accountStatusSelect(),
             staffRoleAssignments: {
               orderBy: { assignedAt: "asc" },
               select: { role: true },
@@ -75,7 +79,7 @@ const defaultSessionLookupDependencies: SessionLookupDependencies = {
         id: session.user.id,
         name: session.user.name,
         roles: session.user.staffRoleAssignments.map(({ role }) => role),
-        status: session.user.status,
+        status: effectiveAccountStatus(session.user),
         username: session.user.profile?.username ?? null,
       },
     };

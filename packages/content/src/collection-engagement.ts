@@ -41,7 +41,7 @@ export class CollectionEngagementError extends Error {
 export function collectionEngagementSelect(session: CollectionSession) {
   const viewerId = collectionViewerId(session);
   const own = {
-    where: { userId: viewerId ?? "", user: eligibleCollectionOwners },
+    where: { userId: viewerId ?? "", user: eligibleCollectionOwners() },
     take: viewerId ? 1 : 0,
     select: { collectionId: true },
   } as const;
@@ -115,7 +115,7 @@ async function withEngagementTarget<T>(
     // Keep the visibility and lifecycle check valid until the write commits.
     await tx.$queryRaw`SELECT id FROM collections WHERE id = ${input.collectionId} FOR SHARE`;
     const target = await tx.collection.findUnique({
-      where: { id: input.collectionId, ...shareableCollectionWhere },
+      where: { id: input.collectionId, ...shareableCollectionWhere() },
       select: { ownerId: true },
     });
     if (!target) throw collectionNotFound();

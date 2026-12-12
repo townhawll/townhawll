@@ -1,3 +1,4 @@
+import { readEffectiveAccountStatus } from "./account-enforcement.ts";
 import { randomBytes } from "node:crypto";
 
 import { PrismaAdapter } from "@auth/prisma-adapter";
@@ -99,7 +100,16 @@ async function createApplicationAuthConfig(
         } satisfies Adapter);
 
   return {
-    adapter,
+    adapter: {
+      ...adapter,
+      async getSessionAndUser(token) {
+        const record = await prismaAdapter.getSessionAndUser?.(token);
+        if (!record) return null;
+        const status = await readEffectiveAccountStatus(db, record.user.id);
+        if (status !== "ACTIVE" && status !== "RESTRICTED") return null;
+        return { ...record, user: { ...record.user, status } };
+      },
+    },
     cookies: {
       sessionToken: {
         name: getAuthSessionCookieName(),

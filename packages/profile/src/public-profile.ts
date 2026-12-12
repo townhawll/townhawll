@@ -1,3 +1,4 @@
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
@@ -27,10 +28,11 @@ export interface PublicProfileRepository {
   findByUsername(username: string): Promise<PublicProfileRecord | null>;
 }
 
-export const publicProfileVisibility = {
-  onboardingCompletedAt: { not: null },
-  user: { status: { in: ["ACTIVE", "RESTRICTED"] } },
-} satisfies Prisma.ProfileWhereInput;
+export const publicProfileVisibility = () =>
+  ({
+    onboardingCompletedAt: { not: null },
+    user: publicAccountWhere(),
+  }) satisfies Prisma.ProfileWhereInput;
 
 async function createPublicProfileRepository(): Promise<PublicProfileRepository> {
   const { db } = await import("@townhawll/db");
@@ -39,7 +41,7 @@ async function createPublicProfileRepository(): Promise<PublicProfileRepository>
     findByUsername(username) {
       return db.profile.findFirst({
         where: {
-          ...publicProfileVisibility,
+          ...publicProfileVisibility(),
           username,
         },
         select: {
@@ -70,7 +72,7 @@ export async function searchPublicProfiles(
   const contains = query.replace(/[\\%_]/g, "\\$&");
   const profiles = await db.profile.findMany({
     where: {
-      ...publicProfileVisibility,
+      ...publicProfileVisibility(),
       username: { not: null },
       displayName: { not: null },
       OR: [

@@ -21,6 +21,10 @@
       "browser": null,
       "default": "./src/media-controls.ts"
     },
+    "./account-enforcement": {
+      "browser": null,
+      "default": "./src/account-enforcement.ts"
+    },
     "./runtime-client": {
       "types": "./generated/prisma/client.ts",
       "workerd": "./generated/prisma-worker/client.ts",

@@ -1,7 +1,6 @@
-import {
-  AccountUnavailableError,
-  requireVerifiedUser,
-} from "@townhawll/auth/guards";
+import { publicAccountWhere } from "@townhawll/db/account-enforcement";
+import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
+import { requireVerifiedUser } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { resolveProfileAvatarUrl } from "@townhawll/profile/avatar";
@@ -35,20 +34,18 @@ export class ReviewOperationError extends Error {
 }
 
 type Session = Parameters<typeof requireVerifiedUser>[0];
-const profileWhere = {
-  ...publicProfileVisibility,
-  username: { not: null },
-  displayName: { not: null },
-} satisfies Prisma.ProfileWhereInput;
+const profileWhere = () =>
+  ({
+    ...publicProfileVisibility(),
+    username: { not: null },
+    displayName: { not: null },
+  }) satisfies Prisma.ProfileWhereInput;
 const profileSelect = {
   username: true,
   avatarUrl: true,
   avatarObjectKey: true,
 } as const;
 const ownSelect = { id: true, text: true, spoiler: true } as const;
-const publicAuthor = {
-  profile: { is: profileWhere },
-} satisfies Prisma.UserWhereInput;
 
 function viewerId(session: Session) {
   const user = session?.user;
@@ -57,17 +54,19 @@ function viewerId(session: Session) {
     : undefined;
 }
 
-export const publicReviewWhere = {
-  title: publicCatalogueVisibility,
-  user: publicAuthor,
-} satisfies Prisma.ReviewWhereInput;
+export const publicReviewWhere = () =>
+  ({
+    moderationHiddenAt: null,
+    title: publicCatalogueVisibility,
+    user: { profile: { is: profileWhere() } },
+  }) satisfies Prisma.ReviewWhereInput;
 
 export function reviewHelpfulSelect(session: Session) {
   const userId = viewerId(session);
   return {
     _count: { select: { helpfulVotes: true } },
     helpfulVotes: {
-      where: { userId: userId ?? "" },
+      where: { userId: userId ?? "", user: publicAccountWhere() },
       take: userId ? 1 : 0,
       select: { userId: true },
     },
@@ -100,7 +99,7 @@ export async function getReviewHelpfulState(
   const review = await db.$transaction(
     (tx) =>
       tx.review.findUnique({
-        where: { id, ...publicReviewWhere },
+        where: { id, ...publicReviewWhere() },
         select: reviewHelpfulSelect(session),
       }),
     { isolationLevel: "RepeatableRead" },
@@ -125,15 +124,11 @@ export async function setReviewHelpfulVote(
     throw new ReviewOperationError("Too many vote changes. Try again shortly.");
 
   return db.$transaction(async (tx) => {
-    const [account] = await tx.$queryRaw<{ status: string }[]>`
-      SELECT status::text AS status FROM users
-      WHERE id = ${userId} AND email_verified IS NOT NULL FOR NO KEY UPDATE
-    `;
-    if (
-      account?.status !== "ACTIVE" &&
-      !(account?.status === "RESTRICTED" && !enabled)
-    )
-      throw new AccountUnavailableError("This account is unavailable.");
+    await lockVerifiedAccount(
+      tx,
+      userId,
+      enabled ? "community" : "legacy-cleanup",
+    );
 
     // Keep the title and review lifecycle checks stable until the vote commits.
     // Lock the title first, matching the order used for review edits and deletion.
@@ -143,7 +138,7 @@ export async function setReviewHelpfulVote(
     `;
     await tx.$queryRaw`SELECT id FROM reviews WHERE id = ${reviewId} FOR SHARE`;
     const target = await tx.review.findUnique({
-      where: { id: reviewId, ...publicReviewWhere },
+      where: { id: reviewId, ...publicReviewWhere() },
       select: { userId: true },
     });
     if (!target) throw new ReviewOperationError("This review is unavailable.");
@@ -200,6 +195,8 @@ export async function getViewerTitleReview(
   return db.review.findUnique({
     where: {
       userId_titleId: { userId, titleId },
+      user: publicAccountWhere(),
+      moderationHiddenAt: null,
       title: publicCatalogueVisibility,
     },
     select: ownSelect,
@@ -226,7 +223,7 @@ export async function getTitleReviews(
         return null;
       const where = {
         titleId,
-        ...publicReviewWhere,
+        ...publicReviewWhere(),
       } satisfies Prisma.ReviewWhereInput;
       const total = await tx.review.count({ where });
       const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -254,7 +251,7 @@ export async function getTitleReviews(
       });
       const profile = userId
         ? await tx.profile.findFirst({
-            where: { ...profileWhere, userId },
+            where: { ...profileWhere(), userId },
             select: profileSelect,
           })
         : null;
@@ -328,7 +325,7 @@ export async function revealTitleReview(
     where: {
       id,
       titleId,
-      ...publicReviewWhere,
+      ...publicReviewWhere(),
     },
     select: { text: true },
   });
@@ -357,20 +354,15 @@ async function writeReview(
     );
 
   return db.$transaction(async (tx) => {
-    const [account] = await tx.$queryRaw<{ status: string }[]>`
-      SELECT status::text AS status FROM users
-      WHERE id = ${userId} AND email_verified IS NOT NULL FOR NO KEY UPDATE
-    `;
-    if (
-      account?.status !== "ACTIVE" &&
-      !(account?.status === "RESTRICTED" && change.action === "delete")
-    ) {
-      throw new AccountUnavailableError("This account is unavailable.");
-    }
+    await lockVerifiedAccount(
+      tx,
+      userId,
+      change.action === "delete" ? "legacy-cleanup" : "community",
+    );
     if (
       change.action !== "delete" &&
       !(await tx.profile.findFirst({
-        where: { ...profileWhere, userId },
+        where: { ...profileWhere(), userId },
         select: { userId: true },
       }))
     )
@@ -389,7 +381,13 @@ async function writeReview(
       throw new ReviewOperationError("This title is unavailable.");
 
     const where = { userId_titleId: { userId, titleId } };
-    const current = await tx.review.findUnique({ where, select: ownSelect });
+    await tx.$queryRaw`SELECT id FROM reviews WHERE user_id = ${userId} AND title_id = ${titleId} FOR NO KEY UPDATE`;
+    const current = await tx.review.findUnique({
+      where,
+      select: { ...ownSelect, moderationHiddenAt: true },
+    });
+    if (current?.moderationHiddenAt)
+      throw new ReviewOperationError("This review is unavailable.");
     if (change.action === "delete") {
       if (current) await tx.review.delete({ where });
       return;

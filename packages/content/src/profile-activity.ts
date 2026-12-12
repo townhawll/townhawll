@@ -132,7 +132,8 @@ async function readActivity(
   };
   const trackedCount = await tx.libraryEntry.count({ where: tracked });
   const rated = await tx.rating.count({ where: visible });
-  const written = await tx.review.count({ where: visible });
+  const visibleReviews = { ...visible, moderationHiddenAt: null };
+  const written = await tx.review.count({ where: visibleReviews });
   const stats = { tracked: trackedCount, rated, reviews: written };
 
   switch (query.tab) {
@@ -194,7 +195,7 @@ async function readActivity(
     case "reviews": {
       const paging = paginate(written, query.page);
       const rows = await tx.review.findMany({
-        where: visible,
+        where: visibleReviews,
         orderBy: [...recentReviewOrder],
         select: reviewSelect(session),
         skip: paging.skip,
@@ -231,7 +232,7 @@ async function readActivity(
         take: previewSize,
       });
       const reviewRows = await tx.review.findMany({
-        where: visible,
+        where: visibleReviews,
         select: reviewSelect(session),
         orderBy: [...recentReviewOrder],
         take: previewSize,
@@ -290,7 +291,7 @@ export async function getProfileActivity(
     async (tx) => {
       const profile = await tx.profile.findFirst({
         where: {
-          ...publicProfileVisibility,
+          ...publicProfileVisibility(),
           userId,
           username: { not: null },
           displayName: { not: null },

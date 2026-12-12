@@ -1,3 +1,5 @@
+import { moderationAdmin } from "@townhawll/content/moderation-admin";
+import { AccountModeration } from "../../../moderation/_components/enforcement";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listActivity } from "@townhawll/audit/activity";
@@ -55,6 +57,9 @@ export default async function StaffDetailPage({
   const service = await createStaffAdministration(appendAuditEvent);
   const user = await service.read(staff, userId);
   if (!user) notFound();
+  const moderation = staff.permissions.has(PERMISSION.MODERATION_READ)
+    ? await moderationAdmin.account(staff, userId)
+    : null;
   const assigned = user.staffRoleAssignments.map(({ role }) => role);
   const effective = getEffectivePermissions(assigned);
   const canEdit =
@@ -62,7 +67,8 @@ export default async function StaffDetailPage({
     staff.permissions.has(
       assigned.length ? PERMISSION.STAFF_UPDATE : PERMISSION.STAFF_INVITE,
     );
-  const eligible = user.status === "ACTIVE" && !!user.emailVerified;
+  const eligible =
+    (moderation?.status ?? user.status) === "ACTIVE" && !!user.emailVerified;
   const choices = ALL_STAFF_ROLES.filter(
     (role) =>
       assigned.includes(role) ||
@@ -180,6 +186,7 @@ export default async function StaffDetailPage({
           </details>
         ))}
       </section>
+      {moderation && <AccountModeration account={moderation} staff={staff} />}
       {history && (
         <section className="space-y-2 rounded-lg border border-border-default p-4">
           <div className="flex flex-wrap justify-between gap-2">

@@ -1,7 +1,5 @@
-import {
-  AccountUnavailableError,
-  requireVerifiedUser,
-} from "@townhawll/auth/guards";
+import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
+import { requireVerifiedUser } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import { Prisma, type PrismaClient } from "@townhawll/db/runtime-client";
 import { publicProfileVisibility } from "@townhawll/profile/public-profile";
@@ -58,7 +56,7 @@ async function resolveReportTarget(
     case "PROFILE": {
       const row = await tx.profile.findFirst({
         where: {
-          ...publicProfileVisibility,
+          ...publicProfileVisibility(),
           userId: targetId,
           username: { not: null },
           displayName: { not: null },
@@ -71,7 +69,7 @@ async function resolveReportTarget(
     }
     case "REVIEW": {
       const row = await tx.review.findUnique({
-        where: { id: targetId, ...publicReviewWhere },
+        where: { id: targetId, ...publicReviewWhere() },
         select: { id: true, userId: true },
       });
       if (!row) throw unavailable();
@@ -122,13 +120,7 @@ export async function submitReport(
 
   try {
     return await db.$transaction(async (tx) => {
-      const [account] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM users WHERE id = ${reporterId}
-          AND email_verified IS NOT NULL AND status = 'ACTIVE'
-        FOR NO KEY UPDATE
-      `;
-      if (!account)
-        throw new AccountUnavailableError("This account is unavailable.");
+      await lockVerifiedAccount(tx, reporterId, "community");
 
       const reference = await resolveReportTarget(
         tx,

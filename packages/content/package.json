@@ -68,6 +68,14 @@
       "default": "./src/audience-pulse.ts"
     },
     "./report-contracts": "./src/report-contracts.ts",
+    "./moderation-admin": {
+      "browser": null,
+      "default": "./src/moderation-admin.ts"
+    },
+    "./moderation": {
+      "browser": null,
+      "default": "./src/moderation.ts"
+    },
     "./reports": {
       "browser": null,
       "default": "./src/reports.ts"
