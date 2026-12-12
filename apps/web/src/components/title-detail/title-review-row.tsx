@@ -2,9 +2,12 @@
 
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
 import { Avatar, Button, cn } from "@townhawll/ui";
-import { Ellipsis, Heart } from "lucide-react";
+import { Heart } from "lucide-react";
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
+
+import { ContextOptions } from "@/components/context-options";
+import { ReportDialog } from "@/components/reporting/report-dialog";
 
 import {
   revealTitleReviewAction,
@@ -238,45 +241,43 @@ export function TitleReviewRow({
           </div>
         </div>
         <ReviewRatingBadge rating={review.rating} />
-        {(onEdit || onDelete) && (
-          <details className="relative text-xs">
-            <summary
-              aria-label="Review options"
-              className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-foreground-secondary hover:bg-surface-hover [&::-webkit-details-marker]:hidden"
-            >
-              <Ellipsis aria-hidden="true" className="size-4" />
-            </summary>
-            <div className="absolute top-full right-0 z-10 grid min-w-28 rounded-md border border-border-default bg-surface-2 p-1">
-              {onEdit && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={(event) => {
-                    event.currentTarget
-                      .closest("details")
-                      ?.removeAttribute("open");
-                    onEdit();
-                  }}
-                >
-                  Edit review
-                </Button>
-              )}
-              {onDelete && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={(event) => {
-                    const details = event.currentTarget.closest("details");
-                    details?.removeAttribute("open");
-                    details?.querySelector("summary")?.focus();
-                    onDelete();
-                  }}
-                >
-                  Delete review
-                </Button>
-              )}
-            </div>
-          </details>
+        {(!isOwn || onEdit || onDelete) && (
+          <ContextOptions label="Review options">
+            {!isOwn && (
+              <ReportDialog
+                target={{ targetType: "REVIEW", targetId: review.id }}
+                signInHref={signInHref}
+              />
+            )}
+            {onEdit && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  event.currentTarget
+                    .closest("details")
+                    ?.removeAttribute("open");
+                  onEdit();
+                }}
+              >
+                Edit review
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  const details = event.currentTarget.closest("details");
+                  details?.removeAttribute("open");
+                  details?.querySelector("summary")?.focus();
+                  onDelete();
+                }}
+              >
+                Delete review
+              </Button>
+            )}
+          </ContextOptions>
         )}
       </header>
       {text === null ? (

@@ -1,0 +1,61 @@
+enum ReportTargetType {
+  PROFILE
+  REVIEW
+  COLLECTION
+  TITLE
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE_SPEECH
+  INAPPROPRIATE
+  UNMARKED_SPOILERS
+  IMPERSONATION
+  INCORRECT_INFORMATION
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model Report {
+  id             String           @id @default(cuid())
+  reporterId     String?          @map("reporter_id")
+  targetType     ReportTargetType @map("target_type")
+  // Canonical reference remains available after a hard deletion clears the FK.
+  targetId       String           @map("target_id")
+  targetUserId   String?          @map("target_user_id")
+  reviewId       String?          @map("review_id")
+  collectionId   String?          @map("collection_id")
+  titleId        String?          @map("title_id")
+  reason         ReportReason
+  explanation    String?          @db.VarChar(1000)
+  status         ReportStatus     @default(PENDING)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  resolvedAt     DateTime?        @map("resolved_at")
+  resolvedById   String?          @map("resolved_by_id")
+  resolutionNote String?          @map("resolution_note") @db.VarChar(1000)
+  reporter       User?            @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  targetUser     User?            @relation("ReportedUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  review         Review?          @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  collection     Collection?      @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  title          Title?           @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  resolvedBy     User?            @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt, id])
+  @@index([targetType, targetId, status])
+  @@index([reason, status])
+  @@index([reporterId])
+  @@index([targetUserId])
+  @@index([reviewId])
+  @@index([collectionId])
+  @@index([titleId])
+  @@index([resolvedById])
+  @@map("reports")
+}

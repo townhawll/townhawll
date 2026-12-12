@@ -10,6 +10,7 @@ model Review {
   title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
 
   helpfulVotes ReviewHelpfulVote[]
+  reports      Report[]
 
   @@unique([userId, titleId])
   @@index([titleId, createdAt, id])

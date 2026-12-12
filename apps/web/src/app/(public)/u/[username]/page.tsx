@@ -26,6 +26,7 @@ import { Suspense, cache } from "react";
 import { getCurrentSession } from "@/lib/current-user";
 import { CollectionGrid } from "@/components/collections/collection-grid";
 import { CollectionPagination } from "@/components/collections/collection-list-layout";
+import { ReportMenu } from "@/components/reporting/report-dialog";
 import { ProfileActivityView } from "@/components/profile/profile-activity-view";
 
 const getProfile = cache(getPublicProfileByUsername);
@@ -200,7 +201,12 @@ async function ProfileContent({
                     Edit profile
                   </Link>
                 </div>
-              ) : null}
+              ) : (
+                <ReportMenu
+                  target={{ targetType: "PROFILE", targetId: profile.userId }}
+                  signInHref={session?.user ? undefined : getLoginUrl(base)}
+                />
+              )}
             </div>
 
             {profile.bio ? (

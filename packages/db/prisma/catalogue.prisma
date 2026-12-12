@@ -142,6 +142,7 @@ model Title {
   ratings           Rating[]
   collectionItems   CollectionItem[]
   reviews           Review[]
+  reports           Report[]
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])

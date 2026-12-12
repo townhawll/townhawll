@@ -57,7 +57,7 @@ function viewerId(session: Session) {
     : undefined;
 }
 
-const publicReviewWhere = {
+export const publicReviewWhere = {
   title: publicCatalogueVisibility,
   user: publicAuthor,
 } satisfies Prisma.ReviewWhereInput;

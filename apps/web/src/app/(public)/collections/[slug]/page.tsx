@@ -1,3 +1,4 @@
+import { getLoginUrl } from "@townhawll/auth";
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
 import { getCollectionCard } from "@townhawll/content/collection-discovery";
 import { listCollectionItems } from "@townhawll/content/collection-items";
@@ -22,6 +23,7 @@ import { DeleteCollection } from "@/components/collections/collection-card-actio
 import { CollectionCover } from "@/components/collections/collection-cover";
 import { CollectionDetail } from "@/components/collections/collection-detail";
 import { OpenCollectionEditor } from "@/components/collections/collection-editor";
+import { ReportMenu } from "@/components/reporting/report-dialog";
 import { collectionHref, visibilityLabel } from "@/lib/collection-ui";
 import { getCurrentSession } from "@/lib/current-user";
 import { toCatalogueTitleItem } from "@/lib/public-catalogue-adapters";
@@ -172,6 +174,16 @@ export default async function CollectionPage({ params }: Route) {
               signedIn={Boolean(session)}
               owner={owner}
             />
+            {!owner && card.source === "COMMUNITY" && (
+              <ReportMenu
+                target={{ targetType: "COLLECTION", targetId: card.id }}
+                signInHref={
+                  session?.user
+                    ? undefined
+                    : getLoginUrl(collectionHref(card.slug))
+                }
+              />
+            )}
             {mayEdit && (
               <div className="flex flex-wrap gap-2">
                 <OpenCollectionEditor collection={card} />

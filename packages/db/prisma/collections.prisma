@@ -27,6 +27,7 @@ model Collection {
   items          CollectionItem[]
   likes          CollectionLike[]
   bookmarks      CollectionBookmark[]
+  reports        Report[]
 
   @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, updatedAt(sort: Desc), id])
