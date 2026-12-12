@@ -4,7 +4,7 @@ import {
 } from "@townhawll/db/account-enforcement";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 
-import { AccountUnavailableError } from "./guards.ts";
+import { AccountUnavailableError, CommunityRestrictedError } from "./guards.ts";
 
 export async function readEffectiveAccountStatus(
   db: Pick<PrismaClient, "user">,
@@ -36,6 +36,6 @@ export async function lockVerifiedAccount(
     (policy === "community" ||
       user?.moderationTargetActions.some(({ type }) => type === "RESTRICT"))
   )
-    throw new AccountUnavailableError("This account is unavailable.");
+    throw new CommunityRestrictedError();
   return status;
 }

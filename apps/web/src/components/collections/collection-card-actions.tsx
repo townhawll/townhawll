@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type { CollectionCard } from "@townhawll/content/collection-discovery";
 import { Button, buttonVariants } from "@townhawll/ui";
 import { Bookmark, Ellipsis, Trash2 } from "lucide-react";
@@ -84,7 +86,7 @@ function DeleteConfirmation({
       </p>
       {error && (
         <p role="alert" className="text-sm text-danger">
-          {error}
+          <CommunityFeedback message={error} />
         </p>
       )}
       <div className="flex justify-end gap-2">
@@ -181,7 +183,7 @@ export function SavedCollectionButton({
           role="alert"
           className="absolute top-9 right-0 z-10 w-44 rounded border border-border-default bg-background p-2 text-xs text-danger"
         >
-          {error}
+          <CommunityFeedback message={error} />
         </p>
       )}
     </>

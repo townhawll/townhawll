@@ -2,6 +2,7 @@
 
 import {
   AccountUnavailableError,
+  CommunityRestrictedError,
   AuthenticationRequiredError,
   EmailVerificationRequiredError,
 } from "@townhawll/auth/guards";
@@ -29,6 +30,8 @@ async function updateRating(
       return { ok: false, error: "Sign in to update your rating." };
     if (error instanceof EmailVerificationRequiredError)
       return { ok: false, error: "Verify your email to update your rating." };
+    if (error instanceof CommunityRestrictedError)
+      return { ok: false, error: error.message } as const;
     if (error instanceof AccountUnavailableError)
       return {
         ok: false,

@@ -4,7 +4,10 @@ import { takeRateLimit } from "@townhawll/cache";
 import { Prisma, type PrismaClient } from "@townhawll/db/runtime-client";
 import { publicProfileVisibility } from "@townhawll/profile/public-profile";
 
-import { readableCollectionWhere } from "./collections.ts";
+import {
+  availableCollectionWhere,
+  shareableCollectionWhere,
+} from "./collections.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
 import {
   submitReportSchema,
@@ -43,7 +46,6 @@ function rejectOwnTarget(ownerId: string, reporterId: string) {
 
 async function resolveReportTarget(
   tx: Prisma.TransactionClient,
-  session: Session,
   reporterId: string,
   { targetType, targetId }: ReportTarget,
 ): Promise<
@@ -79,7 +81,12 @@ async function resolveReportTarget(
     case "COLLECTION": {
       const row = await tx.collection.findFirst({
         where: {
-          ...readableCollectionWhere({ id: targetId }, session),
+          id: targetId,
+          // Reporting keeps the original lifecycle rules and is available across a block.
+          OR: [
+            ...shareableCollectionWhere().OR,
+            { ...availableCollectionWhere(), ownerId: reporterId },
+          ],
           source: "COMMUNITY",
         },
         select: { id: true, ownerId: true },
@@ -122,12 +129,7 @@ export async function submitReport(
     return await db.$transaction(async (tx) => {
       await lockVerifiedAccount(tx, reporterId, "community");
 
-      const reference = await resolveReportTarget(
-        tx,
-        session,
-        reporterId,
-        input,
-      );
+      const reference = await resolveReportTarget(tx, reporterId, input);
       const { count } = await tx.report.createMany({
         data: {
           ...input,

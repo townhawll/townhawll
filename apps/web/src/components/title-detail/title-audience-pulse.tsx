@@ -52,6 +52,7 @@ async function AudiencePulseContent({ data }: { data: TitleDetailData }) {
       canRemove={canRemove}
       initialPulse={pulse}
       key={data.id}
+      restricted={user?.status === "RESTRICTED"}
       signInHref={user ? undefined : loginHref}
       verifyHref={
         user && !verified ? "/check-email?reason=unverified" : undefined

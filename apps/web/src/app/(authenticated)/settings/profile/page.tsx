@@ -63,6 +63,15 @@ export default async function ProfileSettingsPage({
           }}
         />
       </section>
+      <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle py-6">
+        <h2 className="text-base font-semibold">Blocked accounts</h2>
+        <Link
+          href="/settings/blocked-accounts"
+          className="text-sm font-medium hover:underline"
+        >
+          Manage blocked accounts
+        </Link>
+      </section>
     </div>
   );
 }

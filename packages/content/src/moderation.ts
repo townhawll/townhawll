@@ -68,6 +68,7 @@ const actionInput = z
     targetId: canonicalIdSchema,
     reportId: canonicalIdSchema.optional(),
     reason,
+    userFacingReason: reason.optional(),
     internalNote: explanation.optional(),
     expiresAt: z.date().optional(),
     resolveReport: z.boolean().optional(),
@@ -572,12 +573,30 @@ export function applyModerationAction(
           : "AVAILABLE";
       if (scope !== "user")
         await setContentHidden(tx, scope, targetId, now, staff.userId);
+      const affectedUserId =
+        scope === "review"
+          ? (
+              await tx.review.findUniqueOrThrow({
+                where: { id: targetId },
+                select: { userId: true },
+              })
+            ).userId
+          : scope === "collection"
+            ? (
+                await tx.collection.findUniqueOrThrow({
+                  where: { id: targetId },
+                  select: { ownerId: true },
+                })
+              ).ownerId
+            : null;
       const record = await tx.moderationAction.create({
         data: {
           type,
           targetId,
           actorId: staff.userId,
           reason: input.reason,
+          userFacingReason: input.userFacingReason ?? null,
+          affectedUserId,
           internalNote: input.internalNote ?? null,
           expiresAt: input.expiresAt ?? null,
           reportId: reportId ?? null,
@@ -719,14 +738,7 @@ const actionContext = {
   report: { select: { id: true, targetType: true, status: true } },
 } satisfies Prisma.ModerationActionInclude;
 
-export function enforcementState(
-  action: { type: ActionType; revokedAt: Date | null; expiresAt: Date | null },
-  now = new Date(),
-): (typeof enforcementStates)[number] {
-  if (action.revokedAt) return "REVOKED";
-  if (action.expiresAt && action.expiresAt <= now) return "EXPIRED";
-  return action.type === "WARN" ? "RECORDED" : "ACTIVE";
-}
+export { enforcementState } from "@townhawll/db/account-enforcement";
 
 export async function listEnforcementHistory(
   db: PrismaClient,

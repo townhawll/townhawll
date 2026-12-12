@@ -2,6 +2,7 @@
 
 import {
   AccountUnavailableError,
+  CommunityRestrictedError,
   AuthenticationRequiredError,
   EmailVerificationRequiredError,
 } from "@townhawll/auth/guards";
@@ -31,6 +32,8 @@ export async function submitReportAction(input: ReportInput) {
         ok: false,
         error: "Verify your email before submitting a report.",
       } as const;
+    if (error instanceof CommunityRestrictedError)
+      return { ok: false, error: error.message } as const;
     if (error instanceof AccountUnavailableError)
       return {
         ok: false,

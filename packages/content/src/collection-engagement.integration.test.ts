@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CommunityRestrictedError } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import {
   afterAll,
@@ -225,7 +226,7 @@ describe.skipIf(!enabled)(
         data: { status: "RESTRICTED" },
       });
       await expect(setCollectionLike(db, viewer, input)).rejects.toThrow(
-        "This account is unavailable",
+        CommunityRestrictedError,
       );
       expect(
         await setCollectionLike(db, viewer, { ...input, enabled: false }),

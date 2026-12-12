@@ -95,6 +95,7 @@ export async function submitModerationCommand(
         )
           return { error: "Enter a valid expiration date and time in UTC." };
         const note = text(form, "note");
+        const userFacingReason = text(form, "userFacingReason");
         await moderationAdmin.enforce(staff, {
           type,
           reason,
@@ -102,6 +103,7 @@ export async function submitModerationCommand(
           ...(command.reportId && { reportId: command.reportId }),
           ...(isTimed && expiresAt && { expiresAt }),
           ...(note && { internalNote: note }),
+          ...(userFacingReason && { userFacingReason }),
           resolveReport: form.get("resolveReport") === "yes",
         });
         break;

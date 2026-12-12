@@ -3,6 +3,10 @@ import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
 import { requireVerifiedUser } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import {
+  hasBlockingRelationship,
+  lockBlockingPair,
+} from "@townhawll/db/user-blocking";
 import { resolveProfileAvatarUrl } from "@townhawll/profile/avatar";
 import {
   getPublicProfilePath,
@@ -34,9 +38,9 @@ export class ReviewOperationError extends Error {
 }
 
 type Session = Parameters<typeof requireVerifiedUser>[0];
-const profileWhere = () =>
+const profileWhere = (userId?: string) =>
   ({
-    ...publicProfileVisibility(),
+    ...publicProfileVisibility(userId),
     username: { not: null },
     displayName: { not: null },
   }) satisfies Prisma.ProfileWhereInput;
@@ -54,11 +58,11 @@ function viewerId(session: Session) {
     : undefined;
 }
 
-export const publicReviewWhere = () =>
+export const publicReviewWhere = (userId?: string) =>
   ({
     moderationHiddenAt: null,
     title: publicCatalogueVisibility,
-    user: { profile: { is: profileWhere() } },
+    user: { profile: { is: profileWhere(userId) } },
   }) satisfies Prisma.ReviewWhereInput;
 
 export function reviewHelpfulSelect(session: Session) {
@@ -99,7 +103,7 @@ export async function getReviewHelpfulState(
   const review = await db.$transaction(
     (tx) =>
       tx.review.findUnique({
-        where: { id, ...publicReviewWhere() },
+        where: { id, ...publicReviewWhere(viewerId(session)) },
         select: reviewHelpfulSelect(session),
       }),
     { isolationLevel: "RepeatableRead" },
@@ -144,6 +148,9 @@ export async function setReviewHelpfulVote(
     if (!target) throw new ReviewOperationError("This review is unavailable.");
     if (target.userId === userId)
       throw new ReviewOperationError("You cannot vote on your own review.");
+    await lockBlockingPair(tx, userId, target.userId);
+    if (await hasBlockingRelationship(tx, userId, target.userId))
+      throw new ReviewOperationError("This review is unavailable.");
 
     const where = { userId, reviewId };
     if (enabled)
@@ -223,7 +230,7 @@ export async function getTitleReviews(
         return null;
       const where = {
         titleId,
-        ...publicReviewWhere(),
+        ...publicReviewWhere(userId),
       } satisfies Prisma.ReviewWhereInput;
       const total = await tx.review.count({ where });
       const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -318,6 +325,7 @@ export async function revealTitleReview(
   db: Pick<PrismaClient, "review">,
   rawTitleId: string,
   rawReviewId: string,
+  session: Session = null,
 ) {
   const titleId = canonicalIdSchema.parse(rawTitleId);
   const id = canonicalIdSchema.parse(rawReviewId);
@@ -325,7 +333,7 @@ export async function revealTitleReview(
     where: {
       id,
       titleId,
-      ...publicReviewWhere(),
+      ...publicReviewWhere(viewerId(session)),
     },
     select: { text: true },
   });

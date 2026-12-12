@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CommunityRestrictedError } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import {
   afterAll,
@@ -189,7 +190,7 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
       data: { status: "RESTRICTED" },
     });
     await expect(editTitleReview(db, owner, input)).rejects.toThrow(
-      "account is unavailable",
+      CommunityRestrictedError,
     );
     await deleteTitleReview(db, owner, titleId);
     expect(await db.review.count({ where: { titleId } })).toBe(0);
@@ -373,7 +374,7 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
       where: { id: second.user.id },
       data: { status: "RESTRICTED" },
     });
-    await expect(vote(second, true)).rejects.toThrow("account is unavailable");
+    await expect(vote(second, true)).rejects.toThrow(CommunityRestrictedError);
     expect(await vote(second, false)).toEqual({
       helpfulCount: 0,
       viewerHasVoted: false,

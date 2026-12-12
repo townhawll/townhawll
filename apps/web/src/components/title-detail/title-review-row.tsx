@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
 import { Avatar, Button, cn } from "@townhawll/ui";
 import { Heart } from "lucide-react";
@@ -137,7 +139,7 @@ function HelpfulVote({
       </button>
       {error && (
         <p role="alert" className="text-xs text-danger">
-          {error}
+          <CommunityFeedback message={error} />
         </p>
       )}
     </div>

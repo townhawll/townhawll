@@ -3,6 +3,10 @@ import {
   type CollectionCard,
 } from "@townhawll/content/collection-discovery";
 import {
+  collectionViewerId,
+  type CollectionSession,
+} from "@townhawll/content/collections";
+import {
   searchPublicCatalogue,
   type PublicSearchInput,
 } from "@townhawll/content/public-discovery";
@@ -21,11 +25,12 @@ import { collectionHref } from "@/lib/collection-ui";
 export async function searchPublic(
   input: PublicSearchInput,
   includeCollections = true,
+  session: CollectionSession = null,
 ) {
   const [catalogue, users, collections] = await Promise.all([
     searchPublicCatalogue(db, input),
-    searchPublicProfiles(db, input),
-    includeCollections ? searchPublicCollections(db, input) : [],
+    searchPublicProfiles(db, input, collectionViewerId(session)),
+    includeCollections ? searchPublicCollections(db, input, session) : [],
   ]);
   return { ...catalogue, users, collections };
 }
@@ -53,6 +58,7 @@ export async function runPublicSearchBundle(
   query: string,
   filter: SearchFilter,
   limit = 24,
+  session: CollectionSession = null,
 ): Promise<SearchResultsBundle> {
   const trimmed = query.trim();
   if (!trimmed) {
@@ -64,12 +70,12 @@ export async function runPublicSearchBundle(
   if (filter === "collections") {
     return {
       ...EMPTY_SEARCH_RESULTS,
-      collections: (await searchPublicCollections(db, input)).map(
+      collections: (await searchPublicCollections(db, input, session)).map(
         toSearchCollection,
       ),
     };
   }
-  const raw = await searchPublic(input, filter === "all");
+  const raw = await searchPublic(input, filter === "all", session);
 
   const includeTitles =
     filter === "all" || filter === "games" || filter === "screen";

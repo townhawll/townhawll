@@ -97,6 +97,16 @@ export default async function EnforcementDetailPage({
           <dt className="text-foreground-secondary">Reason</dt>
           <dd className="whitespace-pre-wrap break-words">{action.reason}</dd>
         </div>
+        {action.userFacingReason && (
+          <div className="sm:col-span-2">
+            <dt className="text-foreground-secondary">
+              Reason visible to the user
+            </dt>
+            <dd className="whitespace-pre-wrap break-words">
+              {action.userFacingReason}
+            </dd>
+          </div>
+        )}
         {action.internalNote && (
           <div className="sm:col-span-2">
             <dt className="text-foreground-secondary">Internal note</dt>

@@ -91,6 +91,7 @@ async function ReviewsContent({
           : undefined
       }
       reviews={reviews}
+      restricted={user?.status === "RESTRICTED"}
       signInHref={user ? undefined : getLoginUrl(href)}
       textLimit={reviewTextLimit}
       titleId={data.id}

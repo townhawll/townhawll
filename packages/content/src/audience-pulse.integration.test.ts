@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CommunityRestrictedError } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import type { Prisma } from "@townhawll/db/runtime-client";
 import {
@@ -231,7 +232,7 @@ describe.skipIf(!enabled)("Audience Pulse PostgreSQL", () => {
       data: { status: "RESTRICTED" },
     });
     await expect(setTitleRating(db, actor, data)).rejects.toThrow(
-      "This account is unavailable.",
+      CommunityRestrictedError,
     );
     expect(await removeTitleRating(db, actor, titleId)).toMatchObject({
       totalVotes: 0,

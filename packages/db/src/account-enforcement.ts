@@ -1,4 +1,21 @@
-import type { AccountStatus, Prisma } from "../generated/prisma/client.ts";
+import type {
+  AccountStatus,
+  ModerationActionType,
+  Prisma,
+} from "../generated/prisma/client.ts";
+
+export function enforcementState(
+  action: {
+    type: ModerationActionType;
+    revokedAt: Date | null;
+    expiresAt: Date | null;
+  },
+  now = new Date(),
+): "ACTIVE" | "RECORDED" | "EXPIRED" | "REVOKED" {
+  if (action.revokedAt) return "REVOKED";
+  if (action.expiresAt && action.expiresAt <= now) return "EXPIRED";
+  return action.type === "WARN" ? "RECORDED" : "ACTIVE";
+}
 
 export function activeSanctions(now = new Date()) {
   return {

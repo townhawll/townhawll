@@ -3,6 +3,7 @@ import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
 import { randomUUID } from "node:crypto";
 import { requireUser, requireVerifiedUser } from "@townhawll/auth/guards";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { unblockedUserWhere } from "@townhawll/db/user-blocking";
 import { z } from "zod";
 
 import { canonicalIdSchema } from "./contracts.ts";
@@ -57,32 +58,35 @@ export class CollectionOperationError extends Error {
 export type CollectionSession = Parameters<typeof requireUser>[0];
 type Session = CollectionSession;
 export const eligibleCollectionOwners = publicAccountWhere;
-export const availableCollectionWhere = () =>
+export const availableCollectionWhere = (viewerId?: string | null) =>
   ({
     source: "COMMUNITY",
     deletedAt: null,
     moderationHiddenAt: null,
-    owner: eligibleCollectionOwners(),
+    owner: { ...eligibleCollectionOwners(), ...unblockedUserWhere(viewerId) },
   }) satisfies Prisma.CollectionWhereInput;
 export const publishedEditorialCollectionWhere = {
   source: "EDITORIAL",
   deletedAt: null,
   publishedAt: { not: null },
 } satisfies Prisma.CollectionWhereInput;
-export const publicCommunityCollectionWhere = () =>
+export const publicCommunityCollectionWhere = (viewerId?: string | null) =>
   ({
-    ...availableCollectionWhere(),
+    ...availableCollectionWhere(viewerId),
     visibility: "PUBLIC",
   }) satisfies Prisma.CollectionWhereInput;
-export const publicCollectionWhere = () =>
+export const publicCollectionWhere = (viewerId?: string | null) =>
   ({
-    OR: [publicCommunityCollectionWhere(), publishedEditorialCollectionWhere],
+    OR: [
+      publicCommunityCollectionWhere(viewerId),
+      publishedEditorialCollectionWhere,
+    ],
   }) satisfies Prisma.CollectionWhereInput;
-export const shareableCollectionWhere = () =>
+export const shareableCollectionWhere = (viewerId?: string | null) =>
   ({
     OR: [
       {
-        ...availableCollectionWhere(),
+        ...availableCollectionWhere(viewerId),
         visibility: { in: ["PUBLIC", "UNLISTED"] },
       },
       publishedEditorialCollectionWhere,
@@ -211,7 +215,7 @@ export function readableCollectionWhere(
   return {
     ...where,
     OR: [
-      ...shareableCollectionWhere().OR,
+      ...shareableCollectionWhere(viewerId).OR,
       ...(viewerId
         ? [{ ...availableCollectionWhere(), ownerId: viewerId }]
         : []),

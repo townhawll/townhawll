@@ -73,6 +73,7 @@ it("forwards a confirmed action and report resolution and refreshes the current 
   vi.mocked(moderationAdmin.enforce).mockResolvedValue({ id: "action" });
   const data = confirmed();
   data.set("resolveReport", "yes");
+  data.set("userFacingReason", "Please mark spoilers.");
   await expect(
     submitModerationCommand(
       {
@@ -90,6 +91,7 @@ it("forwards a confirmed action and report resolution and refreshes the current 
     targetId: "review",
     reportId: "report",
     reason: "Confirmed moderation reason.",
+    userFacingReason: "Please mark spoilers.",
     resolveReport: true,
   });
   expect(refresh).toHaveBeenCalledOnce();

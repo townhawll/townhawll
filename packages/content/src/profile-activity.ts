@@ -291,7 +291,7 @@ export async function getProfileActivity(
     async (tx) => {
       const profile = await tx.profile.findFirst({
         where: {
-          ...publicProfileVisibility(),
+          ...publicProfileVisibility(viewer?.id),
           userId,
           username: { not: null },
           displayName: { not: null },

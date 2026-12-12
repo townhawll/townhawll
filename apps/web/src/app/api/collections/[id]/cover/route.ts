@@ -1,4 +1,7 @@
-import { requireVerifiedUser } from "@townhawll/auth/guards";
+import {
+  CommunityRestrictedError,
+  requireVerifiedUser,
+} from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
 import {
   CollectionCoverConflictError,
@@ -90,6 +93,8 @@ async function changeCover(
     });
     return Response.json(result, { headers });
   } catch (error) {
+    if (error instanceof CommunityRestrictedError)
+      return failure(error.message, 403);
     if (error instanceof CollectionOperationError)
       return failure("Collection unavailable.", 404);
     if (error instanceof StorageValidationError)

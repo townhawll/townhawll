@@ -1,5 +1,6 @@
 import { publicAccountWhere } from "@townhawll/db/account-enforcement";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import { unblockedUserWhere } from "@townhawll/db/user-blocking";
 import { z } from "zod";
 
 import { usernameSchema } from "./index.ts";
@@ -28,20 +29,22 @@ export interface PublicProfileRepository {
   findByUsername(username: string): Promise<PublicProfileRecord | null>;
 }
 
-export const publicProfileVisibility = () =>
+export const publicProfileVisibility = (viewerId?: string | null) =>
   ({
     onboardingCompletedAt: { not: null },
-    user: publicAccountWhere(),
+    user: { ...publicAccountWhere(), ...unblockedUserWhere(viewerId) },
   }) satisfies Prisma.ProfileWhereInput;
 
-async function createPublicProfileRepository(): Promise<PublicProfileRepository> {
+async function createPublicProfileRepository(
+  viewerId?: string | null,
+): Promise<PublicProfileRepository> {
   const { db } = await import("@townhawll/db");
 
   return {
     findByUsername(username) {
       return db.profile.findFirst({
         where: {
-          ...publicProfileVisibility(),
+          ...publicProfileVisibility(viewerId),
           username,
         },
         select: {
@@ -66,13 +69,14 @@ const searchInput = z.strictObject({
 export async function searchPublicProfiles(
   db: Pick<PrismaClient, "profile">,
   input: z.input<typeof searchInput>,
+  viewerId?: string | null,
 ) {
   const { query, limit } = searchInput.parse(input);
   if (!query) return [];
   const contains = query.replace(/[\\%_]/g, "\\$&");
   const profiles = await db.profile.findMany({
     where: {
-      ...publicProfileVisibility(),
+      ...publicProfileVisibility(viewerId),
       username: { not: null },
       displayName: { not: null },
       OR: [
@@ -107,12 +111,13 @@ export async function searchPublicProfiles(
 export async function getPublicProfileByUsername(
   requestedUsername: string,
   repository?: PublicProfileRepository,
+  viewerId?: string | null,
 ): Promise<PublicProfile | null> {
   const parsed = usernameSchema.safeParse(requestedUsername);
   if (!parsed.success) return null;
 
   const resolvedRepository =
-    repository ?? (await createPublicProfileRepository());
+    repository ?? (await createPublicProfileRepository(viewerId));
   const record = await resolvedRepository.findByUsername(parsed.data);
   if (!record?.username || !record.displayName) return null;
 

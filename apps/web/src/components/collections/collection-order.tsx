@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import { Button, cn } from "@townhawll/ui";
 import {
   ArrowDown,
@@ -86,7 +88,7 @@ function AddTitlesForm({
       />
       {notice && (
         <p role="alert" className="text-sm text-danger">
-          {notice}
+          <CommunityFeedback message={notice} />
         </p>
       )}
       <div className="flex justify-end gap-2">
@@ -243,7 +245,7 @@ function OrderForm({
       </ol>
       {error && (
         <p role="alert" className="text-sm text-danger">
-          {error}
+          <CommunityFeedback message={error} />
         </p>
       )}
       <div className="flex justify-end gap-2">

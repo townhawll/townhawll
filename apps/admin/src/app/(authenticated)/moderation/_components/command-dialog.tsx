@@ -122,7 +122,7 @@ function CommandForm({
       <fieldset className="space-y-3" disabled={pending}>
         {!isNote && (
           <label className="grid gap-1.5 text-sm">
-            Reason
+            {command.kind === "enforce" ? "Internal reason" : "Reason"}
             <Input name="reason" minLength={3} maxLength={500} required />
           </label>
         )}
@@ -130,6 +130,16 @@ function CommandForm({
           <label className="grid gap-1.5 text-sm">
             Expires at (UTC)
             <Input name="expiresAt" type="datetime-local" required />
+          </label>
+        )}
+        {command.kind === "enforce" && (
+          <label className="grid gap-1.5 text-sm">
+            Reason visible to the user (optional)
+            <Input name="userFacingReason" minLength={3} maxLength={500} />
+            <span className="text-xs text-foreground-secondary">
+              Leave blank to use a standard explanation. Keep identities and
+              evidence in the internal fields.
+            </span>
           </label>
         )}
         {(isNote || command.kind === "enforce") && (

@@ -27,9 +27,13 @@ import { getCurrentSession } from "@/lib/current-user";
 import { CollectionGrid } from "@/components/collections/collection-grid";
 import { CollectionPagination } from "@/components/collections/collection-list-layout";
 import { ReportMenu } from "@/components/reporting/report-dialog";
+import { UserBlockDialog } from "@/components/profile/user-block-dialog";
 import { ProfileActivityView } from "@/components/profile/profile-activity-view";
 
-const getProfile = cache(getPublicProfileByUsername);
+const getProfile = cache(async (username: string) => {
+  const session = await getCurrentSession();
+  return getPublicProfileByUsername(username, undefined, session?.user?.id);
+});
 
 interface PublicProfilePageProps {
   params: Promise<{ username: string }>;
@@ -205,7 +209,15 @@ async function ProfileContent({
                 <ReportMenu
                   target={{ targetType: "PROFILE", targetId: profile.userId }}
                   signInHref={session?.user ? undefined : getLoginUrl(base)}
-                />
+                >
+                  {session?.user?.emailVerified &&
+                    session.user.id !== profile.userId && (
+                      <UserBlockDialog
+                        userId={profile.userId}
+                        displayName={profile.displayName}
+                      />
+                    )}
+                </ReportMenu>
               )}
             </div>
 

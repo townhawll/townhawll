@@ -1,5 +1,6 @@
 import { getSafeCallbackUrl } from "@townhawll/auth/redirects";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPostAuthDestination } from "@townhawll/auth/onboarding";
 import { getOnboardingCompletedAt } from "@townhawll/profile/repository";
@@ -63,6 +64,14 @@ export default async function LoginPage({
       ) : null}
       <GoogleAuthButton callbackUrl={callbackUrl} />
       <LoginForm callbackUrl={callbackUrl} />
+      <p className="mt-4 text-center text-sm text-foreground-secondary">
+        <Link
+          className="underline underline-offset-4"
+          href="/suspension-status"
+        >
+          Check suspension status
+        </Link>
+      </p>
     </>
   );
 }

@@ -55,12 +55,14 @@ export function CollectionPagination({
   page,
   pageSize,
   total,
+  label = "Collection pages",
 }: {
   base: string;
   query: CollectionSearchParams;
   page: number;
   pageSize: number;
   total: number;
+  label?: string;
 }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   if (pageCount === 1 && page === 1) return null;
@@ -74,10 +76,7 @@ export function CollectionPagination({
     return suffix ? `${base}?${suffix}` : base;
   }
   return (
-    <nav
-      aria-label="Collection pages"
-      className="flex items-center justify-center gap-3"
-    >
+    <nav aria-label={label} className="flex items-center justify-center gap-3">
       {page > 1 && (
         <Link
           className={buttonVariants({ size: "sm", variant: "secondary" })}

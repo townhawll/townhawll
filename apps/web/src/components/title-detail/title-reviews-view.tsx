@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import type { TitleReviewPage } from "@townhawll/content/title-reviews";
 import {
   Avatar,
@@ -33,6 +35,7 @@ export function TitleReviewsView({
   textLimit,
   canWrite,
   canDelete,
+  restricted,
   signInHref,
   verifyHref,
   onboardingHref,
@@ -43,6 +46,7 @@ export function TitleReviewsView({
   textLimit: number;
   canWrite: boolean;
   canDelete: boolean;
+  restricted?: boolean;
   signInHref?: string | undefined;
   verifyHref?: string | undefined;
   onboardingHref?: string | undefined;
@@ -265,7 +269,11 @@ export function TitleReviewsView({
               </Link>
             ) : (
               <p className="text-sm text-foreground-secondary">
-                Your account can’t write reviews.
+                {restricted ? (
+                  <CommunityFeedback />
+                ) : (
+                  "Your account can’t write reviews."
+                )}
               </p>
             )}
             {canDelete && ownReview && (
@@ -287,7 +295,7 @@ export function TitleReviewsView({
         )}
         {error && (
           <p className="text-sm text-danger" role="alert">
-            {error}
+            <CommunityFeedback message={error} />
           </p>
         )}
       </div>
@@ -405,7 +413,7 @@ export function TitleReviewsView({
         </p>
         {deleteError && (
           <p className="mt-3 text-danger" role="alert">
-            {deleteError}
+            <CommunityFeedback message={deleteError} />
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2 text-xs">

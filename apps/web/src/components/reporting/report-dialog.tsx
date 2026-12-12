@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import {
   reportExplanationLimit,
   reportReasonLabels,
@@ -12,7 +14,7 @@ import {
 import { Button, buttonVariants, Select } from "@townhawll/ui";
 import { Flag } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 
 import { ContextOptions } from "@/components/context-options";
 import { CollectionDialog } from "@/components/collections/collection-dialog";
@@ -23,10 +25,15 @@ type ReportProps = {
   signInHref?: string | undefined;
 };
 
-export function ReportMenu({ target, signInHref }: ReportProps) {
+export function ReportMenu({
+  target,
+  signInHref,
+  children,
+}: ReportProps & { children?: ReactNode }) {
   return (
     <ContextOptions label={`${reportTargetLabels[target.targetType]} options`}>
       <ReportDialog target={target} signInHref={signInHref} />
+      {children}
     </ContextOptions>
   );
 }
@@ -173,7 +180,7 @@ function ReportForm({
       </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
-          {error}
+          <CommunityFeedback message={error} />
         </p>
       )}
       <div className="flex justify-end gap-2">

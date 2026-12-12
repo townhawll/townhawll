@@ -2,6 +2,7 @@
 
 import {
   AccountUnavailableError,
+  CommunityRestrictedError,
   AuthenticationRequiredError,
   EmailVerificationRequiredError,
 } from "@townhawll/auth/guards";
@@ -34,6 +35,8 @@ async function mutateReview(
       return { ok: false, error: "Sign in to manage your review." };
     if (error instanceof EmailVerificationRequiredError)
       return { ok: false, error: "Verify your email to manage your review." };
+    if (error instanceof CommunityRestrictedError)
+      return { ok: false, error: error.message };
     if (error instanceof AccountUnavailableError)
       return {
         ok: false,
@@ -78,7 +81,12 @@ export async function revealTitleReviewAction(
   try {
     return {
       ok: true,
-      text: await revealTitleReview(db, titleId, reviewId),
+      text: await revealTitleReview(
+        db,
+        titleId,
+        reviewId,
+        await getCurrentSession(),
+      ),
     } as const;
   } catch {
     return {
@@ -107,6 +115,8 @@ export async function setReviewHelpfulVoteAction(
         ok: false,
         error: "Verify your email to vote on this review.",
       } as const;
+    if (error instanceof CommunityRestrictedError)
+      return { ok: false, error: error.message } as const;
     if (error instanceof AccountUnavailableError)
       return {
         ok: false,

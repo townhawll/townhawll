@@ -1,13 +1,28 @@
 import * as audit from "@townhawll/audit/server";
 import { randomUUID } from "node:crypto";
 import { readEffectiveAccountStatus } from "@townhawll/auth/account-enforcement";
+import {
+  issueSuspensionCode,
+  readMyAccountHealth,
+  readSuspensionWithCode,
+} from "@townhawll/auth/account-health";
+import { verifyEmailToken } from "@townhawll/auth/signup";
 import { getEffectivePermissions } from "@townhawll/auth/permissions";
+import {
+  hasBlockedUser,
+  listBlockedUsers,
+  setUserBlock,
+} from "@townhawll/auth/user-blocking";
 import {
   getStaffAccessBySessionToken,
   type StaffContext,
 } from "@townhawll/auth/staff-context";
 import { takeRateLimit } from "@townhawll/cache";
-import { searchPublicProfiles } from "@townhawll/profile/public-profile";
+import { hasBlockingRelationship } from "@townhawll/db/user-blocking";
+import {
+  getPublicProfileByUsername,
+  searchPublicProfiles,
+} from "@townhawll/profile/public-profile";
 import {
   afterAll,
   beforeAll,
@@ -18,16 +33,19 @@ import {
   vi,
 } from "vitest";
 
-import { setTitleRating } from "./audience-pulse.ts";
+import { getAudiencePulse, setTitleRating } from "./audience-pulse.ts";
 import { readCollectionCover } from "./collection-covers.ts";
 import {
   getCollectionCard,
+  listBookmarkedCollections,
+  listPublicCollections,
   searchPublicCollections,
 } from "./collection-discovery.ts";
 import {
   setCollectionBookmark,
   setCollectionLike,
 } from "./collection-engagement.ts";
+import { listCollectionItems } from "./collection-items.ts";
 import {
   createCollection,
   deleteCollection,
@@ -47,6 +65,7 @@ import { getProfileActivity } from "./profile-activity.ts";
 import { submitReport } from "./reports.ts";
 import {
   createTitleReview,
+  getReviewHelpfulState,
   getTitleReviews,
   getViewerTitleReview,
   revealTitleReview,
@@ -168,6 +187,387 @@ describe.skipIf(!enabled)("moderation enforcement PostgreSQL", () => {
     });
   });
   afterAll(async () => db?.$disconnect());
+
+  it("shows only the viewer's user-facing history, including expired, revoked and removed content actions", async () => {
+    const { author, reporter, moderator, title, review, collection } =
+      await fixture();
+    const targetId = author.user.id;
+    expect(await readMyAccountHealth(db, author)).toMatchObject({
+      standing: "good",
+      history: [],
+    });
+    await expect(readMyAccountHealth(db, null)).rejects.toMatchObject({
+      name: "AuthenticationRequiredError",
+    });
+    const warning = await applyModerationAction(db, moderator, {
+      type: "WARN",
+      targetId,
+      reason: "Private reporter reference.",
+      internalNote: "Sensitive review material.",
+      userFacingReason: "Please mark spoilers.",
+    });
+    expect(await readMyAccountHealth(db, author)).toMatchObject({
+      standing: "warning",
+      active: [],
+      history: [
+        {
+          id: warning.id,
+          status: "RECORDED",
+          userFacingReason: "Please mark spoilers.",
+        },
+      ],
+    });
+    const restriction = {
+      type: "RESTRICT" as const,
+      targetId,
+      reason,
+      expiresAt: future(),
+    };
+    const expired = await applyModerationAction(db, moderator, restriction);
+    const revoked = await applyModerationAction(db, moderator, restriction);
+    const active = await applyModerationAction(db, moderator, restriction);
+    expect((await readMyAccountHealth(db, author)).active).toHaveLength(3);
+    await db.moderationAction.update({
+      where: { id: expired.id },
+      data: {
+        createdAt: new Date(Date.now() - 120_000),
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
+    await revokeModerationAction(db, moderator, revoked.id, reason);
+
+    await expect(
+      setTitleRating(db, author, { titleId: title.id, category: "HOOKED" }),
+    ).rejects.toThrow("restricted from making this change");
+    const hidden = await applyModerationAction(db, moderator, {
+      type: "HIDE_REVIEW",
+      targetId: review.id,
+      reason,
+    });
+    await applyModerationAction(db, moderator, {
+      type: "HIDE_COLLECTION",
+      targetId: collection.id,
+      reason,
+    });
+    await db.review.delete({ where: { id: review.id } });
+    const health = await readMyAccountHealth(db, author);
+    expect(health).toMatchObject({
+      standing: "restricted",
+      active: [{ id: active.id, status: "ACTIVE" }],
+    });
+    expect(health.history.find(({ id }) => id === expired.id)?.status).toBe(
+      "EXPIRED",
+    );
+    expect(health.history.find(({ id }) => id === revoked.id)?.status).toBe(
+      "REVOKED",
+    );
+    expect(health.history.find(({ id }) => id === hidden.id)).toMatchObject({
+      type: "HIDE_REVIEW",
+      userFacingReason: null,
+    });
+    expect(health.history.some(({ type }) => type === "HIDE_COLLECTION")).toBe(
+      true,
+    );
+    expect(Object.keys(health.history[0] ?? {}).sort()).toEqual([
+      "createdAt",
+      "expiresAt",
+      "id",
+      "revokedAt",
+      "status",
+      "type",
+      "userFacingReason",
+    ]);
+    expect(await readMyAccountHealth(db, reporter)).toMatchObject({
+      history: [],
+      active: [],
+      standing: "good",
+    });
+    await revokeModerationAction(db, moderator, active.id, reason);
+    expect(await readMyAccountHealth(db, author)).toMatchObject({
+      standing: "warning",
+      active: [],
+    });
+  });
+
+  it("allows one-time read-only suspension access by verified email and distinguishes temporary and permanent bans", async () => {
+    const { author, reporter, moderator } = await fixture();
+    const targetId = author.user.id;
+    const ip = "127.0.0.1";
+    expect(await issueSuspensionCode(db, reporter.user.email, ip)).toBeNull();
+    const expiresAt = future();
+    const temporary = await applyModerationAction(db, moderator, {
+      type: "BAN",
+      targetId,
+      reason,
+      expiresAt,
+      userFacingReason: "Repeated disruptive activity.",
+    });
+    await expect(readMyAccountHealth(db, author)).rejects.toMatchObject({
+      name: "AccountUnavailableError",
+    });
+    const sessions = await db.session.count({ where: { userId: targetId } });
+    const proof = await issueSuspensionCode(db, author.user.email, ip);
+    if (!proof) throw new Error("Expected a suspension code");
+    expect(await verifyEmailToken(proof.code)).toBe("invalid");
+    const results = await Promise.all([
+      readSuspensionWithCode(db, proof.code, ip),
+      readSuspensionWithCode(db, proof.code, ip),
+    ]);
+    expect(results.filter(Boolean)).toMatchObject([
+      {
+        standing: "temporary",
+        active: [
+          {
+            id: temporary.id,
+            expiresAt,
+            userFacingReason: "Repeated disruptive activity.",
+          },
+        ],
+      },
+    ]);
+    expect(await db.session.count({ where: { userId: targetId } })).toBe(
+      sessions,
+    );
+
+    const permanent = await applyModerationAction(db, moderator, {
+      type: "BAN",
+      targetId,
+      reason,
+    });
+    const permanentProof = await issueSuspensionCode(db, author.user.email, ip);
+    if (!permanentProof) throw new Error("Expected a suspension code");
+    const suspension = await readSuspensionWithCode(
+      db,
+      permanentProof.code,
+      ip,
+    );
+    expect(suspension?.standing).toBe("permanent");
+    expect(suspension?.active.map(({ id }) => id).sort()).toEqual(
+      [permanent.id, temporary.id].sort(),
+    );
+    const expiredProof = await issueSuspensionCode(db, author.user.email, ip);
+    const finalProof = await issueSuspensionCode(db, author.user.email, ip);
+    if (!expiredProof || !finalProof)
+      throw new Error("Expected suspension codes");
+    await db.verificationToken.update({
+      where: { token: expiredProof.tokenHash },
+      data: { expires: new Date(0) },
+    });
+    expect(await readSuspensionWithCode(db, expiredProof.code, ip)).toBeNull();
+    await revokeModerationAction(db, moderator, permanent.id, reason);
+    await revokeModerationAction(db, moderator, temporary.id, reason);
+    expect(await readSuspensionWithCode(db, finalProof.code, ip)).toEqual({
+      standing: "ended",
+      active: [],
+    });
+  });
+
+  it("allows eligible users to manage only their own blocks, including during restrictions", async () => {
+    const { author, reporter, moderator } = await fixture();
+    const third = await member();
+    const block = { userId: author.user.id, enabled: true };
+
+    await expect(setUserBlock(db, null, block)).rejects.toMatchObject({
+      name: "AuthenticationRequiredError",
+    });
+    await expect(
+      setUserBlock(
+        db,
+        { ...reporter, user: { ...reporter.user, emailVerified: null } },
+        block,
+      ),
+    ).rejects.toMatchObject({ name: "EmailVerificationRequiredError" });
+    await expect(
+      setUserBlock(db, reporter, { ...block, userId: reporter.user.id }),
+    ).rejects.toThrow("You cannot block yourself");
+    await applyModerationAction(db, moderator, {
+      type: "RESTRICT",
+      targetId: reporter.user.id,
+      reason,
+      expiresAt: future(),
+    });
+
+    await Promise.all(
+      Array.from({ length: 4 }, () => setUserBlock(db, reporter, block)),
+    );
+    await setUserBlock(db, reporter, { ...block, userId: third.user.id });
+    const firstPage = await listBlockedUsers(db, reporter, { pageSize: 1 });
+    const secondPage = await listBlockedUsers(db, reporter, {
+      page: 2,
+      pageSize: 1,
+    });
+    expect(firstPage.total).toBe(2);
+    expect(
+      [...firstPage.items, ...secondPage.items]
+        .map(({ userId }) => userId)
+        .sort(),
+    ).toEqual([author.user.id, third.user.id].sort());
+    expect(await hasBlockedUser(db, reporter, author.user.id)).toBe(true);
+    expect(await hasBlockedUser(db, author, reporter.user.id)).toBe(false);
+    expect(
+      await hasBlockingRelationship(db, author.user.id, reporter.user.id),
+    ).toBe(true);
+    await setUserBlock(db, author, {
+      userId: reporter.user.id,
+      enabled: false,
+    });
+    expect(
+      await hasBlockingRelationship(db, reporter.user.id, author.user.id),
+    ).toBe(true);
+
+    await setUserBlock(db, author, { userId: reporter.user.id, enabled: true });
+    await Promise.all(
+      Array.from({ length: 3 }, () =>
+        setUserBlock(db, reporter, { ...block, enabled: false }),
+      ),
+    );
+    expect(
+      await hasBlockingRelationship(db, author.user.id, reporter.user.id),
+    ).toBe(true);
+    await setUserBlock(db, author, {
+      userId: reporter.user.id,
+      enabled: false,
+    });
+    expect(
+      await hasBlockingRelationship(db, author.user.id, reporter.user.id),
+    ).toBe(false);
+    await applyModerationAction(db, moderator, {
+      type: "BAN",
+      targetId: reporter.user.id,
+      reason,
+    });
+    await expect(setUserBlock(db, reporter, block)).rejects.toMatchObject({
+      name: "AccountUnavailableError",
+    });
+  });
+
+  it("enforces blocking on public queries and interactions without discarding existing engagement or safety access", async () => {
+    const { author, reporter, moderator, title, review, collection, marker } =
+      await fixture();
+    await setTitleRating(db, author, { titleId: title.id, category: "HOOKED" });
+    await db.libraryEntry.create({
+      data: { userId: author.user.id, titleId: title.id, status: "PLAYING" },
+    });
+    await setReviewHelpfulVote(db, reporter, {
+      reviewId: review.id,
+      enabled: true,
+    });
+    await setCollectionBookmark(db, reporter, {
+      collectionId: collection.id,
+      enabled: true,
+    });
+    await setCollectionLike(db, reporter, {
+      collectionId: collection.id,
+      enabled: true,
+    });
+    const pulse = await getAudiencePulse(db, title.id);
+    const block = { userId: reporter.user.id, enabled: true };
+    await setUserBlock(db, author, block);
+
+    for (const [viewer, target] of [
+      [reporter, author],
+      [author, reporter],
+    ] as const) {
+      expect(
+        await getPublicProfileByUsername(
+          target.user.username,
+          undefined,
+          viewer.user.id,
+        ),
+      ).toBeNull();
+      expect(await getProfileActivity(db, target.user.id, viewer)).toBeNull();
+      expect(
+        await searchPublicProfiles(
+          db,
+          { query: target.user.username },
+          viewer.user.id,
+        ),
+      ).toEqual([]);
+    }
+    expect(await getTitleReviews(db, title.id, reporter)).toMatchObject({
+      total: 0,
+      items: [],
+    });
+    expect(await getReviewHelpfulState(db, review.id, reporter)).toBeNull();
+    await expect(
+      revealTitleReview(db, title.id, review.id, reporter),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      setReviewHelpfulVote(db, reporter, {
+        reviewId: review.id,
+        enabled: false,
+      }),
+    ).rejects.toThrow("unavailable");
+    expect(
+      await getCollectionCard(db, { slug: collection.slug }, reporter),
+    ).toBeNull();
+    expect(
+      await listCollectionItems(db, { id: collection.id }, reporter),
+    ).toBeNull();
+    expect(await readCollectionCover(db, collection.id, reporter)).toBeNull();
+    expect(
+      await searchPublicCollections(db, { query: marker }, reporter),
+    ).toEqual([]);
+    expect(
+      await listPublicCollections(db, { query: marker }, reporter),
+    ).toMatchObject({ items: [], total: 0 });
+    expect(
+      await listBookmarkedCollections(db, reporter, { query: marker }),
+    ).toMatchObject({ items: [], total: 0 });
+    await expect(
+      setCollectionLike(db, reporter, {
+        collectionId: collection.id,
+        enabled: false,
+      }),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      setCollectionBookmark(db, reporter, {
+        collectionId: collection.id,
+        enabled: false,
+      }),
+    ).rejects.toThrow("unavailable");
+
+    await submitReport(db, reporter, {
+      targetType: "REVIEW",
+      targetId: review.id,
+      reason: "SPAM",
+    });
+    await submitReport(db, reporter, {
+      targetType: "COLLECTION",
+      targetId: collection.id,
+      reason: "SPAM",
+    });
+    const filed = await db.report.findFirstOrThrow({
+      where: { reporterId: reporter.user.id, targetId: review.id },
+    });
+    expect(await getModerationReport(db, moderator, filed.id)).toMatchObject({
+      targetId: review.id,
+    });
+    expect(await getAudiencePulse(db, title.id)).toEqual(pulse);
+    expect(
+      await db.libraryEntry.count({
+        where: { titleId: title.id, userId: author.user.id },
+      }),
+    ).toBe(1);
+    expect(await getTitleReviews(db, title.id)).toMatchObject({ total: 1 });
+    expect(await getCollectionCard(db, { id: collection.id })).toBeTruthy();
+
+    await setUserBlock(db, author, { ...block, enabled: false });
+    expect(
+      await searchPublicProfiles(
+        db,
+        { query: author.user.username },
+        reporter.user.id,
+      ),
+    ).toMatchObject([{ userId: author.user.id }]);
+    expect(await getReviewHelpfulState(db, review.id, reporter)).toEqual({
+      viewerHasVoted: true,
+      helpfulCount: 1,
+    });
+    expect(
+      await listBookmarkedCollections(db, reporter, { query: marker }),
+    ).toMatchObject({ items: [{ id: collection.id, liked: true }], total: 1 });
+  });
 
   it("filters reports, preserves confidential context, and audits notes and status transitions", async () => {
     const { reporter, author, moderator, review } = await fixture();

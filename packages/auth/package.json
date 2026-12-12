@@ -13,10 +13,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./account": "./src/account.ts",
+    "./account-health": {
+      "browser": null,
+      "default": "./src/account-health.ts"
+    },
     "./cookies": "./src/cookies.ts",
     "./account-enforcement": {
       "browser": null,
       "default": "./src/account-enforcement.ts"
+    },
+    "./user-blocking": {
+      "browser": null,
+      "default": "./src/user-blocking.ts"
     },
     "./guards": "./src/guards.ts",
     "./google": "./src/google.ts",

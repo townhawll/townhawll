@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityFeedback } from "@/components/account-health/community-feedback";
+
 import {
   Button,
   CollectionCoverPicker,
@@ -226,7 +228,7 @@ export function CollectionEditor({
               or retry here.{" "}
             </>
           )}
-          {notice}
+          <CommunityFeedback message={notice} />
         </p>
       )}
       <div className="sticky -bottom-4 z-10 -mx-5 flex flex-wrap justify-end gap-2 border-t border-border-subtle bg-background px-5 py-3 sm:-mx-6 sm:px-6">

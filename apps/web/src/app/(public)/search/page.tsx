@@ -13,6 +13,7 @@ import {
 } from "@/lib/content-focus";
 import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
 import { runPublicSearchBundle } from "@/lib/public-search";
+import { getCurrentSession } from "@/lib/current-user";
 
 const log = createLogger("web");
 
@@ -40,7 +41,12 @@ export default async function SearchPage({
   let hasError = false;
 
   try {
-    results = await runPublicSearchBundle(query, filter, 30);
+    results = await runPublicSearchBundle(
+      query,
+      filter,
+      30,
+      await getCurrentSession(),
+    );
   } catch (error) {
     hasError = true;
     log.error(
