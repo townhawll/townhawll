@@ -26,6 +26,10 @@
       "browser": null,
       "default": "./src/user-blocking.ts"
     },
+    "./user-following": {
+      "browser": null,
+      "default": "./src/user-following.ts"
+    },
     "./guards": "./src/guards.ts",
     "./google": "./src/google.ts",
     "./login": "./src/login.ts",

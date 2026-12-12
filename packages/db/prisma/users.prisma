@@ -46,6 +46,8 @@ model User {
   collectionBookmarks       CollectionBookmark[]
   blocksInitiated           UserBlock[]                @relation("BlockInitiator")
   blocksReceived            UserBlock[]                @relation("BlockRecipient")
+  followers                 UserFollow[]               @relation("FollowedUser")
+  following                 UserFollow[]               @relation("FollowerUser")
 
   moderationActionsIssued  ModerationAction[] @relation("ModerationActor")
   moderationTargetActions  ModerationAction[] @relation("ModerationTargetUser")
@@ -68,6 +70,19 @@ model UserBlock {
   @@index([blockedId, blockerId])
   @@index([blockerId, createdAt, blockedId])
   @@map("user_blocks")
+}
+
+model UserFollow {
+  followerId String   @map("follower_id")
+  followedId String   @map("followed_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  follower   User     @relation("FollowerUser", fields: [followerId], references: [id], onDelete: Cascade)
+  followed   User     @relation("FollowedUser", fields: [followedId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followedId])
+  @@index([followedId, createdAt(sort: Desc), followerId])
+  @@index([followerId, createdAt(sort: Desc), followedId])
+  @@map("user_follows")
 }
 
 model StaffRoleAssignment {
