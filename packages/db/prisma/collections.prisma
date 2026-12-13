@@ -30,6 +30,7 @@ model Collection {
   likes              CollectionLike[]
   bookmarks          CollectionBookmark[]
   reports            Report[]
+  notifications      Notification[]
 
   @@index([ownerId, deletedAt, updatedAt(sort: Desc), id])
   @@index([visibility, deletedAt, updatedAt(sort: Desc), id])

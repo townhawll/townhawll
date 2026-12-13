@@ -93,6 +93,11 @@
       "cache": false,
       "outputs": []
     },
+    "@townhawll/notifications#test": {
+      "dependsOn": ["^test"],
+      "cache": false,
+      "outputs": []
+    },
     "@townhawll/db#lint": {
       "dependsOn": ["^lint", "generate"],
       "outputs": []

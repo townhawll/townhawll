@@ -448,7 +448,10 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
     });
     expect(
       await getProfileActivity(db, author.user.id, voter, { tab: "reviews" }),
-    ).toEqual({ access: "private" });
+    ).toEqual({
+      access: "private",
+      follow: { counts: null, viewerFollowing: false },
+    });
     // Written reviews still appear on the title page under the existing activity privacy policy.
     await setReviewHelpfulVote(db, voter, input);
     await db.title.update({

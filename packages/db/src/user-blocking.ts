@@ -1,4 +1,12 @@
 import type { Prisma, PrismaClient } from "../generated/prisma/client.ts";
+import { publicAccountWhere } from "./account-enforcement.ts";
+
+export function publicProfileVisibility(viewerId?: string | null) {
+  return {
+    onboardingCompletedAt: { not: null },
+    user: { ...publicAccountWhere(), ...unblockedUserWhere(viewerId) },
+  } satisfies Prisma.ProfileWhereInput;
+}
 
 export function unblockedUserWhere(
   viewerId?: string | null,

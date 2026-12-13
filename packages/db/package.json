@@ -29,6 +29,10 @@
       "browser": null,
       "default": "./src/user-blocking.ts"
     },
+    "./notification-delivery": {
+      "browser": null,
+      "default": "./src/notification-delivery.ts"
+    },
     "./runtime-client": {
       "types": "./generated/prisma/client.ts",
       "workerd": "./generated/prisma-worker/client.ts",
@@ -46,7 +50,8 @@
     "@prisma/client": "catalog:",
     "@townhawll/config": "workspace:*",
     "dotenv": "catalog:",
-    "pg": "catalog:"
+    "pg": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@townhawll/eslint-config": "workspace:*",

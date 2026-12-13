@@ -684,6 +684,9 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.23.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.5.4
     devDependencies:
       '@townhawll/eslint-config':
         specifier: workspace:*
@@ -782,6 +785,43 @@ importers:
       htmlparser2:
         specifier: 'catalog:'
         version: 12.0.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.5.4
+    devDependencies:
+      '@townhawll/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@townhawll/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.4.1
+      eslint:
+        specifier: 'catalog:'
+        version: 10.9.1(jiti@2.7.0)(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.0.18(@opentelemetry/api@1.9.1)(@types/node@26.4.1)(happy-dom@21.0.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)
+
+  packages/notifications:
+    dependencies:
+      '@townhawll/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@townhawll/content':
+        specifier: workspace:*
+        version: link:../content
+      '@townhawll/db':
+        specifier: workspace:*
+        version: link:../db
+      '@townhawll/profile':
+        specifier: workspace:*
+        version: link:../profile
       zod:
         specifier: 'catalog:'
         version: 4.5.4

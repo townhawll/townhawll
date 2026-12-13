@@ -1,6 +1,5 @@
-import { publicAccountWhere } from "@townhawll/db/account-enforcement";
-import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
-import { unblockedUserWhere } from "@townhawll/db/user-blocking";
+import type { PrismaClient } from "@townhawll/db/runtime-client";
+import { publicProfileVisibility } from "@townhawll/db/user-blocking";
 import { z } from "zod";
 
 import { usernameSchema } from "./index.ts";
@@ -29,11 +28,7 @@ export interface PublicProfileRepository {
   findByUsername(username: string): Promise<PublicProfileRecord | null>;
 }
 
-export const publicProfileVisibility = (viewerId?: string | null) =>
-  ({
-    onboardingCompletedAt: { not: null },
-    user: { ...publicAccountWhere(), ...unblockedUserWhere(viewerId) },
-  }) satisfies Prisma.ProfileWhereInput;
+export { publicProfileVisibility };
 
 async function createPublicProfileRepository(
   viewerId?: string | null,

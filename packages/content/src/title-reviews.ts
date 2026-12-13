@@ -2,6 +2,7 @@ import { publicAccountWhere } from "@townhawll/db/account-enforcement";
 import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
 import { requireVerifiedUser } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
+import { createNotification } from "@townhawll/db/notification-delivery";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import {
   hasBlockingRelationship,
@@ -153,12 +154,19 @@ export async function setReviewHelpfulVote(
       throw new ReviewOperationError("This review is unavailable.");
 
     const where = { userId, reviewId };
-    if (enabled)
-      await tx.reviewHelpfulVote.createMany({
+    if (enabled) {
+      const { count } = await tx.reviewHelpfulVote.createMany({
         data: where,
         skipDuplicates: true,
       });
-    else await tx.reviewHelpfulVote.deleteMany({ where });
+      if (count === 1)
+        await createNotification(tx, {
+          type: "REVIEW_LIKED",
+          recipientId: target.userId,
+          actorId: userId,
+          reviewId,
+        });
+    } else await tx.reviewHelpfulVote.deleteMany({ where });
     return {
       helpfulCount: await tx.reviewHelpfulVote.count({ where: { reviewId } }),
       viewerHasVoted: enabled,

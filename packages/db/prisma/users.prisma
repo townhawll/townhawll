@@ -48,6 +48,9 @@ model User {
   blocksReceived            UserBlock[]                @relation("BlockRecipient")
   followers                 UserFollow[]               @relation("FollowedUser")
   following                 UserFollow[]               @relation("FollowerUser")
+  notificationsReceived     Notification[]             @relation("NotificationRecipient")
+  notificationsActed        Notification[]             @relation("NotificationActor")
+  notificationDeliveries    NotificationDelivery[]
 
   moderationActionsIssued  ModerationAction[] @relation("ModerationActor")
   moderationTargetActions  ModerationAction[] @relation("ModerationTargetUser")

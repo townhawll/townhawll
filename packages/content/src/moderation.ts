@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { AuditEventInput } from "@townhawll/audit";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { canManageStaff } from "@townhawll/auth/staff-management";
@@ -14,6 +14,10 @@ import {
   activeSanctions,
   effectiveAccountStatus,
 } from "@townhawll/db/account-enforcement";
+import {
+  createNotification,
+  type NotificationInput,
+} from "@townhawll/db/notification-delivery";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
@@ -72,6 +76,7 @@ const actionInput = z
     internalNote: explanation.optional(),
     expiresAt: z.date().optional(),
     resolveReport: z.boolean().optional(),
+    operationId: z.uuid().optional(),
   })
   .refine(
     ({ type, expiresAt }) =>
@@ -91,6 +96,14 @@ const updateReportInput = z.discriminatedUnion("action", [
   }),
 ]);
 type ActionType = z.infer<typeof actionType>;
+
+const actionNotificationTypes = {
+  WARN: "ACCOUNT_WARNING",
+  RESTRICT: "ACCOUNT_RESTRICTED",
+  BAN: "ACCOUNT_BANNED",
+  HIDE_REVIEW: "CONTENT_HIDDEN",
+  HIDE_COLLECTION: "CONTENT_HIDDEN",
+} satisfies Record<ActionType, NotificationInput["type"]>;
 
 export class ModerationOperationError extends Error {
   override name = "ModerationOperationError";
@@ -413,7 +426,7 @@ async function transitionReport(
   if (before === "RESOLVED" || before === "DISMISSED")
     throw new ModerationOperationError("This report is already closed.");
   if (before === after) return;
-  await tx.report.update({
+  const { reporterId } = await tx.report.update({
     where: { id },
     data: {
       status: after,
@@ -423,12 +436,19 @@ async function transitionReport(
         resolutionNote: resolution,
       }),
     },
+    select: { reporterId: true },
   });
   await audit("report.statusChanged", "report", id, resolution, {
     reportId: id,
     before,
     after,
   });
+  if (after !== "IN_REVIEW" && reporterId)
+    await createNotification(tx, {
+      type: "REPORT_RESOLVED",
+      recipientId: reporterId,
+      reportId: id,
+    });
 }
 
 export function actionPermission(type: ActionType) {
@@ -535,16 +555,29 @@ export function applyModerationAction(
 ) {
   const input = actionInput.parse(raw);
   const { type, targetId, reportId } = input;
+  const operationActionId = input.operationId
+    ? createHash("sha256")
+        .update(JSON.stringify(["moderation", staff.userId, input]))
+        .digest("hex")
+    : null;
   return withStaff(
     db,
     staff,
     actionPermission(type),
     async (tx, roles, audit) => {
+      if (input.resolveReport) requirePermission(roles, MOD);
+      if (operationActionId) {
+        // withStaff already serializes moderation writes under the staff-role lock.
+        const existing = await tx.moderationAction.findUnique({
+          where: { id: operationActionId },
+          select: { id: true },
+        });
+        if (existing) return existing;
+      }
       if (reportId) await checkReportLink(tx, type, targetId, reportId);
       if (input.resolveReport) {
         if (!reportId)
           throw new ModerationOperationError("Select a report to resolve.");
-        requirePermission(roles, MOD);
         await tx.$queryRaw`SELECT id FROM reports WHERE id = ${reportId} FOR NO KEY UPDATE`;
         const report = await tx.report.findUnique({
           where: { id: reportId },
@@ -591,6 +624,7 @@ export function applyModerationAction(
             : null;
       const record = await tx.moderationAction.create({
         data: {
+          ...(operationActionId && { id: operationActionId }),
           type,
           targetId,
           actorId: staff.userId,
@@ -630,6 +664,13 @@ export function applyModerationAction(
           ...(input.expiresAt && { expiresAt: input.expiresAt.toISOString() }),
         },
       );
+      const recipientId = scope === "user" ? targetId : affectedUserId;
+      if (recipientId)
+        await createNotification(tx, {
+          type: actionNotificationTypes[type],
+          recipientId,
+          moderationActionId: record.id,
+        });
       return record;
     },
   );
@@ -696,6 +737,14 @@ export async function revokeModerationAction(
           ...(action.reportId && { reportId: action.reportId }),
         },
       );
+      const recipientId =
+        scope === "user" ? action.targetUserId : action.affectedUserId;
+      if (recipientId)
+        await createNotification(tx, {
+          type: scope === "user" ? "ENFORCEMENT_REVOKED" : "CONTENT_RESTORED",
+          recipientId,
+          moderationActionId: id,
+        });
     },
   );
 }

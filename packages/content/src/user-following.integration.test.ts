@@ -85,6 +85,12 @@ describe.skipIf(!enabled)("user following PostgreSQL", () => {
     );
     expect(adds.filter((result) => result.created)).toHaveLength(1);
     expect(adds.every((result) => result.following)).toBe(true);
+    const notice = {
+      type: "NEW_FOLLOWER" as const,
+      recipientId: userId,
+      actorId: first.user.id,
+    };
+    expect(await db.notification.count({ where: notice })).toBe(1);
     expect(await getProfileFollowSummary(db, userId, first.user.id)).toEqual({
       counts: { followers: 1, following: 0 },
       viewerFollowing: true,
@@ -107,6 +113,12 @@ describe.skipIf(!enabled)("user following PostgreSQL", () => {
     expect(await db.userFollow.count({ where: { followedId: userId } })).toBe(
       0,
     );
+    await db.notification.deleteMany({ where: notice });
+    expect(await setUserFollow(db, first, { userId, enabled: true })).toEqual({
+      following: true,
+      created: true,
+    });
+    expect(await db.notification.count({ where: notice })).toBe(0);
   });
 
   it("rejects self-follows, invalid or unavailable users, rate limits and ineligible accounts", async () => {

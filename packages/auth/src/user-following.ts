@@ -1,4 +1,5 @@
 import { takeRateLimit } from "@townhawll/cache";
+import { createNotification } from "@townhawll/db/notification-delivery";
 import type { PrismaClient } from "@townhawll/db/runtime-client";
 import { lockBlockingPair } from "@townhawll/db/user-blocking";
 import { publicProfileVisibility } from "@townhawll/profile/public-profile";
@@ -58,6 +59,12 @@ export async function setUserFollow(
         data: pair,
         skipDuplicates: true,
       });
+      if (count === 1)
+        await createNotification(tx, {
+          type: "NEW_FOLLOWER",
+          recipientId: followedId,
+          actorId: followerId,
+        });
       return { following: true, created: count === 1 };
     },
     { isolationLevel: "ReadCommitted" },

@@ -1,0 +1,57 @@
+enum NotificationType {
+  NEW_FOLLOWER
+  REVIEW_LIKED
+  COLLECTION_LIKED
+  TITLE_RELEASED
+  ACCOUNT_WARNING
+  ACCOUNT_RESTRICTED
+  ACCOUNT_BANNED
+  ENFORCEMENT_REVOKED
+  CONTENT_HIDDEN
+  CONTENT_RESTORED
+  REPORT_RESOLVED
+}
+
+model Notification {
+  id                 String            @id @default(cuid())
+  recipientId        String            @map("recipient_id")
+  actorId            String?           @map("actor_id")
+  type               NotificationType
+  titleId            String?           @map("title_id")
+  reviewId           String?           @map("review_id")
+  collectionId       String?           @map("collection_id")
+  moderationActionId String?           @map("moderation_action_id")
+  reportId           String?           @map("report_id")
+  deduplicationKey   String?           @map("deduplication_key") @db.Char(64)
+  createdAt          DateTime          @default(now()) @map("created_at")
+  readAt             DateTime?         @map("read_at")
+  recipient          User              @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor              User?             @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  title              Title?            @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  review             Review?           @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  collection         Collection?       @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  moderationAction   ModerationAction? @relation(fields: [moderationActionId], references: [id], onDelete: SetNull)
+  report             Report?           @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@unique([recipientId, deduplicationKey])
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, readAt, createdAt])
+  @@index([createdAt, id])
+  @@index([actorId])
+  @@index([titleId])
+  @@index([reviewId])
+  @@index([collectionId])
+  @@index([moderationActionId])
+  @@index([reportId])
+  @@map("notifications")
+}
+
+// A durable key survives clearing or expiry without retaining notification content.
+model NotificationDelivery {
+  recipientId String @map("recipient_id")
+  key         String @db.Char(64)
+  recipient   User   @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@id([recipientId, key])
+  @@map("notification_deliveries")
+}
