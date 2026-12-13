@@ -110,14 +110,15 @@ export function TitleHero({
     trimmedBackdrop && /^https?:\/\//i.test(trimmedBackdrop),
   );
   const hasBackdrop = Boolean(trimmedBackdrop);
+  const videos = data.videos ?? [];
 
   return (
     <section aria-label={`${data.title} overview`} className="w-full">
       {hasBackdrop && trimmedBackdrop ? (
-        <div className="relative left-1/2 -mt-6 h-[280px] w-screen -translate-x-1/2 overflow-hidden bg-background sm:h-[400px] md:-mt-8 md:h-[480px] lg:h-[540px] xl:h-[600px]">
+        <div className="relative left-1/2 -mt-6 h-[min(56.25vw,78vh)] min-h-[340px] w-screen -translate-x-1/2 overflow-hidden bg-background md:-mt-8">
           <Image
             alt=""
-            className="object-cover object-[50%_15%]"
+            className="object-cover object-center"
             fill
             priority
             sizes="100vw"
@@ -126,7 +127,7 @@ export function TitleHero({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-background via-background/65 via-40% to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[28%] bg-gradient-to-t from-background via-background/50 via-40% to-transparent"
           />
 
           <Suspense>
@@ -139,9 +140,9 @@ export function TitleHero({
             />
           </Suspense>
 
-          {data.hasTrailer ? (
+          {videos.length > 0 ? (
             <div className="relative z-10 flex h-full items-center justify-center">
-              <TitleTrailerButton />
+              <TitleTrailerButton title={data.title} videos={videos} />
             </div>
           ) : null}
         </div>
@@ -150,7 +151,7 @@ export function TitleHero({
       <div
         className={cn(
           "relative z-10",
-          hasBackdrop ? "-mt-24 sm:-mt-32 lg:-mt-36" : "pt-2 md:pt-4",
+          hasBackdrop ? "-mt-32 sm:-mt-40 lg:-mt-44" : "pt-2 md:pt-4",
         )}
       >
         {!hasBackdrop ? (

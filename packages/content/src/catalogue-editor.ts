@@ -873,6 +873,20 @@ async function applyReleases(tx: Tx, row: RecordView, edit: CatalogueEdit) {
       async (ids) => {
         if (await tx.mediaAsset.count({ where: { seasonId: { in: ids } } }))
           invalid("A season with managed artwork cannot be removed.");
+        if (
+          await tx.season.count({
+            where: {
+              seriesTitleId: titleId,
+              id: { in: ids },
+              OR: [
+                { ratings: { some: {} } },
+                { reviews: { some: {} } },
+                { watches: { some: {} } },
+              ],
+            },
+          })
+        )
+          invalid("A season with community activity cannot be removed.");
         return tx.season.deleteMany({
           where: { seriesTitleId: titleId, id: { in: ids } },
         });

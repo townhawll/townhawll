@@ -10,8 +10,8 @@ import { db } from "@townhawll/db";
 import { auth } from "@/auth";
 import { getCurrentSession } from "@/lib/current-user";
 
-export async function getAudiencePulse(titleId: string) {
-  return readPulse(db, titleId, await getCurrentSession());
+export async function getAudiencePulse(titleId: string, seasonId?: string) {
+  return readPulse(db, titleId, await getCurrentSession(), seasonId);
 }
 
 export async function getViewerTitleRating(titleId: string) {
@@ -22,6 +22,6 @@ export async function setTitleRating(input: SetTitleRatingInput) {
   return writeRating(db, await auth(), input);
 }
 
-export async function removeTitleRating(titleId: string) {
-  return deleteRating(db, await auth(), titleId);
+export async function removeTitleRating(titleId: string, seasonId?: string) {
+  return deleteRating(db, await auth(), titleId, seasonId);
 }

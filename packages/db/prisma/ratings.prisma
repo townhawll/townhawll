@@ -7,6 +7,9 @@ enum RatingCategory {
 
 model Rating {
   userId    String         @map("user_id")
+  seasonKey String         @default("") @map("season_key")
+  seasonId  String?        @map("season_id")
+  season    Season?        @relation(fields: [seasonId, titleId], references: [id, seriesTitleId], onDelete: Cascade)
   titleId   String         @map("title_id")
   category  RatingCategory
   createdAt DateTime       @default(now()) @map("created_at")
@@ -14,7 +17,8 @@ model Rating {
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     Title          @relation(fields: [titleId], references: [id], onDelete: Cascade)
 
-  @@id([userId, titleId])
-  @@index([titleId, category])
+  @@id([userId, titleId, seasonKey])
+  @@index([seasonId, titleId])
+  @@index([titleId, seasonKey, category])
   @@map("ratings")
 }

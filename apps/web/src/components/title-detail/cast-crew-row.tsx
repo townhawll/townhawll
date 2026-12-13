@@ -104,6 +104,7 @@ export function CastCrewRow({ heading, headingId, people }: CastCrewRowProps) {
               alt=""
               className="size-20 rounded-full text-5xl text-foreground-secondary sm:size-24 sm:text-6xl"
               fallback={person.name}
+              imageClassName="object-[50%_20%]"
               src={person.imageUrl ?? null}
             />
             <p className="mt-2.5 line-clamp-2 text-xs font-medium leading-snug text-foreground group-hover:underline sm:text-sm">

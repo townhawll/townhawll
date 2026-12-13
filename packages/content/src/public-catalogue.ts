@@ -394,6 +394,12 @@ function toTitleDetail(row: DetailRow) {
           ...season,
           airDate: airDate?.toISOString().slice(0, 10) ?? null,
           posterUrl: posterUrl(season.id, seasonPoster, "CARD", "SEASON"),
+          masterPosterUrl: posterUrl(
+            season.id,
+            seasonPoster,
+            "MASTER",
+            "SEASON",
+          ),
         }),
       ),
     },

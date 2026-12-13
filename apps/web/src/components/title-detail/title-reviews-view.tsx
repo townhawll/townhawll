@@ -31,6 +31,7 @@ const sortOptions = [
 export function TitleReviewsView({
   reviews,
   titleId,
+  seasonId,
   now,
   textLimit,
   canWrite,
@@ -43,6 +44,7 @@ export function TitleReviewsView({
 }: {
   reviews: TitleReviewPage;
   titleId: string;
+  seasonId?: string | undefined;
   now: number;
   textLimit: number;
   canWrite: boolean;
@@ -83,7 +85,7 @@ export function TitleReviewsView({
     if (!canWrite || pending || !text.trim() || text.length > textLimit) return;
     setError(null);
     setNotice("");
-    const input = { titleId, text, spoiler };
+    const input = { titleId, seasonId, text, spoiler };
     startMutation(async () => {
       try {
         const result = editing
@@ -115,7 +117,7 @@ export function TitleReviewsView({
     setNotice("");
     startMutation(async () => {
       try {
-        const result = await deleteTitleReviewAction(titleId);
+        const result = await deleteTitleReviewAction(titleId, seasonId);
         if (!result.ok) {
           setDeleteError(result.error);
           return;

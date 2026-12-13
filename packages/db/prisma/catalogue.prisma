@@ -236,6 +236,11 @@ model Season {
   providerMappings SeasonProviderMapping[]
   media            MediaAsset[]
 
+  ratings Rating[]
+  reviews Review[]
+  watches SeasonWatch[]
+
+  @@unique([id, seriesTitleId])
   @@unique([seriesTitleId, seasonNumber])
   @@map("seasons")
 }

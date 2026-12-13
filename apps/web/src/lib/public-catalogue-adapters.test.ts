@@ -87,6 +87,19 @@ test("maps PublicTitleDetail into A3 TitleDetailData with deduped relations and 
         },
         type: "CREW",
       },
+      {
+        characterName: null,
+        department: "Writing",
+        featuredOrder: 2,
+        id: "cr-3",
+        job: "Writer",
+        person: {
+          id: "per-2",
+          imageUrl: null,
+          name: "Denis Villeneuve",
+        },
+        type: "CREW",
+      },
     ],
     franchises: [{ id: "fr-1", name: "Dune", type: "FRANCHISE" }],
     game: null,
@@ -132,6 +145,7 @@ test("maps PublicTitleDetail into A3 TitleDetailData with deduped relations and 
   expect(mapped.director).toBe("Denis Villeneuve");
   expect(mapped.cast).toHaveLength(1);
   expect(mapped.crew).toHaveLength(1);
+  expect(mapped.crew?.[0]?.role).toBe("Director / Writer");
   expect(mapped.productionCompanies).toStrictEqual([
     { id: "co-1", name: "Legendary Pictures", roleLabel: "PRODUCTION_COMPANY" },
   ]);
@@ -139,6 +153,7 @@ test("maps PublicTitleDetail into A3 TitleDetailData with deduped relations and 
   expect(mapped.statusLabel).toBe("Released");
   expect(mapped.themes).toStrictEqual(["Cyberpunk"]);
   expect(mapped.masterPosterUrl).toBe(detail.posterUrl);
+  expect(mapped.videos).toStrictEqual(detail.videos);
   expect(mapped.cast?.[0]?.personId).toBe(detail.credits[0]?.person.id);
   expect(mapped.taxonomyLinks?.map(({ href }) => href)).toEqual([
     "/browse?type=all&genre=sci-fi",

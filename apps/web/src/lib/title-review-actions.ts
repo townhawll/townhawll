@@ -68,9 +68,12 @@ export async function editTitleReviewAction(input: TitleReviewInput) {
   );
 }
 
-export async function deleteTitleReviewAction(titleId: string) {
+export async function deleteTitleReviewAction(
+  titleId: string,
+  seasonId?: string,
+) {
   return mutateReview(async () =>
-    deleteTitleReview(db, await getCurrentSession(), titleId),
+    deleteTitleReview(db, await getCurrentSession(), titleId, seasonId),
   );
 }
 

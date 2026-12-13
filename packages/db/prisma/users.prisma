@@ -35,6 +35,7 @@ model User {
   editedEditorialDrafts     EditorialImportDraft[]     @relation("EditorialDraftEditor")
   enrichmentOperations      AiEnrichmentOperation[]
   libraryEntries            LibraryEntry[]
+  seasonWatches             SeasonWatch[]
   ratings                   Rating[]
   reviews                   Review[]
   reportsSubmitted          Report[]                   @relation("ReportReporter")

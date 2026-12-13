@@ -137,7 +137,13 @@ const notificationSelect = {
     },
   },
   title: { select: titleSelect },
-  review: { select: { id: true, title: { select: titleSelect } } },
+  review: {
+    select: {
+      id: true,
+      season: { select: { seasonNumber: true } },
+      title: { select: titleSelect },
+    },
+  },
   collection: { select: { id: true, slug: true, name: true } },
   moderationAction: {
     select: {
@@ -199,7 +205,10 @@ async function toNotification(row: NotificationRow) {
         actor: await actorSummary(row),
         reviewId: row.review?.id ?? null,
         title,
-        href: title?.href ?? null,
+        href:
+          title?.href && row.review?.season
+            ? `${title.href}/seasons/${row.review.season.seasonNumber}`
+            : (title?.href ?? null),
       };
     }
     case "COLLECTION_LIKED": {

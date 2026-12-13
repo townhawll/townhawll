@@ -9,10 +9,17 @@ export interface AvatarProps {
   alt: string;
   className?: string;
   fallback?: string;
+  imageClassName?: string;
   src?: string | null;
 }
 
-export function Avatar({ alt, className, fallback, src }: AvatarProps) {
+export function Avatar({
+  alt,
+  className,
+  fallback,
+  imageClassName,
+  src,
+}: AvatarProps) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const showImage = Boolean(src && failedSource !== src);
   const fallbackInitial = fallback?.trim().charAt(0).toUpperCase();
@@ -27,7 +34,7 @@ export function Avatar({ alt, className, fallback, src }: AvatarProps) {
       {showImage ? (
         <img
           alt={alt}
-          className="size-full object-cover"
+          className={cn("size-full object-cover", imageClassName)}
           onError={() => setFailedSource(src ?? null)}
           src={src ?? undefined}
         />

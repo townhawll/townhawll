@@ -1,6 +1,9 @@
 model Review {
   id                 String             @id @default(cuid())
   userId             String             @map("user_id")
+  seasonKey          String             @default("") @map("season_key")
+  seasonId           String?            @map("season_id")
+  season             Season?            @relation(fields: [seasonId, titleId], references: [id, seriesTitleId], onDelete: Cascade)
   titleId            String             @map("title_id")
   text               String             @db.VarChar(1000)
   moderationHiddenAt DateTime?          @map("moderation_hidden_at")
@@ -15,8 +18,9 @@ model Review {
   reports       Report[]
   notifications Notification[]
 
-  @@unique([userId, titleId])
-  @@index([titleId, createdAt, id])
+  @@unique([userId, titleId, seasonKey])
+  @@index([seasonId, titleId])
+  @@index([titleId, seasonKey, createdAt, id])
   @@map("reviews")
 }
 

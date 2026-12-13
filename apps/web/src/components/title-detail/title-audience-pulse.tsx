@@ -34,7 +34,7 @@ export function TitleAudiencePulse({ data }: { data: TitleDetailData }) {
 async function AudiencePulseContent({ data }: { data: TitleDetailData }) {
   const [session, pulse] = await Promise.all([
     getCurrentSession(),
-    getAudiencePulse(data.id).catch(() => {
+    getAudiencePulse(data.id, data.seasonId).catch(() => {
       logger.warn({ titleId: data.id }, "Could not load Audience Pulse.");
       return null;
     }),
@@ -45,7 +45,9 @@ async function AudiencePulseContent({ data }: { data: TitleDetailData }) {
     data.engagementOpen === true && verified && user?.status === "ACTIVE";
   const canRemove =
     verified && (user?.status === "ACTIVE" || user?.status === "RESTRICTED");
-  const loginHref = getLoginUrl(getCatalogueTitleHref(data.kind, data.slug));
+  const loginHref = getLoginUrl(
+    data.engagementHref ?? getCatalogueTitleHref(data.kind, data.slug),
+  );
 
   return pulse ? (
     <AudiencePulseCard

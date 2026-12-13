@@ -22,6 +22,25 @@ export interface TitleDetailFact {
   value: string;
 }
 
+export interface TitleDetailSeason {
+  airDate?: string | null | undefined;
+  episodeCount?: number | null | undefined;
+  id: string;
+  name?: string | null | undefined;
+  posterUrl?: string | null | undefined;
+  seasonNumber: number;
+  masterPosterUrl?: string | null;
+}
+
+export interface TitleDetailVideo {
+  embedUrl: string;
+  id: string;
+  isPrimary: boolean;
+  languageCode?: string | null | undefined;
+  name?: string | null | undefined;
+  type: "TRAILER" | "TEASER" | "GAMEPLAY" | "OTHER";
+}
+
 export interface TitleDetailData {
   ageRating?: string | null | undefined;
   backdropUrl?: string | null | undefined;
@@ -50,10 +69,14 @@ export interface TitleDetailData {
   releaseDateLabel?: string | null | undefined;
   releaseYear?: number | null | undefined;
   runtimeMinutes?: number | null | undefined;
+  seasonId?: string;
+  engagementHref?: string;
+  seasons?: readonly TitleDetailSeason[] | undefined;
   seasonsCount?: number | null | undefined;
   slug: string;
   statusLabel?: string | null | undefined;
   themes?: readonly string[] | undefined;
   taxonomyLinks?: readonly { name: string; href: string }[];
   title: string;
+  videos?: readonly TitleDetailVideo[] | undefined;
 }

@@ -28,7 +28,7 @@ describe("catalogue image profiles", () => {
         maxWidth: 1000,
         maxHeight: 1500,
         format: "webp",
-        quality: 75,
+        quality: 90,
       },
     ]);
     expect(processingProfiles.hero.variants).toEqual([

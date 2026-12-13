@@ -1,9 +1,7 @@
 import { getLoginUrl } from "@townhawll/auth";
-import { cn } from "@townhawll/ui";
 
 import { CatalogueRow, getCatalogueTitleHref } from "@/components/catalogue";
 import { ReportDialog } from "@/components/reporting/report-dialog";
-import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
 import { TitleAudiencePulse } from "./title-audience-pulse";
@@ -12,6 +10,7 @@ import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
 import { TitleHero } from "./title-hero";
 import { TitleOverviewSection } from "./title-overview-section";
 import { TitleReviews, type TitleReviewSearchParams } from "./title-reviews";
+import { TitleSeasonsSection } from "./title-seasons-section";
 
 export function TitleDetailPage({
   data,
@@ -42,13 +41,15 @@ export function TitleDetailPage({
         isLibraryBackendAvailable={isLibraryBackendAvailable}
       />
 
-      <div className={cn("pt-8 lg:pt-10", PUBLIC_CONTAINER_CLASS)}>
+      <div className="pt-8 lg:pt-10">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-9">
             <TitleOverviewSection
               overview={data.overview}
               taxonomyLinks={data.taxonomyLinks}
             />
+
+            <TitleSeasonsSection data={data} />
 
             {cast.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">

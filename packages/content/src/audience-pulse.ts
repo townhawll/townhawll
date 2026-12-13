@@ -8,6 +8,7 @@ import type {
 } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
+import { findTitleSeason, canEngageWithSeason } from "./season-engagement.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
 import {
@@ -34,6 +35,7 @@ export function ratingBadge(category: RatingCategory | undefined) {
 
 const ratingInput = z.strictObject({
   titleId: canonicalIdSchema,
+  seasonId: canonicalIdSchema.optional(),
   category: z.enum(audiencePulseCategories.map(({ category }) => category)),
 });
 export type SetTitleRatingInput = z.input<typeof ratingInput>;
@@ -50,6 +52,7 @@ export interface AudiencePulse {
   dominant: AudiencePulseCategory | null;
   tiedCategories: AudiencePulseCategory[];
   viewerRating: RatingCategory | null;
+  seasonId?: string;
 }
 
 export interface ViewerTitleRating {
@@ -83,12 +86,13 @@ async function viewerRating(
   db: Pick<PrismaClient, "rating">,
   session: Session,
   titleId: string,
+  seasonKey = "",
 ) {
   const user = session?.user;
   if (user?.status !== "ACTIVE" && user?.status !== "RESTRICTED") return null;
   const rating = await db.rating.findUnique({
     where: {
-      userId_titleId: { userId: user.id, titleId },
+      userId_titleId_seasonKey: { userId: user.id, titleId, seasonKey },
       user: publicAccountWhere(),
     },
     select: { category: true },
@@ -100,10 +104,11 @@ async function distribution(
   db: Pick<PrismaClient, "rating">,
   titleId: string,
   viewerRating: RatingCategory | null,
+  seasonKey = "",
 ): Promise<AudiencePulse> {
   const groups = await db.rating.groupBy({
     by: ["category"],
-    where: { titleId },
+    where: { titleId, seasonKey },
     _count: { _all: true },
   });
   const totalVotes = groups.reduce((total, row) => total + row._count._all, 0);
@@ -125,6 +130,7 @@ async function distribution(
     : [];
   return {
     titleId,
+    ...(seasonKey && { seasonId: seasonKey }),
     totalVotes,
     categories,
     dominant: leaders.length === 1 ? leaders[0]! : null,
@@ -137,15 +143,20 @@ export async function getAudiencePulse(
   db: PrismaClient,
   rawTitleId: string,
   session: Session = null,
+  rawSeasonId?: string,
 ): Promise<AudiencePulse | null> {
   const titleId = canonicalIdSchema.parse(rawTitleId);
+  const seasonKey = canonicalIdSchema.optional().parse(rawSeasonId) ?? "";
   return db.$transaction(
     async (tx) => {
       if (!(await findPublicTitle(tx, titleId))) return null;
+      if (seasonKey && !(await findTitleSeason(tx, titleId, seasonKey)))
+        return null;
       return distribution(
         tx,
         titleId,
-        await viewerRating(tx, session, titleId),
+        await viewerRating(tx, session, titleId, seasonKey),
+        seasonKey,
       );
     },
     { isolationLevel: "RepeatableRead" },
@@ -172,6 +183,7 @@ async function writeRating(
   userId: string,
   titleId: string,
   category: RatingCategory | null,
+  seasonId?: string,
 ): Promise<AudiencePulse> {
   const limit = await takeRateLimit({
     namespace: "audience-pulse:mutation",
@@ -203,15 +215,27 @@ async function writeRating(
         "This title is unavailable.",
       );
     }
-    if (category !== null && !canEngageWithTitle(title))
+    const season = seasonId
+      ? await findTitleSeason(tx, titleId, seasonId, true)
+      : null;
+    if (seasonId && !season)
+      throw new RatingOperationError(
+        "TITLE_NOT_AVAILABLE",
+        "This season is unavailable.",
+      );
+    if (
+      category !== null &&
+      !(season ? canEngageWithSeason(title, season) : canEngageWithTitle(title))
+    )
       throw new RatingOperationError(
         "TITLE_NOT_RELEASED",
         "Ratings open when this title is released.",
       );
 
-    const where = { userId_titleId: { userId, titleId } };
+    const seasonKey = seasonId ?? "";
+    const where = { userId_titleId_seasonKey: { userId, titleId, seasonKey } };
     if (category === null) {
-      await tx.rating.deleteMany({ where: { userId, titleId } });
+      await tx.rating.deleteMany({ where: { userId, titleId, seasonKey } });
     } else {
       const current = await tx.rating.findUnique({
         where,
@@ -220,12 +244,18 @@ async function writeRating(
       if (current?.category !== category) {
         await tx.rating.upsert({
           where,
-          create: { userId, titleId, category },
+          create: {
+            userId,
+            titleId,
+            category,
+            seasonKey,
+            seasonId: seasonId ?? null,
+          },
           update: { category },
         });
       }
     }
-    return distribution(tx, titleId, category);
+    return distribution(tx, titleId, category, seasonKey);
   });
 }
 
@@ -235,15 +265,22 @@ export function setTitleRating(
   input: SetTitleRatingInput,
 ) {
   const { id } = requireVerifiedUser(session);
-  const { titleId, category } = ratingInput.parse(input);
-  return writeRating(db, id, titleId, category);
+  const { titleId, category, seasonId } = ratingInput.parse(input);
+  return writeRating(db, id, titleId, category, seasonId);
 }
 
 export function removeTitleRating(
   db: PrismaClient,
   session: Session,
   titleId: string,
+  seasonId?: string,
 ) {
   const { id } = requireVerifiedUser(session);
-  return writeRating(db, id, canonicalIdSchema.parse(titleId), null);
+  return writeRating(
+    db,
+    id,
+    canonicalIdSchema.parse(titleId),
+    null,
+    canonicalIdSchema.optional().parse(seasonId),
+  );
 }

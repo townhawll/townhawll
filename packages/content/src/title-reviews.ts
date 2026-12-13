@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { ratingBadge } from "./audience-pulse.ts";
+import { findTitleSeason, canEngageWithSeason } from "./season-engagement.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import {
   canEngageWithTitle,
@@ -27,6 +28,7 @@ export const reviewTextLimit = 1_000;
 const pageSize = 10;
 const reviewInput = z.strictObject({
   titleId: canonicalIdSchema,
+  seasonId: canonicalIdSchema.optional(),
   text: z.string().trim().min(1).max(reviewTextLimit),
   spoiler: z.boolean(),
 });
@@ -207,13 +209,14 @@ export async function getViewerTitleReview(
   db: Pick<PrismaClient, "review">,
   session: Session,
   rawTitleId: string,
+  seasonKey = "",
 ) {
   const titleId = canonicalIdSchema.parse(rawTitleId);
   const userId = viewerId(session);
   if (!userId) return null;
   return db.review.findUnique({
     where: {
-      userId_titleId: { userId, titleId },
+      userId_titleId_seasonKey: { userId, titleId, seasonKey },
       user: publicAccountWhere(),
       moderationHiddenAt: null,
       title: publicCatalogueVisibility,
@@ -227,8 +230,10 @@ export async function getTitleReviews(
   rawTitleId: string,
   session: Session = null,
   input: TitleReviewQuery = {},
+  rawSeasonId?: string,
 ) {
   const titleId = canonicalIdSchema.parse(rawTitleId);
+  const seasonKey = canonicalIdSchema.optional().parse(rawSeasonId) ?? "";
   const { page, sort, showSpoilers } = reviewQuery.parse(input);
   const userId = viewerId(session);
   const result = await db.$transaction(
@@ -240,8 +245,11 @@ export async function getTitleReviews(
         }))
       )
         return null;
+      if (seasonKey && !(await findTitleSeason(tx, titleId, seasonKey)))
+        return null;
       const where = {
         titleId,
+        seasonKey,
         ...publicReviewWhere(userId),
       } satisfies Prisma.ReviewWhereInput;
       const total = await tx.review.count({ where });
@@ -275,13 +283,13 @@ export async function getTitleReviews(
           })
         : null;
       const ownReview = userId
-        ? await getViewerTitleReview(tx, session, titleId)
+        ? await getViewerTitleReview(tx, session, titleId, seasonKey)
         : null;
       const userIds = new Set(rows.map((row) => row.userId));
       if (userId) userIds.add(userId);
       const ratings = userIds.size
         ? await tx.rating.findMany({
-            where: { titleId, userId: { in: [...userIds] } },
+            where: { titleId, seasonKey, userId: { in: [...userIds] } },
             select: { userId: true, category: true },
           })
         : [];
@@ -355,7 +363,7 @@ export async function revealTitleReview(
 
 type ReviewChange =
   | ({ action: "create" | "edit" } & z.output<typeof reviewInput>)
-  | { action: "delete"; titleId: string };
+  | { action: "delete"; titleId: string; seasonId?: string | undefined };
 
 async function writeReview(
   db: PrismaClient,
@@ -390,20 +398,29 @@ async function writeReview(
         "Finish setting up your profile to write a review.",
       );
 
-    const { titleId } = change;
+    const { titleId, seasonId } = change;
+    const seasonKey = seasonId ?? "";
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;
     const title = await tx.title.findUnique({
       where: { id: titleId, ...publicCatalogueVisibility },
       select: titleEngagementSelect,
     });
     if (!title) throw new ReviewOperationError("This title is unavailable.");
-    if (change.action !== "delete" && !canEngageWithTitle(title))
+    const season = seasonId
+      ? await findTitleSeason(tx, titleId, seasonId, true)
+      : null;
+    if (seasonId && !season)
+      throw new ReviewOperationError("This season is unavailable.");
+    if (
+      change.action !== "delete" &&
+      !(season ? canEngageWithSeason(title, season) : canEngageWithTitle(title))
+    )
       throw new ReviewOperationError(
         "Reviews open when this title is released.",
       );
 
-    const where = { userId_titleId: { userId, titleId } };
-    await tx.$queryRaw`SELECT id FROM reviews WHERE user_id = ${userId} AND title_id = ${titleId} FOR NO KEY UPDATE`;
+    const where = { userId_titleId_seasonKey: { userId, titleId, seasonKey } };
+    await tx.$queryRaw`SELECT id FROM reviews WHERE user_id = ${userId} AND title_id = ${titleId} AND season_key = ${seasonKey} FOR NO KEY UPDATE`;
     const current = await tx.review.findUnique({
       where,
       select: { ...ownSelect, moderationHiddenAt: true },
@@ -423,6 +440,8 @@ async function writeReview(
         data: {
           userId,
           titleId,
+          seasonKey,
+          seasonId: seasonId ?? null,
           text,
           spoiler,
           createdAt: now,
@@ -464,9 +483,11 @@ export function deleteTitleReview(
   db: PrismaClient,
   session: Session,
   rawTitleId: string,
+  seasonId?: string,
 ) {
   return writeReview(db, requireVerifiedUser(session).id, {
     titleId: canonicalIdSchema.parse(rawTitleId),
+    seasonId: canonicalIdSchema.optional().parse(seasonId),
     action: "delete",
   });
 }

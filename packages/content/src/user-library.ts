@@ -82,7 +82,7 @@ type EntryState = Prisma.LibraryEntryGetPayload<{
 export function libraryCardTitleSelect(userId: string) {
   return {
     ...cardSelect,
-    ratings: { where: { userId }, select: { category: true } },
+    ratings: { where: { userId, seasonKey: "" }, select: { category: true } },
   } satisfies Prisma.TitleSelect;
 }
 

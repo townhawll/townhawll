@@ -62,7 +62,7 @@ export function ArtworkZoom({
               width={1200}
               height={1800}
               unoptimized
-              className="h-auto max-h-[calc(100dvh-5rem)] w-auto max-w-full rounded-md object-contain"
+              className="h-[calc(100dvh-5rem)] w-auto max-w-full rounded-md object-contain"
               onError={() => setFailedSrc(src)}
             />
           ))}

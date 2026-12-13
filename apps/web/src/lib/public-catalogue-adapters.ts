@@ -165,32 +165,58 @@ function mapCompanies(
   return list;
 }
 
+function appendPersonCredit(
+  list: TitleDetailPerson[],
+  byPersonId: Map<string, { index: number; roles: string[] }>,
+  credit: PublicTitleDetail["credits"][number],
+  role: string | null,
+) {
+  const trimmedRole = role?.trim() || null;
+  const existing = byPersonId.get(credit.person.id);
+
+  if (existing) {
+    if (
+      trimmedRole &&
+      !existing.roles.some(
+        (item) => item.toLowerCase() === trimmedRole.toLowerCase(),
+      )
+    ) {
+      existing.roles.push(trimmedRole);
+      const target = list[existing.index];
+      if (target) {
+        target.role = existing.roles.join(" / ");
+      }
+    }
+    return;
+  }
+
+  const roles = trimmedRole ? [trimmedRole] : [];
+  byPersonId.set(credit.person.id, { index: list.length, roles });
+  list.push({
+    id: credit.id,
+    personId: credit.person.id,
+    imageUrl: credit.person.imageUrl,
+    name: credit.person.name,
+    role: roles.length > 0 ? roles.join(" / ") : null,
+  });
+}
+
 export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
   const cast: TitleDetailPerson[] = [];
   const crew: TitleDetailPerson[] = [];
+  const castByPerson = new Map<string, { index: number; roles: string[] }>();
+  const crewByPerson = new Map<string, { index: number; roles: string[] }>();
   let director: string | null = null;
 
   for (const credit of detail.credits) {
     if (credit.type === "CAST") {
-      cast.push({
-        id: credit.id,
-        personId: credit.person.id,
-        imageUrl: credit.person.imageUrl,
-        name: credit.person.name,
-        role: credit.characterName,
-      });
+      appendPersonCredit(cast, castByPerson, credit, credit.characterName);
     } else {
       const role = credit.job ?? credit.department ?? null;
       if (!director && credit.job?.trim().toLowerCase() === "director") {
         director = credit.person.name;
       }
-      crew.push({
-        id: credit.id,
-        personId: credit.person.id,
-        imageUrl: credit.person.imageUrl,
-        name: credit.person.name,
-        role,
-      });
+      appendPersonCredit(crew, crewByPerson, credit, role);
     }
   }
 
@@ -247,6 +273,15 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
       detail.movie?.runtimeMinutes ??
       detail.series?.averageEpisodeRuntime ??
       null,
+    seasons: detail.series?.seasons.map((season) => ({
+      airDate: season.airDate,
+      episodeCount: season.episodeCount,
+      id: season.id,
+      name: season.name,
+      posterUrl: season.posterUrl,
+      masterPosterUrl: season.masterPosterUrl,
+      seasonNumber: season.seasonNumber,
+    })),
     seasonsCount: detail.series?.numberOfSeasons ?? null,
     slug: detail.slug,
     statusLabel: formatStatusLabel(rawStatus),
@@ -264,5 +299,6 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
       .filter((keyword) => keyword.type === "THEME")
       .map((keyword) => keyword.name),
     title: detail.title,
+    videos: detail.videos,
   };
 }
