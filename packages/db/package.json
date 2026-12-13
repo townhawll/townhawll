@@ -22,6 +22,7 @@
       "default": "./src/media-controls.ts"
     },
     "./account-enforcement": {
+      "workerd": "./src/account-enforcement.ts",
       "browser": null,
       "default": "./src/account-enforcement.ts"
     },
@@ -30,6 +31,7 @@
       "default": "./src/user-blocking.ts"
     },
     "./notification-delivery": {
+      "workerd": "./src/notification-delivery.ts",
       "browser": null,
       "default": "./src/notification-delivery.ts"
     },

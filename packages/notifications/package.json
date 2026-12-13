@@ -13,6 +13,11 @@
     ".": {
       "browser": null,
       "default": "./src/index.ts"
+    },
+    "./jobs": {
+      "workerd": "./src/jobs.ts",
+      "browser": null,
+      "default": "./src/jobs.ts"
     }
   },
   "dependencies": {

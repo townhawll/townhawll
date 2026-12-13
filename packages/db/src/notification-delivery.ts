@@ -67,10 +67,22 @@ function toRow(input: NotificationInput) {
     }),
     ...("reportId" in input && { reportId: input.reportId }),
   };
-  const deduplicationKey = createHash("sha256")
+  const deduplicationKey = hashNotificationKey(type, actorId, references);
+  return { recipientId, type, actorId, deduplicationKey, ...references };
+}
+
+function hashNotificationKey(
+  type: NotificationInput["type"],
+  actorId: string | null,
+  references: Record<string, string | undefined>,
+) {
+  return createHash("sha256")
     .update(JSON.stringify([type, actorId, references]))
     .digest("hex");
-  return { recipientId, type, actorId, deduplicationKey, ...references };
+}
+
+export function titleReleaseDeliveryKey(titleId: string) {
+  return hashNotificationKey("TITLE_RELEASED", null, { titleId });
 }
 
 async function eligibleSocialRows(

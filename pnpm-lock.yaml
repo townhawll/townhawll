@@ -401,6 +401,9 @@ importers:
       '@townhawll/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@townhawll/notifications':
+        specifier: workspace:*
+        version: link:../../packages/notifications
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../../packages/observability

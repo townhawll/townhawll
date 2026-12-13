@@ -5,6 +5,7 @@ import {
   cardSelect,
   posterUrl,
   publicCatalogueVisibility,
+  readCatalogueRelease,
 } from "@townhawll/content/public-catalogue";
 import { publicReviewWhere } from "@townhawll/content/title-reviews";
 import { titlePath } from "@townhawll/content/title-slugs";
@@ -17,8 +18,9 @@ import {
 } from "@townhawll/profile/public-profile";
 import { z } from "zod";
 
+import { notificationCutoff } from "./retention.ts";
+
 type Session = Parameters<typeof requireUser>[0];
-const retentionMs = 30 * 24 * 60 * 60 * 1_000;
 const cursorSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   id: canonicalIdSchema,
@@ -28,10 +30,6 @@ const listSchema = z.strictObject({
   limit: z.number().int().min(1).max(50).default(20),
 });
 export type NotificationCursor = z.infer<typeof cursorSchema>;
-
-function cutoff(now: Date) {
-  return new Date(now.getTime() - retentionMs);
-}
 
 function recipientScope(session: Session, now: Date) {
   return {
@@ -54,7 +52,7 @@ function inboxWhere(
 
   return {
     ...scope,
-    createdAt: { gte: cutoff(now), lte: now },
+    createdAt: { gte: notificationCutoff(now), lte: now },
     OR: [
       {
         actor: {
@@ -115,6 +113,8 @@ const titleSelect = {
   title: true,
   slug: true,
   type: true,
+  isAnime: true,
+  primaryReleaseDate: true,
   media: cardSelect.media,
 } satisfies Prisma.TitleSelect;
 const notificationSelect = {
@@ -215,8 +215,31 @@ async function toNotification(row: NotificationRow) {
       };
     }
     case "TITLE_RELEASED": {
-      const title = row.title ? titleSummary(row.title) : null;
-      return { ...base, type: row.type, title, href: title?.href ?? null };
+      const current = row.title;
+      const release =
+        current && readCatalogueRelease(current.primaryReleaseDate, null);
+      const title = current
+        ? {
+            ...titleSummary(current),
+            slug: current.slug,
+            contentType:
+              current.isAnime && current.type !== "GAME"
+                ? ("ANIME" as const)
+                : current.type,
+            releaseDate: release?.precision === "DAY" ? release.date : null,
+          }
+        : null;
+      const premiered =
+        title?.contentType === "ANIME" || title?.contentType === "SERIES";
+      return {
+        ...base,
+        type: row.type,
+        title,
+        href: title?.href ?? null,
+        message: title
+          ? `${title.name} has ${premiered ? "premiered" : "been released"}.`
+          : null,
+      };
     }
     case "REPORT_RESOLVED":
       return {
@@ -313,23 +336,5 @@ export function clearNotifications(
 ) {
   return db.notification.deleteMany({
     where: recipientScope(session, new Date()),
-  });
-}
-
-export async function removeExpiredNotifications(
-  db: Pick<PrismaClient, "notification">,
-  limit = 500,
-  now = new Date(),
-) {
-  const take = z.number().int().min(1).max(5_000).parse(limit);
-  const createdAt = { lt: cutoff(now) };
-  const rows = await db.notification.findMany({
-    where: { createdAt },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take,
-    select: { id: true },
-  });
-  return db.notification.deleteMany({
-    where: { id: { in: rows.map(({ id }) => id) }, createdAt },
   });
 }

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.ts",
+    "notifications:run": "node --env-file=../../.env scripts/notification-maintenance.ts",
     "build": "wrangler deploy --dry-run --env=\"\" --outdir dist",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -19,6 +20,7 @@
     "@townhawll/config": "workspace:*",
     "@townhawll/content": "workspace:*",
     "@townhawll/db": "workspace:*",
+    "@townhawll/notifications": "workspace:*",
     "@townhawll/observability": "workspace:*",
     "zod": "catalog:"
   },

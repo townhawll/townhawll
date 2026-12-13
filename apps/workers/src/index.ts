@@ -16,11 +16,13 @@ import {
   publishDueCatalogueMedia,
   type MediaWorkerEnv,
 } from "./catalogue-media.ts";
+import { runNotificationMaintenance } from "./notification-jobs.ts";
 import {
   aiRecoveryCron,
   mediaCleanupCron,
   mediaDispatchCron,
   mediaReconciliationCron,
+  notificationMaintenanceCron,
 } from "./schedules.ts";
 
 export interface Env extends MediaWorkerEnv {
@@ -123,6 +125,15 @@ export function createWorker(dependencies: { fetch?: typeof fetch } = {}) {
       }
     },
     async scheduled(event: ScheduledController, env: Env): Promise<void> {
+      if (event.cron === notificationMaintenanceCron) {
+        const db = createWorkerDatabase(env.HYPERDRIVE);
+        try {
+          await runNotificationMaintenance(db, new Date(event.scheduledTime));
+        } finally {
+          await db.$disconnect();
+        }
+        return;
+      }
       if (
         event.cron === mediaCleanupCron ||
         event.cron === mediaReconciliationCron

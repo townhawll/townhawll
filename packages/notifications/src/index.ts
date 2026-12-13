@@ -9,7 +9,7 @@ export {
   listNotifications,
   markAllNotificationsRead,
   markNotificationsRead,
-  removeExpiredNotifications,
   type NotificationCursor,
   type NotificationItem,
 } from "./inbox.ts";
+export { removeExpiredNotifications } from "./retention.ts";

@@ -248,10 +248,25 @@ async function writeLibraryState(
       if (current) await tx.libraryEntry.delete({ where });
     } else if (!current) {
       await tx.libraryEntry.create({
-        data: { userId, titleId, status, owned },
+        data: {
+          userId,
+          titleId,
+          status,
+          owned,
+          statusSince: status === null ? null : now,
+        },
       });
     } else if (current.status !== status || current.owned !== owned) {
-      await tx.libraryEntry.update({ where, data: { status, owned } });
+      await tx.libraryEntry.update({
+        where,
+        data: {
+          status,
+          owned,
+          ...(current.status !== status && {
+            statusSince: status === null ? null : now,
+          }),
+        },
+      });
     }
     return stateForTitle(title, { status, owned }, now);
   });

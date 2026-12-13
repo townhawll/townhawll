@@ -76,6 +76,9 @@ describe.skipIf(!enabled)("user library", () => {
     expect(
       await setGameOwnership(db, viewer, { titleId, owned: true }),
     ).toMatchObject({ owned: true, status: null });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toBeNull();
     expect(await db.libraryEntry.count({ where })).toBe(1);
     await setGameOwnership(db, viewer, { titleId, owned: false });
     expect(await db.libraryEntry.count({ where })).toBe(0);
@@ -86,11 +89,18 @@ describe.skipIf(!enabled)("user library", () => {
     ]);
     const state = await db.libraryEntry.findFirstOrThrow({ where });
     expect(state).toMatchObject({ status: "WANT_TO_PLAY", owned: true });
+    expect(state.statusSince).toBeInstanceOf(Date);
+    await setGameOwnership(db, viewer, { titleId, owned: false });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toEqual(state.statusSince);
+    await setGameOwnership(db, viewer, { titleId, owned: true });
+    const beforeRetry = await db.libraryEntry.findFirstOrThrow({ where });
     expect(await db.libraryEntry.count({ where })).toBe(1);
     await setGameOwnership(db, viewer, { titleId, owned: true });
     expect(
       (await db.libraryEntry.findFirstOrThrow({ where })).updatedAt,
-    ).toEqual(state.updatedAt);
+    ).toEqual(beforeRetry.updatedAt);
 
     for (const status of ["PLAYING", "COMPLETED", "ABANDONED"] as const) {
       expect(
@@ -104,6 +114,9 @@ describe.skipIf(!enabled)("user library", () => {
     expect(
       await setLibraryStatus(db, viewer, { titleId, status: null }),
     ).toMatchObject({ status: null, owned: true });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toBeNull();
     await setGameOwnership(db, viewer, { titleId, owned: false });
     expect(await db.libraryEntry.count({ where })).toBe(0);
     await expect(db.libraryEntry.create({ data: where })).rejects.toThrow();

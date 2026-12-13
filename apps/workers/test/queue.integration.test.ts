@@ -37,6 +37,7 @@ import {
   mediaDispatchCron,
   mediaCleanupCron,
   mediaReconciliationCron,
+  notificationMaintenanceCron,
 } from "../src/schedules.ts";
 
 vi.mock("../../media-processor/src/download-source.js", () => ({
@@ -886,6 +887,68 @@ describe.skipIf(!enabled)(
             })
           ).revision,
         ).toBe(f.draft.revision);
+      }
+    });
+    it("delivers due title notifications and cleans up expired inbox rows on schedule", async () => {
+      const startedAt = new Date("1971-06-01T00:00:00Z");
+      const releaseDate = new Date("1971-06-15T00:00:00Z");
+      const user = await db.user.create({
+        data: {
+          email: `release-cron-${randomUUID()}@example.test`,
+          emailVerified: startedAt,
+        },
+      });
+      try {
+        const title = await db.title.create({
+          data: {
+            slug: `release-cron-${randomUUID()}`,
+            title: "Scheduled release fixture",
+            type: "GAME",
+            publicationStatus: "PUBLISHED",
+            reviewStatus: "APPROVED",
+            primaryReleaseDate: releaseDate,
+            createdAt: startedAt,
+            game: { create: {} },
+          },
+        });
+        try {
+          await db.libraryEntry.create({
+            data: {
+              userId: user.id,
+              titleId: title.id,
+              status: "WANT_TO_PLAY",
+              statusSince: startedAt,
+            },
+          });
+          const expired = await db.notification.create({
+            data: {
+              type: "TITLE_RELEASED",
+              titleId: title.id,
+              recipientId: user.id,
+              createdAt: new Date("1971-04-01T00:00:00Z"),
+            },
+          });
+          const scheduledTime = new Date("1971-06-15T00:10:00Z");
+          for (let run = 0; run < 2; run++) {
+            await harness.getWorker().scheduled({
+              cron: notificationMaintenanceCron,
+              scheduledTime,
+            });
+          }
+          const inbox = await db.notification.findMany({
+            where: { recipientId: user.id },
+          });
+          expect(inbox).toHaveLength(1);
+          expect(inbox[0]).toMatchObject({
+            type: "TITLE_RELEASED",
+            titleId: title.id,
+          });
+          expect(inbox[0]?.id).not.toBe(expired.id);
+        } finally {
+          await db.title.delete({ where: { id: title.id } });
+        }
+      } finally {
+        await db.user.delete({ where: { id: user.id } });
       }
     });
     it("runs the actual scheduled recovery handler for an unpublished intent", async () => {
