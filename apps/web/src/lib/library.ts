@@ -1,4 +1,5 @@
 import {
+  getPublicTitleInterestCount,
   getTitleLibraryState as readTitleState,
   listUserLibrary as readLibrary,
   setGameOwnership as writeGameOwnership,
@@ -21,6 +22,10 @@ import { toCatalogueTitleItem } from "@/lib/public-catalogue-adapters";
 
 export async function getTitleLibraryState(titleId: string) {
   return readTitleState(db, await auth(), titleId);
+}
+
+export function getTitleInterestCount(titleId: string) {
+  return getPublicTitleInterestCount(db, titleId);
 }
 
 export async function listUserLibrary(input?: ListUserLibraryInput) {

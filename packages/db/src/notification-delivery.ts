@@ -55,6 +55,24 @@ const notificationInput = z
 const batchInput = z.array(notificationInput).max(500);
 export type NotificationInput = z.input<typeof notificationInput>;
 
+export const notificationPreferencesSelect = {
+  notifyNewFollowers: true,
+  notifyReviewLikes: true,
+  notifyCollectionLikes: true,
+  notifyTitleReleases: true,
+  notifyReportUpdates: true,
+} as const satisfies Prisma.UserSelect;
+
+const optionalNotificationPreference: Partial<
+  Record<NotificationInput["type"], keyof typeof notificationPreferencesSelect>
+> = {
+  NEW_FOLLOWER: "notifyNewFollowers",
+  REVIEW_LIKED: "notifyReviewLikes",
+  COLLECTION_LIKED: "notifyCollectionLikes",
+  TITLE_RELEASED: "notifyTitleReleases",
+  REPORT_RESOLVED: "notifyReportUpdates",
+};
+
 function toRow(input: NotificationInput) {
   const { recipientId, type } = input;
   const actorId = "actorId" in input ? input.actorId : null;
@@ -132,6 +150,62 @@ function deliveryKey(recipientId: string, key: string) {
   return JSON.stringify([recipientId, key]);
 }
 
+async function suppressedDeliveryKeys(
+  tx: Prisma.TransactionClient,
+  rows: ReturnType<typeof toRow>[],
+) {
+  const optionalRows = rows.flatMap((row) => {
+    const preference = optionalNotificationPreference[row.type];
+    return preference ? [{ row, preference }] : [];
+  });
+  if (!optionalRows.length) return new Set<string>();
+  const users = await tx.user.findMany({
+    where: {
+      id: { in: [...new Set(optionalRows.map(({ row }) => row.recipientId))] },
+    },
+    select: {
+      id: true,
+      ...notificationPreferencesSelect,
+      titleReleaseAlertsResumedAt: true,
+    },
+  });
+  const recipients = new Map(users.map((user) => [user.id, user]));
+  const titles = new Set<string>();
+  const suppressed = new Set<string>();
+  for (const { row, preference } of optionalRows) {
+    const user = recipients.get(row.recipientId);
+    if (user?.[preference] === false) {
+      suppressed.add(deliveryKey(row.recipientId, row.deduplicationKey));
+    } else if (
+      row.type === "TITLE_RELEASED" &&
+      row.titleId &&
+      user?.titleReleaseAlertsResumedAt
+    ) {
+      titles.add(row.titleId);
+    }
+  }
+  if (!titles.size) return suppressed;
+
+  // A release that occurred before opting back in also stays suppressed if Cron missed it.
+  const releases = await tx.title.findMany({
+    where: { id: { in: [...titles] } },
+    select: { id: true, primaryReleaseDate: true },
+  });
+  const dates = new Map(
+    releases.map(({ id, primaryReleaseDate }) => [id, primaryReleaseDate]),
+  );
+  for (const { row } of optionalRows) {
+    if (row.type !== "TITLE_RELEASED" || !row.titleId) continue;
+    const date = dates.get(row.titleId);
+    const resumedAt = recipients.get(
+      row.recipientId,
+    )?.titleReleaseAlertsResumedAt;
+    if (date && resumedAt && date < resumedAt)
+      suppressed.add(deliveryKey(row.recipientId, row.deduplicationKey));
+  }
+  return suppressed;
+}
+
 export function createNotifications(
   db: PrismaClient | Prisma.TransactionClient,
   input: readonly NotificationInput[],
@@ -150,7 +224,9 @@ export function createNotifications(
 
   async function write(tx: Prisma.TransactionClient) {
     const rows = await eligibleSocialRows(tx, orderedRows);
-    if (!rows.length) return { created: [] };
+    if (!rows.length) return { created: [], suppressed: 0 };
+    const suppressed = await suppressedDeliveryKeys(tx, rows);
+    // Claim suppressed events as well so retrying them after opt-in cannot backfill the inbox.
     const claimed = await tx.notificationDelivery.createManyAndReturn({
       data: rows.map(({ recipientId, deduplicationKey }) => ({
         recipientId,
@@ -162,16 +238,20 @@ export function createNotifications(
     const accepted = new Set(
       claimed.map(({ recipientId, key }) => deliveryKey(recipientId, key)),
     );
-    const data = rows.filter(({ recipientId, deduplicationKey }) =>
-      accepted.has(deliveryKey(recipientId, deduplicationKey)),
-    );
-    if (!data.length) return { created: [] };
+    const data = rows.filter(({ recipientId, deduplicationKey }) => {
+      const key = deliveryKey(recipientId, deduplicationKey);
+      return accepted.has(key) && !suppressed.has(key);
+    });
+    const suppressedCount = claimed.length - data.length;
+    if (!data.length) return { created: [], suppressed: suppressedCount };
+    // PostgreSQL's default now() is the enclosing transaction's start time.
+    const createdAt = new Date();
     const created = await tx.notification.createManyAndReturn({
-      data,
+      data: data.map((row) => ({ ...row, createdAt })),
       skipDuplicates: true,
       select: { id: true },
     });
-    return { created };
+    return { created, suppressed: suppressedCount };
   }
 
   return "$transaction" in db ? db.$transaction(write) : write(db);

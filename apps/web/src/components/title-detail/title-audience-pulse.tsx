@@ -41,7 +41,8 @@ async function AudiencePulseContent({ data }: { data: TitleDetailData }) {
   ]);
   const user = session?.user;
   const verified = Boolean(user?.emailVerified);
-  const canRate = verified && user?.status === "ACTIVE";
+  const canRate =
+    data.engagementOpen === true && verified && user?.status === "ACTIVE";
   const canRemove =
     verified && (user?.status === "ACTIVE" || user?.status === "RESTRICTED");
   const loginHref = getLoginUrl(getCatalogueTitleHref(data.kind, data.slug));
@@ -52,6 +53,7 @@ async function AudiencePulseContent({ data }: { data: TitleDetailData }) {
       canRemove={canRemove}
       initialPulse={pulse}
       key={data.id}
+      releasePending={!data.engagementOpen}
       restricted={user?.status === "RESTRICTED"}
       signInHref={user ? undefined : loginHref}
       verifyHref={

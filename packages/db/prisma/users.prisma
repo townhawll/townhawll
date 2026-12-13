@@ -52,6 +52,13 @@ model User {
   notificationsActed        Notification[]             @relation("NotificationActor")
   notificationDeliveries    NotificationDelivery[]
 
+  notifyNewFollowers          Boolean   @default(true) @map("notify_new_followers")
+  notifyReviewLikes           Boolean   @default(true) @map("notify_review_likes")
+  notifyCollectionLikes       Boolean   @default(true) @map("notify_collection_likes")
+  notifyTitleReleases         Boolean   @default(true) @map("notify_title_releases")
+  notifyReportUpdates         Boolean   @default(true) @map("notify_report_updates")
+  titleReleaseAlertsResumedAt DateTime? @map("title_release_alerts_resumed_at")
+
   moderationActionsIssued  ModerationAction[] @relation("ModerationActor")
   moderationTargetActions  ModerationAction[] @relation("ModerationTargetUser")
   moderationContentActions ModerationAction[] @relation("ModerationAffectedUser")

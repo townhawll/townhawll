@@ -36,6 +36,7 @@ export function TitleReviewsView({
   canWrite,
   canDelete,
   restricted,
+  releasePending,
   signInHref,
   verifyHref,
   onboardingHref,
@@ -47,6 +48,7 @@ export function TitleReviewsView({
   canWrite: boolean;
   canDelete: boolean;
   restricted?: boolean;
+  releasePending?: boolean;
   signInHref?: string | undefined;
   verifyHref?: string | undefined;
   onboardingHref?: string | undefined;
@@ -256,7 +258,11 @@ export function TitleReviewsView({
           </>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            {signInHref || verifyHref || onboardingHref ? (
+            {releasePending ? (
+              <p className="text-sm text-foreground-secondary">
+                Reviews open when this title is released.
+              </p>
+            ) : signInHref || verifyHref || onboardingHref ? (
               <Link
                 className={buttonVariants({ size: "sm", variant: "secondary" })}
                 href={signInHref ?? verifyHref ?? onboardingHref!}

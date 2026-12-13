@@ -10,6 +10,10 @@ import { z } from "zod";
 
 import { canonicalIdSchema } from "./contracts.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
+import {
+  canEngageWithTitle,
+  titleEngagementSelect,
+} from "./public-catalogue-policy.ts";
 
 export const audiencePulseCategories = [
   { category: "TOP_OF_THE_LINE", label: "Top of the Line", colour: "#008CFF" },
@@ -57,7 +61,8 @@ export class RatingOperationError extends Error {
   override name = "RatingOperationError";
 
   constructor(
-    readonly code: "TITLE_NOT_AVAILABLE" | "RATE_LIMITED",
+    readonly code:
+      "TITLE_NOT_AVAILABLE" | "TITLE_NOT_RELEASED" | "RATE_LIMITED",
     message: string,
     readonly retryAfterSeconds?: number,
   ) {
@@ -70,7 +75,7 @@ type Session = Parameters<typeof requireVerifiedUser>[0];
 function findPublicTitle(db: Pick<PrismaClient, "title">, titleId: string) {
   return db.title.findUnique({
     where: { id: titleId, ...publicCatalogueVisibility },
-    select: { id: true },
+    select: titleEngagementSelect,
   });
 }
 
@@ -191,12 +196,18 @@ async function writeRating(
 
     // Catalogue lifecycle changes take an exclusive lock on this title.
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;
-    if (!(await findPublicTitle(tx, titleId))) {
+    const title = await findPublicTitle(tx, titleId);
+    if (!title) {
       throw new RatingOperationError(
         "TITLE_NOT_AVAILABLE",
         "This title is unavailable.",
       );
     }
+    if (category !== null && !canEngageWithTitle(title))
+      throw new RatingOperationError(
+        "TITLE_NOT_RELEASED",
+        "Ratings open when this title is released.",
+      );
 
     const where = { userId_titleId: { userId, titleId } };
     if (category === null) {

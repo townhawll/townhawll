@@ -328,6 +328,9 @@ importers:
       '@townhawll/email':
         specifier: workspace:*
         version: link:../../packages/email
+      '@townhawll/notifications':
+        specifier: workspace:*
+        version: link:../../packages/notifications
       '@townhawll/observability':
         specifier: workspace:*
         version: link:../../packages/observability

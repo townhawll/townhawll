@@ -5,6 +5,7 @@ import type {
 
 export interface TitleDetailPerson {
   id: string;
+  personId: string;
   imageUrl?: string | null | undefined;
   name: string;
   role?: string | null | undefined;
@@ -35,12 +36,14 @@ export interface TitleDetailData {
   hasTrailer?: boolean | undefined;
   id: string;
   isReleased?: boolean | undefined;
+  engagementOpen?: boolean;
   kind: CatalogueMediaKind;
   language?: string | null | undefined;
   originalTitle?: string | null | undefined;
   overview?: string | null | undefined;
   platforms?: readonly string[] | undefined;
   posterUrl?: string | null | undefined;
+  masterPosterUrl?: string | null;
   productionCompanies?: readonly TitleDetailCompany[] | undefined;
   publishers?: readonly TitleDetailCompany[] | undefined;
   relatedTitles?: readonly CatalogueTitleItem[] | undefined;
@@ -51,5 +54,6 @@ export interface TitleDetailData {
   slug: string;
   statusLabel?: string | null | undefined;
   themes?: readonly string[] | undefined;
+  taxonomyLinks?: readonly { name: string; href: string }[];
   title: string;
 }

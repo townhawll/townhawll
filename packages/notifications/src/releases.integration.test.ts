@@ -11,7 +11,11 @@ import {
   vi,
 } from "vitest";
 
-import { clearNotifications, listNotifications } from "./index.ts";
+import {
+  clearNotifications,
+  listNotifications,
+  updateNotificationPreferences,
+} from "./index.ts";
 import { processTitleReleaseNotifications } from "./jobs.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
@@ -258,6 +262,56 @@ describe.skipIf(!enabled)("release notifications PostgreSQL", () => {
         where: { recipientId: viewer.user.id },
       }),
     ).toBe(1);
+  });
+
+  it("honors release opt-outs and never backfills a release that occurred before opting back in", async () => {
+    const [disabled, resumed, game, nextGame] = await Promise.all([
+      member(),
+      member(),
+      title(),
+      title({ primaryReleaseDate: new Date("2038-04-11") }),
+    ]);
+    for (const viewer of [disabled, resumed]) {
+      await updateNotificationPreferences(
+        db,
+        viewer,
+        { notifyTitleReleases: false },
+        previously,
+      );
+      await track(viewer.user.id, game.id);
+      await track(viewer.user.id, nextGame.id);
+    }
+    const resumeTime = new Date("2038-04-10T12:00:00Z");
+    await updateNotificationPreferences(
+      db,
+      resumed,
+      { notifyTitleReleases: true },
+      resumeTime,
+    );
+    await processTitleReleaseNotifications(db, { now: resumeTime });
+    expect(
+      await db.notificationDelivery.count({
+        where: { recipientId: { in: [disabled.user.id, resumed.user.id] } },
+      }),
+    ).toBe(2);
+    expect(await deliveries()).toEqual([]);
+    await updateNotificationPreferences(
+      db,
+      disabled,
+      { notifyTitleReleases: true },
+      resumeTime,
+    );
+    await processTitleReleaseNotifications(db, {
+      now: new Date("2038-04-11T09:00:00Z"),
+    });
+    const rows = await deliveries();
+    expect(rows.map(({ titleId }) => titleId)).toEqual([
+      nextGame.id,
+      nextGame.id,
+    ]);
+    expect(rows.map(({ recipientId }) => recipientId).sort()).toEqual(
+      [disabled.user.id, resumed.user.id].sort(),
+    );
   });
 
   it("retries a failed recipient batch without replaying a batch that already committed", async () => {

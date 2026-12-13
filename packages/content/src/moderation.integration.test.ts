@@ -142,6 +142,7 @@ async function fixture() {
   const title = await db.title.create({
     data: {
       title: "Moderation fixture",
+      primaryReleaseDate: new Date("2000-01-01"),
       slug: `moderation-${marker}`,
       type: "GAME",
       game: { create: {} },

@@ -29,7 +29,9 @@ const listSchema = z.strictObject({
   cursor: cursorSchema.optional(),
   limit: z.number().int().min(1).max(50).default(20),
 });
+const displayedIdsSchema = z.array(canonicalIdSchema).max(100);
 export type NotificationCursor = z.infer<typeof cursorSchema>;
+export type NotificationListInput = z.input<typeof listSchema>;
 
 function recipientScope(session: Session, now: Date) {
   return {
@@ -267,7 +269,7 @@ export type NotificationItem = Awaited<ReturnType<typeof toNotification>>;
 export async function listNotifications(
   db: Pick<PrismaClient, "$transaction">,
   session: Session,
-  input: z.input<typeof listSchema> = {},
+  input: NotificationListInput = {},
   now = new Date(),
 ) {
   const { cursor, limit } = listSchema.parse(input);
@@ -312,20 +314,9 @@ export function markNotificationsRead(
   rawIds: readonly string[],
   now = new Date(),
 ) {
-  const ids = z.array(canonicalIdSchema).max(100).parse(rawIds);
+  const ids = displayedIdsSchema.parse(rawIds);
   return db.notification.updateMany({
     where: { ...inboxWhere(session, now), id: { in: ids }, readAt: null },
-    data: { readAt: now },
-  });
-}
-
-export function markAllNotificationsRead(
-  db: Pick<PrismaClient, "notification">,
-  session: Session,
-  now = new Date(),
-) {
-  return db.notification.updateMany({
-    where: { ...inboxWhere(session, now), readAt: null },
     data: { readAt: now },
   });
 }
@@ -333,8 +324,9 @@ export function markAllNotificationsRead(
 export function clearNotifications(
   db: Pick<PrismaClient, "notification">,
   session: Session,
+  now = new Date(),
 ) {
   return db.notification.deleteMany({
-    where: recipientScope(session, new Date()),
+    where: { ...recipientScope(session, now), createdAt: { lte: now } },
   });
 }

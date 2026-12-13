@@ -169,6 +169,56 @@ function stateForTitle(
 
 export type TitleLibraryState = ReturnType<typeof stateForTitle>;
 
+export async function getPublicTitleInterestCount(
+  db: Pick<PrismaClient, "title">,
+  titleId: string,
+  now = new Date(),
+) {
+  const title = await db.title.findUnique({
+    where: {
+      ...publicCatalogueVisibility,
+      id: canonicalIdSchema.parse(titleId),
+    },
+    select: {
+      ...libraryTitleSelect,
+      game: { select: { releaseStatus: true } },
+      _count: {
+        select: {
+          libraryEntries: {
+            where: {
+              OR: [
+                { status: "WANT_TO_PLAY", title: { type: "GAME" } },
+                {
+                  status: "INTERESTED_IN",
+                  title: { type: { in: ["MOVIE", "SERIES"] } },
+                },
+              ],
+              user: {
+                ...publicAccountWhere(now),
+                emailVerified: { not: null },
+                profile: { activityPublic: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!title) return null;
+  if (title.type !== "GAME")
+    return allowedStatuses(title, now).includes("INTERESTED_IN")
+      ? title._count.libraryEntries
+      : null;
+  const release = releaseState(title, now);
+  const gameReleaseStatus = title.game?.releaseStatus ?? "UNKNOWN";
+  const isUpcomingGame =
+    release !== "RELEASED" &&
+    (gameReleaseStatus === "UPCOMING" ||
+      gameReleaseStatus === "DELAYED" ||
+      (gameReleaseStatus === "UNKNOWN" && release === "UNRELEASED"));
+  return isUpcomingGame ? title._count.libraryEntries : null;
+}
+
 export async function getTitleLibraryState(
   db: Pick<PrismaClient, "title">,
   session: Session,

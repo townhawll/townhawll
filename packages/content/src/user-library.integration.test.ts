@@ -3,6 +3,7 @@ import type { Prisma } from "@townhawll/db/runtime-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  getPublicTitleInterestCount,
   getTitleLibraryState,
   listUserLibrary,
   setGameOwnership,
@@ -60,6 +61,71 @@ describe.skipIf(!enabled)("user library", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("counts current public interest for upcoming titles without exposing private activity", async () => {
+    const [viewer, privateViewer, bannedViewer, upcoming, movie] =
+      await Promise.all([
+        account(),
+        account(),
+        account(),
+        game({ game: { create: { releaseStatus: "UPCOMING" } } }),
+        title({
+          title: "Planned movie",
+          slug: `interest-${randomUUID()}`,
+          type: "MOVIE",
+          movie: { create: { status: "PLANNED" } },
+        }),
+      ]);
+    const userIds = [
+      viewer.user.id,
+      privateViewer.user.id,
+      bannedViewer.user.id,
+    ];
+    try {
+      await db.profile.createMany({
+        data: userIds.map((userId) => ({
+          userId,
+          activityPublic: userId !== privateViewer.user.id,
+        })),
+      });
+      await db.user.update({
+        where: { id: bannedViewer.user.id },
+        data: { status: "BANNED" },
+      });
+      await db.libraryEntry.createMany({
+        data: userIds.map((userId) => ({
+          userId,
+          titleId: movie.id,
+          status: "INTERESTED_IN",
+        })),
+      });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBe(1);
+      await setLibraryStatus(db, viewer, { titleId: movie.id, status: null });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBe(0);
+      await setGameOwnership(db, viewer, { titleId: upcoming.id, owned: true });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBe(0);
+      await setLibraryStatus(db, viewer, {
+        titleId: upcoming.id,
+        status: "WANT_TO_PLAY",
+      });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBe(1);
+      await db.title.update({
+        where: { id: movie.id },
+        data: { publicationStatus: "DRAFT" },
+      });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBeNull();
+      await db.gameMetadata.update({
+        where: { titleId: upcoming.id },
+        data: { releaseStatus: "RELEASED" },
+      });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBeNull();
+    } finally {
+      await db.user.deleteMany({ where: { id: { in: userIds } } });
+      await db.title.deleteMany({
+        where: { id: { in: [upcoming.id, movie.id] } },
+      });
+    }
   });
 
   it("preserves independent game tracking and ownership under retries and concurrent edits", async () => {

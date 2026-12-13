@@ -60,6 +60,7 @@ async function title(overrides: Partial<Prisma.TitleCreateInput> = {}) {
       type: "GAME",
       publicationStatus: "PUBLISHED",
       reviewStatus: "APPROVED",
+      primaryReleaseDate: new Date("2000-01-01"),
       ...(overrides.type === undefined && { game: { create: {} } }),
       ...overrides,
     },

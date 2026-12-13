@@ -7,9 +7,15 @@ export {
   clearNotifications,
   countUnreadNotifications,
   listNotifications,
-  markAllNotificationsRead,
   markNotificationsRead,
   type NotificationCursor,
   type NotificationItem,
+  type NotificationListInput,
 } from "./inbox.ts";
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+  type NotificationPreferences,
+  type NotificationPreferencesUpdate,
+} from "./preferences.ts";
 export { removeExpiredNotifications } from "./retention.ts";

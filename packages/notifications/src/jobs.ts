@@ -49,6 +49,7 @@ export async function processTitleReleaseNotifications(
     titlesProcessed: 0,
     recipientsProcessed: 0,
     notificationsCreated: 0,
+    notificationsSuppressed: 0,
     duplicatesSkipped: 0,
   };
   let after: { id: string; date: Date } | undefined;
@@ -134,7 +135,7 @@ export async function processTitleReleaseNotifications(
               where: { ...where, userId: { in: ids } },
               select: { userId: true },
             });
-            const { created } = await createNotifications(
+            const { created, suppressed } = await createNotifications(
               tx,
               recipients.map(({ userId }) => ({
                 type: "TITLE_RELEASED",
@@ -147,6 +148,7 @@ export async function processTitleReleaseNotifications(
               hasMore: candidates.length === recipientBatchSize,
               recipients: recipients.length,
               created: created.length,
+              suppressed,
             };
           },
           { isolationLevel: "ReadCommitted" },
@@ -154,7 +156,9 @@ export async function processTitleReleaseNotifications(
         if (!batch) break;
         stats.recipientsProcessed += batch.recipients;
         stats.notificationsCreated += batch.created;
-        stats.duplicatesSkipped += batch.recipients - batch.created;
+        stats.notificationsSuppressed += batch.suppressed;
+        stats.duplicatesSkipped +=
+          batch.recipients - batch.created - batch.suppressed;
         if (!batch.hasMore) break;
         afterRecipient = batch.last;
       }

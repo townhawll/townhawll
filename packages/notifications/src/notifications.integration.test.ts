@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@townhawll/db/runtime-client";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -6,10 +7,11 @@ import {
   countUnreadNotifications,
   createNotification,
   createNotifications,
+  getNotificationPreferences,
   listNotifications,
-  markAllNotificationsRead,
   markNotificationsRead,
   removeExpiredNotifications,
+  updateNotificationPreferences,
 } from "./index.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
@@ -170,7 +172,7 @@ describe.skipIf(!enabled)("notifications PostgreSQL", () => {
     expect(await markNotificationsRead(db, outsider, ids, now)).toEqual({
       count: 0,
     });
-    expect(await clearNotifications(db, outsider)).toEqual({ count: 0 });
+    expect(await clearNotifications(db, outsider, now)).toEqual({ count: 0 });
     expect(await markNotificationsRead(db, recipient, [ids[0]], now)).toEqual({
       count: 1,
     });
@@ -178,7 +180,14 @@ describe.skipIf(!enabled)("notifications PostgreSQL", () => {
       count: 0,
     });
     expect(await countUnreadNotifications(db, recipient, now)).toBe(1);
-    expect(await markAllNotificationsRead(db, recipient, now)).toEqual({
+    expect(
+      await markNotificationsRead(
+        db,
+        recipient,
+        second.items.map(({ id }) => id),
+        now,
+      ),
+    ).toEqual({
       count: 1,
     });
     expect(await countUnreadNotifications(db, recipient, now)).toBe(0);
@@ -193,12 +202,90 @@ describe.skipIf(!enabled)("notifications PostgreSQL", () => {
     });
     expect(await countUnreadNotifications(db, recipient, now)).toBe(0);
     expect((await listNotifications(db, recipient, {}, now)).items).toEqual([]);
-    expect(await clearNotifications(db, recipient)).toEqual({ count: 0 });
+    expect(await clearNotifications(db, recipient, now)).toEqual({ count: 0 });
     await db.user.update({
       where: { id: recipientId },
       data: { status: "ACTIVE" },
     });
-    expect(await clearNotifications(db, recipient)).toEqual({ count: 2 });
+    expect(await clearNotifications(db, recipient, now)).toEqual({ count: 2 });
+  });
+
+  it("marks only displayed IDs and preserves alerts newer than the clear cutoff", async () => {
+    const [recipient, outsider, game, nextGame, laterGame] = await Promise.all([
+      member(),
+      member(),
+      title(),
+      title(),
+      title(),
+    ]);
+    const recipientId = recipient.user.id;
+    const cutoff = new Date("2030-06-15T12:00:00Z");
+    const later = new Date(cutoff.getTime() + 1);
+    const existing = await createNotification(
+      db,
+      release(recipientId, game.id),
+    );
+    if (!existing) throw new Error("Expected existing notification.");
+    await db.notification.update({
+      where: { id: existing.id },
+      data: { createdAt: cutoff },
+    });
+    const page = await listNotifications(db, recipient, { limit: 1 }, cutoff);
+    const unread = await createNotification(
+      db,
+      release(recipientId, nextGame.id),
+    );
+    if (!unread) throw new Error("Expected the newly arrived notification.");
+    await db.notification.update({
+      where: { id: unread.id },
+      data: { createdAt: cutoff },
+    });
+    const [marked, delivered] = await Promise.all([
+      markNotificationsRead(
+        db,
+        recipient,
+        page.items.map(({ id }) => id),
+        cutoff,
+      ),
+      createNotification(db, release(recipientId, laterGame.id)).then(
+        async (row) => {
+          if (!row) throw new Error("Expected a concurrent notification.");
+          await db.notification.update({
+            where: { id: row.id },
+            data: { createdAt: later },
+          });
+          return row;
+        },
+      ),
+    ]);
+    expect(marked).toEqual({ count: 1 });
+    expect(await countUnreadNotifications(db, recipient, later)).toBe(2);
+    await expect(clearNotifications(db, outsider, cutoff)).resolves.toEqual({
+      count: 0,
+    });
+    const [cleared, arriving] = await Promise.all([
+      clearNotifications(db, recipient, cutoff),
+      db.notification.create({
+        data: {
+          recipientId,
+          type: "TITLE_RELEASED",
+          titleId: nextGame.id,
+          createdAt: later,
+        },
+      }),
+    ]);
+    expect(cleared).toEqual({ count: 2 });
+    const remaining = (await listNotifications(db, recipient, {}, later)).items;
+    expect(remaining).toHaveLength(2);
+    expect(remaining.find(({ id }) => id === arriving.id)?.readAt).toBeNull();
+    expect(remaining.find(({ id }) => id === delivered.id)).toMatchObject({
+      title: { id: laterGame.id },
+      readAt: null,
+    });
+    expect(await countUnreadNotifications(db, recipient, later)).toBe(2);
+    expect(
+      await createNotification(db, release(recipientId, game.id)),
+    ).toBeNull();
   });
 
   it("excludes inaccessible references and blocked actors from pages and unread counts", async () => {
@@ -265,7 +352,14 @@ describe.skipIf(!enabled)("notifications PostgreSQL", () => {
     expect(
       await createNotification(db, follower(recipientId, actorId)),
     ).toBeNull();
-    expect(await markAllNotificationsRead(db, recipient)).toEqual({ count: 1 });
+    const visible = await listNotifications(db, recipient);
+    expect(
+      await markNotificationsRead(
+        db,
+        recipient,
+        visible.items.map(({ id }) => id),
+      ),
+    ).toEqual({ count: 1 });
     expect(
       (await listNotifications(db, recipient)).items.map(({ type }) => type),
     ).toEqual(["TITLE_RELEASED"]);
@@ -273,6 +367,185 @@ describe.skipIf(!enabled)("notifications PostgreSQL", () => {
     await db.user.delete({ where: { id: actorId } });
     expect((await listNotifications(db, recipient)).items).toEqual([]);
     expect(await db.notification.count({ where: { recipientId } })).toBe(5);
+  });
+
+  it("validates default and individual preferences against the live account", async () => {
+    const [recipient, outsider] = await Promise.all([member(), member()]);
+    const defaults = {
+      notifyNewFollowers: true,
+      notifyReviewLikes: true,
+      notifyCollectionLikes: true,
+      notifyTitleReleases: true,
+      notifyReportUpdates: true,
+    };
+    expect(await getNotificationPreferences(db, recipient)).toEqual(defaults);
+    expect(() => getNotificationPreferences(db, null)).toThrow(
+      /Authentication/,
+    );
+    expect(() => updateNotificationPreferences(db, null, {})).toThrow(
+      /Authentication/,
+    );
+    const injection = {
+      notifyNewFollowers: false,
+      recipientId: outsider.user.id,
+    };
+    const safetyOverride = {
+      notifyNewFollowers: false,
+      notifyAccountWarnings: false,
+    };
+    for (const invalid of [injection, safetyOverride]) {
+      expect(() =>
+        updateNotificationPreferences(db, recipient, invalid),
+      ).toThrow();
+    }
+    await db.user.update({
+      where: { id: recipient.user.id },
+      data: { status: "RESTRICTED" },
+    });
+    expect(
+      await updateNotificationPreferences(db, recipient, {
+        notifyReviewLikes: false,
+      }),
+    ).toEqual({
+      ...defaults,
+      notifyReviewLikes: false,
+    });
+    expect(await getNotificationPreferences(db, outsider)).toEqual(defaults);
+    await db.user.update({
+      where: { id: recipient.user.id },
+      data: { status: "BANNED" },
+    });
+    await expect(
+      getNotificationPreferences(db, recipient),
+    ).rejects.toMatchObject({ name: "AccountUnavailableError" });
+    await expect(
+      updateNotificationPreferences(db, recipient, { notifyReviewLikes: true }),
+    ).rejects.toMatchObject({ name: "AccountUnavailableError" });
+  });
+
+  it("suppresses optional events in a mixed batch and retains both safety messages and durable receipts", async () => {
+    const [recipient, actor, other, game] = await Promise.all([
+      member(),
+      member(),
+      member(),
+      title(),
+    ]);
+    const recipientId = recipient.user.id;
+    const actorId = actor.user.id;
+    const [review, collection, report, warning] = await Promise.all([
+      db.review.create({
+        data: { titleId: game.id, userId: recipientId, text: "Review fixture" },
+      }),
+      db.collection.create({
+        data: {
+          ownerId: recipientId,
+          name: "Collection fixture",
+          slug: randomUUID(),
+          visibility: "PUBLIC",
+        },
+      }),
+      db.report.create({
+        data: {
+          reporterId: recipientId,
+          targetType: "PROFILE",
+          targetId: actorId,
+          targetUserId: actorId,
+          reason: "SPAM",
+          status: "RESOLVED",
+          resolvedById: actorId,
+          resolvedAt: new Date(),
+        },
+      }),
+      db.moderationAction.create({
+        data: {
+          type: "WARN",
+          actorId,
+          targetId: recipientId,
+          targetUserId: recipientId,
+          reason: "Warning fixture",
+        },
+      }),
+    ]);
+    const existing = await createNotification(
+      db,
+      follower(recipientId, other.user.id),
+    );
+    const off = {
+      notifyNewFollowers: false,
+      notifyReviewLikes: false,
+      notifyCollectionLikes: false,
+      notifyTitleReleases: false,
+      notifyReportUpdates: false,
+    };
+    await updateNotificationPreferences(db, recipient, off);
+    const optional = [
+      follower(recipientId, actorId),
+      { type: "REVIEW_LIKED", recipientId, actorId, reviewId: review.id },
+      {
+        type: "COLLECTION_LIKED",
+        recipientId,
+        actorId,
+        collectionId: collection.id,
+      },
+      release(recipientId, game.id),
+      { type: "REPORT_RESOLVED", recipientId, reportId: report.id },
+    ] as const;
+    let preferenceReads = 0;
+    const result = await db.$transaction((tx) => {
+      const user = new Proxy(tx.user, {
+        get(target, key): unknown {
+          if (key !== "findMany") return Reflect.get(target, key);
+          return (args: Prisma.UserFindManyArgs) => {
+            preferenceReads++;
+            return target.findMany(args);
+          };
+        },
+      });
+      const observed = new Proxy(tx, {
+        has(target, key) {
+          return key !== "$transaction" && Reflect.has(target, key);
+        },
+        get(target, key): unknown {
+          return key === "user" ? user : Reflect.get(target, key);
+        },
+      });
+      return createNotifications(observed, [
+        ...optional,
+        {
+          type: "ACCOUNT_WARNING",
+          recipientId,
+          moderationActionId: warning.id,
+        },
+        follower(other.user.id, actorId),
+      ]);
+    });
+    expect(preferenceReads).toBe(1);
+    expect(result.created).toHaveLength(2);
+    expect(result.suppressed).toBe(5);
+    expect(
+      await db.notificationDelivery.count({ where: { recipientId } }),
+    ).toBe(7);
+    const inbox = (await listNotifications(db, recipient)).items;
+    expect(inbox.map(({ type }) => type).sort()).toEqual([
+      "ACCOUNT_WARNING",
+      "NEW_FOLLOWER",
+    ]);
+    expect(inbox.some(({ id }) => id === existing?.id)).toBe(true);
+    expect(await countUnreadNotifications(db, other)).toBe(1);
+    expect(await clearNotifications(db, recipient)).toEqual({ count: 2 });
+    expect(await getNotificationPreferences(db, recipient)).toEqual(off);
+    await updateNotificationPreferences(db, recipient, {
+      notifyNewFollowers: true,
+      notifyReviewLikes: true,
+      notifyCollectionLikes: true,
+      notifyTitleReleases: true,
+      notifyReportUpdates: true,
+    });
+    expect(await createNotifications(db, optional)).toEqual({
+      created: [],
+      suppressed: 0,
+    });
+    expect(await countUnreadNotifications(db, recipient)).toBe(0);
   });
 
   it("discloses only recipient-safe moderation data and preserves receipts after clearing", async () => {

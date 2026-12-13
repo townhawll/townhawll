@@ -5,6 +5,7 @@ import type {
 
 import type { CatalogueTitleItem } from "@/components/catalogue";
 import { inferIsTitleReleased } from "@/components/library/library-helpers";
+import { encodeCategoryFilterValue } from "@/components/browse/browse-helpers";
 import type {
   TitleDetailCompany,
   TitleDetailData,
@@ -173,6 +174,7 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     if (credit.type === "CAST") {
       cast.push({
         id: credit.id,
+        personId: credit.person.id,
         imageUrl: credit.person.imageUrl,
         name: credit.person.name,
         role: credit.characterName,
@@ -184,6 +186,7 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
       }
       crew.push({
         id: credit.id,
+        personId: credit.person.id,
         imageUrl: credit.person.imageUrl,
         name: credit.person.name,
         role,
@@ -222,13 +225,15 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     genres: detail.genres.map((genre) => genre.name),
     hasTrailer: detail.hasTrailer,
     id: detail.id,
+    engagementOpen: detail.engagementOpen,
     isReleased: inferIsTitleReleased(detail.releaseDate),
     kind: detail.kind,
     language: formatLanguageCode(languageCode),
     originalTitle: detail.originalTitle,
     overview: detail.overview,
     platforms: detail.platforms.map((platform) => platform.name),
-    posterUrl: detail.posterUrl ?? detail.artworkUrl,
+    posterUrl: detail.artworkUrl ?? detail.posterUrl,
+    masterPosterUrl: detail.posterUrl,
     productionCompanies: mapCompanies(detail.companies, [
       "PRODUCTION_COMPANY",
       "STUDIO",
@@ -245,6 +250,16 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     seasonsCount: detail.series?.numberOfSeasons ?? null,
     slug: detail.slug,
     statusLabel: formatStatusLabel(rawStatus),
+    taxonomyLinks: [
+      ...detail.genres.map(({ name, slug }) => ({
+        name,
+        href: `/browse?${new URLSearchParams({ type: "all", genre: slug })}`,
+      })),
+      ...detail.keywords.map(({ name, slug, type }) => ({
+        name,
+        href: `/browse?${new URLSearchParams({ type: "all", category: encodeCategoryFilterValue(type, slug) })}`,
+      })),
+    ],
     themes: detail.keywords
       .filter((keyword) => keyword.type === "THEME")
       .map((keyword) => keyword.name),

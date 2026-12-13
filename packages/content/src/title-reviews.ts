@@ -17,6 +17,10 @@ import { z } from "zod";
 
 import { ratingBadge } from "./audience-pulse.ts";
 import { canonicalIdSchema } from "./contracts.ts";
+import {
+  canEngageWithTitle,
+  titleEngagementSelect,
+} from "./public-catalogue-policy.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
 
 export const reviewTextLimit = 1_000;
@@ -388,13 +392,15 @@ async function writeReview(
 
     const { titleId } = change;
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR SHARE`;
-    if (
-      !(await tx.title.findUnique({
-        where: { id: titleId, ...publicCatalogueVisibility },
-        select: { id: true },
-      }))
-    )
-      throw new ReviewOperationError("This title is unavailable.");
+    const title = await tx.title.findUnique({
+      where: { id: titleId, ...publicCatalogueVisibility },
+      select: titleEngagementSelect,
+    });
+    if (!title) throw new ReviewOperationError("This title is unavailable.");
+    if (change.action !== "delete" && !canEngageWithTitle(title))
+      throw new ReviewOperationError(
+        "Reviews open when this title is released.",
+      );
 
     const where = { userId_titleId: { userId, titleId } };
     await tx.$queryRaw`SELECT id FROM reviews WHERE user_id = ${userId} AND title_id = ${titleId} FOR NO KEY UPDATE`;

@@ -46,13 +46,9 @@ export function TitleDetailPage({
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-9">
             <TitleOverviewSection
-              genres={data.genres}
               overview={data.overview}
-              themes={data.themes}
+              taxonomyLinks={data.taxonomyLinks}
             />
-
-            <TitleAudiencePulse data={data} />
-            <TitleReviews data={data} query={reviewQuery} />
 
             {cast.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">
@@ -73,6 +69,9 @@ export function TitleDetailPage({
                 />
               </div>
             ) : null}
+
+            <TitleAudiencePulse data={data} />
+            <TitleReviews data={data} query={reviewQuery} />
 
             {relatedTitles.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">

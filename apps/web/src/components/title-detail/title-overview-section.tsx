@@ -1,22 +1,26 @@
+import Link from "next/link";
+
 import { SectionBlock } from "./section-block";
 
 export function TaxonomyChipList({
   items,
-  label = "Genres and themes",
+  label = "Genres and categories",
 }: {
-  items: readonly string[];
+  items: readonly { name: string; href: string }[];
   label?: string;
 }) {
   if (items.length === 0) return null;
 
   return (
     <ul aria-label={label} className="flex flex-wrap gap-2">
-      {items.map((tag) => (
-        <li
-          className="rounded-sm bg-surface-2 px-2.5 py-1 text-xs font-medium text-foreground-secondary"
-          key={tag}
-        >
-          {tag}
+      {items.map(({ name, href }) => (
+        <li key={href}>
+          <Link
+            href={href}
+            className="inline-flex rounded-sm bg-surface-2 px-2.5 py-1 text-xs font-medium text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
+          >
+            {name}
+          </Link>
         </li>
       ))}
     </ul>
@@ -24,18 +28,15 @@ export function TaxonomyChipList({
 }
 
 export function TitleOverviewSection({
-  genres,
   overview,
-  themes,
+  taxonomyLinks = [],
 }: {
-  genres?: readonly string[] | undefined;
   overview?: string | null | undefined;
-  themes?: readonly string[] | undefined;
+  taxonomyLinks?: readonly { name: string; href: string }[] | undefined;
 }) {
   const trimmedOverview = overview?.trim() || null;
-  const taxonomyTags = [...new Set([...(genres ?? []), ...(themes ?? [])])];
 
-  if (!trimmedOverview && taxonomyTags.length === 0) {
+  if (!trimmedOverview && taxonomyLinks.length === 0) {
     return (
       <SectionBlock heading="Overview" headingId="title-overview-heading">
         <p className="text-sm text-foreground-muted">
@@ -53,7 +54,7 @@ export function TitleOverviewSection({
             {trimmedOverview}
           </p>
         ) : null}
-        <TaxonomyChipList items={taxonomyTags} />
+        <TaxonomyChipList items={taxonomyLinks} />
       </div>
     </SectionBlock>
   );

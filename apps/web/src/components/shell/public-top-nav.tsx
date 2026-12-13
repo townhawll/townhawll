@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
+import { NotificationPopover } from "@/components/notifications/notification-popover";
 import {
   GlobalSearchDialog,
   PRODUCTION_SUPPORTED_FILTERS,
@@ -237,7 +238,10 @@ export function PublicTopNav({
           ) : null}
 
           {user ? (
-            <PublicAccountMenu user={user} />
+            <>
+              <NotificationPopover key={user.email} pathname={pathname} />
+              <PublicAccountMenu user={user} />
+            </>
           ) : (
             <div className="flex items-center gap-2">
               {PUBLIC_NAV_ACTIONS.signIn.enabled ? (

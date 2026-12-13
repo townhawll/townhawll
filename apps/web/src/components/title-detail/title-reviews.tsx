@@ -74,7 +74,10 @@ async function ReviewsContent({
   const user = session?.user;
   const verified = Boolean(user?.emailVerified);
   const canWrite = Boolean(
-    reviews.viewer && verified && user?.status === "ACTIVE",
+    data.engagementOpen &&
+    reviews.viewer &&
+    verified &&
+    user?.status === "ACTIVE",
   );
   const canDelete =
     verified && (user?.status === "ACTIVE" || user?.status === "RESTRICTED");
@@ -91,6 +94,7 @@ async function ReviewsContent({
           : undefined
       }
       reviews={reviews}
+      releasePending={!data.engagementOpen}
       restricted={user?.status === "RESTRICTED"}
       signInHref={user ? undefined : getLoginUrl(href)}
       textLimit={reviewTextLimit}

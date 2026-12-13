@@ -1,10 +1,34 @@
 import { Badge, cn } from "@townhawll/ui";
+import { Flame } from "lucide-react";
 import Image from "next/image";
+import { Suspense } from "react";
 
 import { getCatalogueKindLabel, TitleArtwork } from "@/components/catalogue";
+import { ArtworkZoom } from "@/components/catalogue/artwork-zoom";
+import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
+import { getTitleInterestCount } from "@/lib/library";
 import { TitleActionPanel, TitleTrailerButton } from "./title-action-panel";
 import { buildTitleHeroMetaItems } from "./title-detail-format";
 import type { TitleDetailData, TitleDetailFact } from "./title-detail-types";
+
+async function TitleInterestBadge({
+  titleId,
+  className,
+}: {
+  titleId: string;
+  className?: string;
+}) {
+  const count = await getTitleInterestCount(titleId).catch(() => null);
+  if (count === null) return null;
+  return (
+    <div className={cn("flex justify-end", className)}>
+      <p className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-white tabular-nums">
+        <Flame aria-hidden="true" className="size-3.5 text-orange-300" />
+        <span>{count.toLocaleString("en")} interested</span>
+      </p>
+    </div>
+  );
+}
 
 export function TitleMetaGrid({
   className,
@@ -105,6 +129,16 @@ export function TitleHero({
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-background via-background/65 via-40% to-transparent"
           />
 
+          <Suspense>
+            <TitleInterestBadge
+              titleId={data.id}
+              className={cn(
+                "pointer-events-none absolute inset-x-0 top-3 z-20 sm:top-5",
+                PUBLIC_CONTAINER_CLASS,
+              )}
+            />
+          </Suspense>
+
           {data.hasTrailer ? (
             <div className="relative z-10 flex h-full items-center justify-center">
               <TitleTrailerButton />
@@ -119,18 +153,28 @@ export function TitleHero({
           hasBackdrop ? "-mt-24 sm:-mt-32 lg:-mt-36" : "pt-2 md:pt-4",
         )}
       >
+        {!hasBackdrop ? (
+          <Suspense>
+            <TitleInterestBadge titleId={data.id} className="mb-4" />
+          </Suspense>
+        ) : null}
         <div className="flex flex-col gap-6 border-b border-border-subtle pb-8 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
           <div className="flex min-w-0 flex-1 flex-col gap-5 sm:flex-row sm:items-end sm:gap-6">
             <div className="w-28 shrink-0 sm:w-36 md:w-44 lg:w-48">
-              <TitleArtwork
-                alt={`${data.title} poster`}
-                aspectRatio="portrait"
-                className="shadow-overlay ring-1 ring-white/10"
-                kind={data.kind}
-                priority
-                sizes="(max-width: 640px) 112px, (max-width: 1024px) 144px, 192px"
-                src={data.posterUrl}
-              />
+              <ArtworkZoom
+                src={data.masterPosterUrl}
+                label={`${data.title} poster`}
+              >
+                <TitleArtwork
+                  alt={`${data.title} poster`}
+                  aspectRatio="portrait"
+                  className="shadow-overlay ring-1 ring-white/10"
+                  kind={data.kind}
+                  priority
+                  sizes="(max-width: 640px) 112px, (max-width: 1024px) 144px, 192px"
+                  src={data.posterUrl}
+                />
+              </ArtworkZoom>
             </div>
 
             <div className="min-w-0 flex-1 pb-0.5">
