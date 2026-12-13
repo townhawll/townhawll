@@ -1357,14 +1357,23 @@ export function createEditorialRepository(database: Database) {
       if (!row.importedTitleId) return resolvedView(row);
       const title = await database.title.findUniqueOrThrow({
         where: { id: row.importedTitleId },
-        select: { id: true, title: true, slug: true, deletedAt: true },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          deletedAt: true,
+          publicationStatus: true,
+        },
       });
-      const { deletedAt, ...identity } = title;
+      const { deletedAt, publicationStatus, ...identity } = title;
       return {
         ...view(row),
         importedTitle: {
           ...identity,
           ...(deletedAt && { deleted: true as const }),
+          ...(publicationStatus === "PUBLISHED" && {
+            published: true as const,
+          }),
         },
       };
     },

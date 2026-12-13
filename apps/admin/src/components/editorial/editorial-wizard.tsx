@@ -69,11 +69,13 @@ type Receipt = Pick<
   biographies?: EditorialDocument["biographies"];
   biographyReviews?: EditorialDocument["biographyReviews"];
 };
-async function mutate<T>(body: object): Promise<T> {
-  const response = await fetch("/api/content/drafts", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+async function requestContent<T>(endpoint: string, body?: object): Promise<T> {
+  const response = await fetch(endpoint, {
+    ...(body && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
     cache: "no-store",
   });
   const result: unknown = await response.json().catch(() => null);
@@ -93,12 +95,18 @@ async function mutate<T>(body: object): Promise<T> {
   if (!("data" in result)) throw new Error("Incomplete response.");
   return result.data as T;
 }
+function mutate<T>(body: object) {
+  return requestContent<T>("/api/content/drafts", body);
+}
+
 export function EditorialWizard({
   initial,
+  canPublish = false,
   initialTaxonomy = EMPTY_TAXONOMY,
   watchProviderOptions = [],
 }: Readonly<{
   initial: EditorialDraft;
+  canPublish?: boolean;
   initialTaxonomy?: TaxonomySnapshot;
   watchProviderOptions?: readonly WatchProviderOption[];
 }>) {
@@ -616,15 +624,49 @@ export function EditorialWizard({
     ...invalid.map((i) => editorialIssueStep(i.path)),
     ...(review?.errors.map((i) => editorialIssueStep(i.path)) ?? []),
   ]);
-  if (draft.importedTitle)
+  const importedTitle = draft.importedTitle;
+  if (importedTitle) {
+    async function publishTitle(
+      title: NonNullable<EditorialDraft["importedTitle"]>,
+    ) {
+      const endpoint = `/api/content/catalogue/${encodeURIComponent(title.id)}`;
+      const saved = await requestContent<{
+        revision: string;
+        publicationStatus: string;
+      }>(endpoint);
+      if (saved.publicationStatus !== "PUBLISHED") {
+        await requestContent(endpoint, {
+          action: "publish",
+          revision: saved.revision,
+          confirmed: true,
+        });
+      }
+      setDraft((current) => ({
+        ...current,
+        importedTitle: { ...title, published: true },
+      }));
+    }
+
     return (
       <div className="mx-auto w-full max-w-3xl space-y-4 p-6">
-        <h1 className="text-xl font-semibold">{draft.importedTitle.title}</h1>
-        <p role="status">Saved to the catalogue as an unpublished draft.</p>
-        <p className="text-sm text-foreground-muted">
-          Catalogue slug <code>{draft.importedTitle.slug}</code>
+        <h1 className="text-xl font-semibold">{importedTitle.title}</h1>
+        <p role="status">
+          {importedTitle.published
+            ? "Published to the public catalogue."
+            : "Saved to the catalogue as an unpublished draft."}
         </p>
-        <MediaProcessingStatus draftId={draft.id} request={mutate} />
+        <p className="text-sm text-foreground-muted">
+          Catalogue slug <code>{importedTitle.slug}</code>
+        </p>
+        <MediaProcessingStatus
+          draftId={draft.id}
+          request={mutate}
+          onPublish={
+            canPublish && !importedTitle.published
+              ? () => publishTitle(importedTitle)
+              : undefined
+          }
+        />
         <Button
           variant="secondary"
           onClick={() => {
@@ -636,6 +678,7 @@ export function EditorialWizard({
         </Button>
       </div>
     );
+  }
   return (
     <div className={cn(styles.editor, "mx-auto w-full max-w-[78rem]")}>
       <header className="mb-6 border-b border-border-subtle pb-5">

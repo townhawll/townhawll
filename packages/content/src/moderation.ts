@@ -111,32 +111,62 @@ export class ModerationOperationError extends Error {
 
 const identity = {
   id: true,
-  profile: { select: { username: true, displayName: true } },
+  profile: {
+    select: { username: true, displayName: true, avatarUrl: true },
+  },
 } as const;
 const reportContext = {
   reporter: { select: identity },
-  targetUser: { select: { ...identity, status: true } },
+  targetUser: {
+    select: {
+      id: true,
+      status: true,
+      profile: {
+        select: {
+          username: true,
+          displayName: true,
+          avatarUrl: true,
+          bio: true,
+        },
+      },
+    },
+  },
   review: {
     select: {
       id: true,
       text: true,
+      spoiler: true,
+      createdAt: true,
       titleId: true,
       userId: true,
       moderationHiddenAt: true,
+      user: { select: identity },
+      title: { select: { id: true, title: true, slug: true, type: true } },
     },
   },
   collection: {
     select: {
       id: true,
       name: true,
+      description: true,
+      slug: true,
       ownerId: true,
       visibility: true,
       deletedAt: true,
       moderationHiddenAt: true,
+      owner: { select: identity },
+      _count: { select: { items: true } },
     },
   },
   title: {
-    select: { id: true, title: true, publicationStatus: true, deletedAt: true },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      type: true,
+      publicationStatus: true,
+      deletedAt: true,
+    },
   },
 } satisfies Prisma.ReportInclude;
 

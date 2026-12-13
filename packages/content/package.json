@@ -10,6 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./admin-dashboard": {
+      "browser": null,
+      "default": "./src/admin-dashboard.ts"
+    },
+    "./admin-dashboard-format": "./src/admin-dashboard-format.ts",
     "./catalogue-operations": {
       "browser": null,
       "default": "./src/catalogue-operations.ts"

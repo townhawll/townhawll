@@ -28,13 +28,13 @@ export function AdminSidebar({
           collapsed
             ? "justify-center px-2"
             : onToggleCollapsed
-              ? "justify-between gap-2 px-3"
-              : "px-5",
+              ? "justify-between gap-2 px-4"
+              : "px-5 pr-12",
         )}
       >
         {!collapsed && (
           <Link
-            className="rounded-sm text-sm font-semibold tracking-tight text-foreground"
+            className="truncate rounded-sm text-sm font-semibold tracking-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             href="/dashboard"
             {...(onNavigate ? { onClick: onNavigate } : {})}
           >
@@ -46,7 +46,7 @@ export function AdminSidebar({
             aria-controls="desktop-admin-sidebar"
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="size-10 shrink-0 px-0"
+            className="size-9 shrink-0 px-0"
             onClick={onToggleCollapsed}
             size="sm"
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -63,15 +63,10 @@ export function AdminSidebar({
       <Separator />
       <div
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto py-5",
+          "min-h-0 flex-1 overflow-y-auto py-4",
           collapsed ? "px-2" : "px-3",
         )}
       >
-        {!collapsed && (
-          <p className="mb-2 px-3 text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted">
-            Workspace
-          </p>
-        )}
         <AdminNav
           collapsed={collapsed}
           permissions={permissions}
@@ -79,7 +74,7 @@ export function AdminSidebar({
         />
       </div>
       {!collapsed && (
-        <div className="shrink-0 border-t border-border-subtle p-4">
+        <div className="shrink-0 border-t border-border-subtle px-4 py-3">
           <Badge className="max-w-full truncate" variant="neutral">
             {getStaffRoleSummary(roles)}
           </Badge>

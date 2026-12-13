@@ -102,9 +102,9 @@ export function CastCrewRow({ heading, headingId, people }: CastCrewRowProps) {
           >
             <Avatar
               alt=""
-              className="size-20 rounded-full text-5xl text-foreground-secondary sm:size-24 sm:text-6xl"
+              className="h-28 w-20 rounded-lg text-4xl text-foreground-secondary ring-1 ring-white/10 sm:h-32 sm:w-24 sm:text-5xl"
               fallback={person.name}
-              imageClassName="object-[50%_20%]"
+              imageClassName="object-top"
               src={person.imageUrl ?? null}
             />
             <p className="mt-2.5 line-clamp-2 text-xs font-medium leading-snug text-foreground group-hover:underline sm:text-sm">

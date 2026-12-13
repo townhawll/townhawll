@@ -14,7 +14,7 @@ export default async function EditorialDraftPage({
   params,
 }: Readonly<{ params: Promise<{ draftId: string }> }>) {
   const { draftId } = await params;
-  await requireCurrentPermission(
+  const staff = await requireCurrentPermission(
     PERMISSION.CONTENT_CREATE,
     `/content/drafts/${draftId}`,
   );
@@ -35,6 +35,7 @@ export default async function EditorialDraftPage({
   );
   return (
     <EditorialWizard
+      canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
       initialTaxonomy={await taxonomyManagement.vocabulary()}
       initial={draft}
       watchProviderOptions={watchProviderOptions}

@@ -383,7 +383,13 @@ export interface EditorialDraft {
   createdAt: string;
   updatedAt: string;
   document: EditorialDocument;
-  importedTitle?: { id: string; title: string; slug: string; deleted?: true };
+  importedTitle?: {
+    id: string;
+    title: string;
+    slug: string;
+    deleted?: true;
+    published?: true;
+  };
 }
 export interface EditorialDraftSummary {
   id: string;

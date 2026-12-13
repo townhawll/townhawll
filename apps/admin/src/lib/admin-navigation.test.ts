@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import {
   ADMIN_NAVIGATION,
   getVisibleAdminNavigation,
+  getVisibleAdminNavigationSections,
   type AdminNavigationItem,
 } from "./admin-navigation";
 
@@ -14,7 +15,7 @@ const icon = ADMIN_NAVIGATION[0].icon;
 const testNavigation = [
   ADMIN_NAVIGATION[0],
   {
-    group: "Test",
+    group: "Content Management",
     href: "/content-test",
     icon,
     label: "Content test",
@@ -24,7 +25,7 @@ const testNavigation = [
     },
   },
   {
-    group: "Test",
+    group: "Community",
     href: "/moderation-test",
     icon,
     label: "Moderation test",
@@ -97,7 +98,7 @@ test("staff management navigation requires staff read access", () => {
   for (const role of ["ADMIN", "OWNER"] as const) {
     expect(
       labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
-    ).toContain("Staff & roles");
+    ).toContain("Staff & Roles");
   }
   for (const role of [
     "CONTENT_EDITOR",
@@ -106,8 +107,27 @@ test("staff management navigation requires staff read access", () => {
   ] as const) {
     expect(
       labels(getVisibleAdminNavigation(getEffectivePermissions([role]))),
-    ).not.toContain("Staff & roles");
+    ).not.toContain("Staff & Roles");
   }
+});
+
+test("sections omit groups with no accessible items", () => {
+  const editorSections = getVisibleAdminNavigationSections(
+    getEffectivePermissions(["CONTENT_EDITOR"]),
+  );
+  expect(editorSections.map((section) => section.group)).toStrictEqual([
+    "Overview",
+    "Content Management",
+  ]);
+
+  const techSections = getVisibleAdminNavigationSections(
+    getEffectivePermissions(["TECHNICAL_ADMIN"]),
+  );
+  expect(techSections.map((section) => section.group)).toStrictEqual([
+    "Overview",
+    "Content Management",
+    "System",
+  ]);
 });
 
 test("moderation navigation requires moderation read access", () => {

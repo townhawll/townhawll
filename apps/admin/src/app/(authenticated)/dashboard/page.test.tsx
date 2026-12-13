@@ -1,23 +1,15 @@
 import { getEffectivePermissions } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
-import { listActivity } from "@townhawll/audit/activity";
-import type { catalogueAdmin } from "@townhawll/content/catalogue-admin";
-import { catalogueOperationsSummary } from "@townhawll/content/catalogue-operations";
+import { loadAdminDashboard } from "@townhawll/content/admin-dashboard";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
+
 import { requireCurrentStaff } from "@/lib/current-staff";
 import DashboardPage from "./page";
 
 vi.mock("@/lib/current-staff", () => ({ requireCurrentStaff: vi.fn() }));
-vi.mock("@townhawll/audit/activity", () => ({ listActivity: vi.fn() }));
-const { counts } = vi.hoisted(() => ({
-  counts: vi.fn<typeof catalogueAdmin.counts>(),
-}));
-vi.mock("@townhawll/content/catalogue-admin", () => ({
-  catalogueAdmin: { counts },
-}));
-vi.mock("@townhawll/content/catalogue-operations", () => ({
-  catalogueOperationsSummary: vi.fn(),
+vi.mock("@townhawll/content/admin-dashboard", () => ({
+  loadAdminDashboard: vi.fn(),
 }));
 
 function staffWith(...roles: StaffContext["roles"]) {
@@ -34,66 +26,153 @@ function staffWith(...roles: StaffContext["roles"]) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  counts.mockResolvedValue([
-    { type: "MOVIE", publicationStatus: "PUBLISHED", count: 12 },
-  ]);
-  vi.mocked(listActivity).mockResolvedValue({
-    events: [],
-    filters: { q: "", sort: "newest", page: 1 },
-    pages: 1,
-    page: 1,
-    total: 0,
-  });
-  vi.mocked(catalogueOperationsSummary).mockResolvedValue({
-    imports: {},
-    pendingMedia: 3,
-    processingMedia: 1,
-    failedMedia: 2,
-    failedSubmissions: 1,
-    dispatchDue: 1,
-    deliveryExhausted: 0,
-    interrupted: 0,
-    switches: [
+});
+
+it("renders overview metrics, charts, enforcement, and human-readable audit activity for OWNER", async () => {
+  staffWith("OWNER");
+  vi.mocked(loadAdminDashboard).mockResolvedValue({
+    range: "7d",
+    rangeLabel: "Last 7 days",
+    metrics: [
+      { id: "users", label: "Registered Users", total: 42, newInRange: 5 },
       {
-        key: "PROCESSING",
-        paused: true,
-        revision: 1,
-        environmentEnabled: true,
+        id: "titles",
+        label: "Published Titles",
+        total: 15,
+        newInRange: 2,
+        href: "/content/catalogue?status=PUBLISHED",
       },
     ],
+    userGrowth: {
+      points: [{ date: "2026-12-14", label: "Dec 14", users: 5 }],
+      totalInRange: 5,
+    },
+    communityActivity: {
+      points: [
+        {
+          date: "2026-12-14",
+          label: "Dec 14",
+          ratings: 10,
+          reviews: 3,
+          collections: 1,
+          follows: 4,
+        },
+      ],
+      totalsInRange: { ratings: 10, reviews: 3, collections: 1, follows: 4 },
+    },
+    catalogueDistribution: {
+      totalPublished: 15,
+      buckets: [
+        {
+          key: "GAME",
+          label: "Games",
+          count: 3,
+          color: "#8b5cf6",
+          href: "/content/catalogue?type=GAME&status=PUBLISHED",
+        },
+        {
+          key: "MOVIE",
+          label: "Movies",
+          count: 12,
+          color: "#3b82f6",
+          href: "/content/catalogue?type=MOVIE&status=PUBLISHED",
+        },
+      ],
+    },
+    needsAttention: [
+      {
+        id: "pending-reports",
+        label: "Pending moderation reports",
+        description: "Reports awaiting staff triage",
+        count: 4,
+        href: "/moderation/reports?status=PENDING",
+        severity: "danger",
+      },
+    ],
+    enforcement: { restrictions: 1, temporaryBans: 2, permanentBans: 0 },
+    activity: {
+      error: false,
+      items: [
+        {
+          id: "evt-1",
+          actorLabel: "Alex",
+          actionLabel: "Issued account warning",
+          targetLabel: "User · user-123",
+          relativeTime: "5m ago",
+          utcTimestamp: "2026-12-14 00:00 UTC",
+          result: "success",
+        },
+      ],
+    },
+    maintenanceNotices: ["Catalogue processing is currently paused."],
   });
-});
 
-it("uses the shared queries for catalogue counts, audit activity and operation warnings", async () => {
-  staffWith("OWNER");
-  const html = renderToStaticMarkup(await DashboardPage());
-  expect(html).toContain("12 published movies");
-  expect(html).toContain("No audit events yet.");
-  expect(html).toContain("Processing media");
-  expect(html).toContain("processing paused.");
-  expect(listActivity).toHaveBeenCalledWith(
-    expect.objectContaining({ userId: "dashboard-fixture" }),
-    {},
-    "recent",
+  const html = renderToStaticMarkup(
+    await DashboardPage({ searchParams: Promise.resolve({ range: "7d" }) }),
   );
+  expect(loadAdminDashboard).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: "dashboard-fixture" }),
+    "7d",
+  );
+  expect(html).toContain("Overview");
+  expect(html).toContain("Last 7 days");
+  expect(html).toContain("Registered Users");
+  expect(html).toContain("Published Titles");
+  expect(html).toContain("User Growth");
+  expect(html).toContain("Community Activity");
+  expect(html).toContain("Catalogue Distribution");
+  expect(html).toContain("Needs Attention");
+  expect(html).toContain("Account Enforcement");
+  expect(html).toContain("Issued account warning");
+  expect(html).toContain("Catalogue processing is currently paused.");
 });
 
-it("skips restricted queries and links for editorial-only staff", async () => {
+it("hides unauthorized sections when dashboard returns only permitted data", async () => {
   staffWith("CONTENT_EDITOR");
-  const html = renderToStaticMarkup(await DashboardPage());
-  expect(html).toContain("12 published movies");
+  vi.mocked(loadAdminDashboard).mockResolvedValue({
+    range: "30d",
+    rangeLabel: "Last 30 days",
+    metrics: [
+      {
+        id: "titles",
+        label: "Published Titles",
+        total: 15,
+        newInRange: 2,
+        href: "/content/catalogue?status=PUBLISHED",
+      },
+    ],
+    userGrowth: null,
+    communityActivity: null,
+    catalogueDistribution: null,
+    needsAttention: [],
+    enforcement: null,
+    activity: null,
+    maintenanceNotices: [],
+  });
+
+  const html = renderToStaticMarkup(await DashboardPage({}));
+  expect(html).toContain("Published Titles");
+  expect(html).not.toContain("Registered Users");
+  expect(html).not.toContain("Account Enforcement");
   expect(html).not.toContain("/system/audit");
   expect(html).not.toContain("/operations/jobs");
-  expect(listActivity).not.toHaveBeenCalled();
-  expect(catalogueOperationsSummary).not.toHaveBeenCalled();
 });
 
-it("keeps other sections available if a summary fails", async () => {
+it("renders graceful fallback when audit activity fails", async () => {
   staffWith("OWNER");
-  vi.mocked(listActivity).mockRejectedValue(new Error("fixture-only details"));
-  const html = renderToStaticMarkup(await DashboardPage());
+  vi.mocked(loadAdminDashboard).mockResolvedValue({
+    range: "30d",
+    rangeLabel: "Last 30 days",
+    metrics: [],
+    userGrowth: null,
+    communityActivity: null,
+    catalogueDistribution: null,
+    needsAttention: [],
+    enforcement: null,
+    activity: { error: true, items: [] },
+    maintenanceNotices: [],
+  });
+
+  const html = renderToStaticMarkup(await DashboardPage({}));
   expect(html).toContain("Recent activity is temporarily unavailable.");
-  expect(html).not.toContain("fixture-only details");
-  expect(html).toContain("12 published movies");
-  expect(html).toContain("Processing media");
 });
