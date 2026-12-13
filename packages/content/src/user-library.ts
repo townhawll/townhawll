@@ -169,6 +169,56 @@ function stateForTitle(
 
 export type TitleLibraryState = ReturnType<typeof stateForTitle>;
 
+export async function getPublicTitleInterestCount(
+  db: Pick<PrismaClient, "title">,
+  titleId: string,
+  now = new Date(),
+) {
+  const title = await db.title.findUnique({
+    where: {
+      ...publicCatalogueVisibility,
+      id: canonicalIdSchema.parse(titleId),
+    },
+    select: {
+      ...libraryTitleSelect,
+      game: { select: { releaseStatus: true } },
+      _count: {
+        select: {
+          libraryEntries: {
+            where: {
+              OR: [
+                { status: "WANT_TO_PLAY", title: { type: "GAME" } },
+                {
+                  status: "INTERESTED_IN",
+                  title: { type: { in: ["MOVIE", "SERIES"] } },
+                },
+              ],
+              user: {
+                ...publicAccountWhere(now),
+                emailVerified: { not: null },
+                profile: { activityPublic: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!title) return null;
+  if (title.type !== "GAME")
+    return allowedStatuses(title, now).includes("INTERESTED_IN")
+      ? title._count.libraryEntries
+      : null;
+  const release = releaseState(title, now);
+  const gameReleaseStatus = title.game?.releaseStatus ?? "UNKNOWN";
+  const isUpcomingGame =
+    release !== "RELEASED" &&
+    (gameReleaseStatus === "UPCOMING" ||
+      gameReleaseStatus === "DELAYED" ||
+      (gameReleaseStatus === "UNKNOWN" && release === "UNRELEASED"));
+  return isUpcomingGame ? title._count.libraryEntries : null;
+}
+
 export async function getTitleLibraryState(
   db: Pick<PrismaClient, "title">,
   session: Session,
@@ -248,10 +298,25 @@ async function writeLibraryState(
       if (current) await tx.libraryEntry.delete({ where });
     } else if (!current) {
       await tx.libraryEntry.create({
-        data: { userId, titleId, status, owned },
+        data: {
+          userId,
+          titleId,
+          status,
+          owned,
+          statusSince: status === null ? null : now,
+        },
       });
     } else if (current.status !== status || current.owned !== owned) {
-      await tx.libraryEntry.update({ where, data: { status, owned } });
+      await tx.libraryEntry.update({
+        where,
+        data: {
+          status,
+          owned,
+          ...(current.status !== status && {
+            statusSince: status === null ? null : now,
+          }),
+        },
+      });
     }
     return stateForTitle(title, { status, owned }, now);
   });

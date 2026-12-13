@@ -29,6 +29,10 @@ import { CollectionPagination } from "@/components/collections/collection-list-l
 import { ReportMenu } from "@/components/reporting/report-dialog";
 import { UserBlockDialog } from "@/components/profile/user-block-dialog";
 import { ProfileActivityView } from "@/components/profile/profile-activity-view";
+import {
+  FollowButton,
+  FollowListDialog,
+} from "@/components/profile/profile-follows";
 
 const getProfile = cache(async (username: string) => {
   const session = await getCurrentSession();
@@ -155,6 +159,10 @@ async function ProfileContent({
           )
       : null;
   const base = getPublicProfilePath(profile.username);
+  const followViewer = session?.user
+    ? { userId: session.user.id }
+    : { signInHref: getLoginUrl(base) };
+  const followCounts = activity.follow.counts;
   const privateActivity =
     activity.access === "private" || !activity.activityPublic;
 
@@ -206,18 +214,26 @@ async function ProfileContent({
                   </Link>
                 </div>
               ) : (
-                <ReportMenu
-                  target={{ targetType: "PROFILE", targetId: profile.userId }}
-                  signInHref={session?.user ? undefined : getLoginUrl(base)}
-                >
-                  {session?.user?.emailVerified &&
-                    session.user.id !== profile.userId && (
-                      <UserBlockDialog
-                        userId={profile.userId}
-                        displayName={profile.displayName}
-                      />
-                    )}
-                </ReportMenu>
+                <div className="flex items-start gap-1.5">
+                  <FollowButton
+                    key={`${profile.userId}:${activity.follow.viewerFollowing}`}
+                    userId={profile.userId}
+                    following={activity.follow.viewerFollowing}
+                    viewer={followViewer}
+                  />
+                  <ReportMenu
+                    target={{ targetType: "PROFILE", targetId: profile.userId }}
+                    signInHref={session?.user ? undefined : getLoginUrl(base)}
+                  >
+                    {session?.user?.emailVerified &&
+                      session.user.id !== profile.userId && (
+                        <UserBlockDialog
+                          userId={profile.userId}
+                          displayName={profile.displayName}
+                        />
+                      )}
+                  </ReportMenu>
+                </div>
               )}
             </div>
 
@@ -230,6 +246,19 @@ async function ProfileContent({
             <p className="mt-2 text-xs text-foreground-secondary">
               Member since {formatJoinedDate(profile.joinedAt)}
             </p>
+            {followCounts && (
+              <div className="mt-2 flex flex-wrap items-center gap-1">
+                {(["followers", "following"] as const).map((direction) => (
+                  <FollowListDialog
+                    key={direction}
+                    direction={direction}
+                    count={followCounts[direction]}
+                    userId={profile.userId}
+                    viewer={followViewer}
+                  />
+                ))}
+              </div>
+            )}
             {activity.access === "visible" && (
               <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs sm:mt-4 sm:gap-x-8">
                 {(

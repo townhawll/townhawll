@@ -244,6 +244,7 @@ describe.skipIf(!enabled)(
     it("merges genres using the same atomic service without affecting keywords", async () => {
       const source = await create("genres"),
         destination = await create("genres"),
+        keyword = await create("keywords"),
         title = await db.title.create({
           data: {
             type: "MOVIE",
@@ -255,14 +256,14 @@ describe.skipIf(!enabled)(
                 { genreId: destination.databaseId },
               ],
             },
+            keywords: { create: { keywordId: keyword.databaseId } },
           },
         });
       const preview = await repo.previewMerge(
-          "genres",
-          source.databaseId,
-          destination.databaseId,
-        ),
-        keywordCount = await db.keyword.count();
+        "genres",
+        source.databaseId,
+        destination.databaseId,
+      );
       await repo.mutate(
         admin,
         {
@@ -281,7 +282,13 @@ describe.skipIf(!enabled)(
       expect(await db.titleGenre.count({ where: { titleId: title.id } })).toBe(
         1,
       );
-      expect(await db.keyword.count()).toBe(keywordCount);
+      expect(await fresh(keyword)).toEqual(keyword);
+      expect(
+        await db.titleKeyword.findMany({
+          where: { titleId: title.id },
+          select: { keywordId: true },
+        }),
+      ).toEqual([{ keywordId: keyword.databaseId }]);
       expect((await fresh(source)).mergedIntoId).toBe(destination.databaseId);
     });
     it("serializes concurrent edits and prevents name/alias collisions", async () => {

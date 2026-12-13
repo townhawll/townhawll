@@ -49,6 +49,7 @@ model Report {
   collection     Collection?        @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   title          Title?             @relation(fields: [titleId], references: [id], onDelete: SetNull)
   resolvedBy     User?              @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  notifications  Notification[]
 
   @@index([status, createdAt, id])
   @@index([targetType, targetId, status])
@@ -95,6 +96,7 @@ model ModerationAction {
   collection       Collection?          @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   report           Report?              @relation(fields: [reportId], references: [id], onDelete: SetNull)
   revokedBy        User?                @relation("ModerationRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  notifications    Notification[]
 
   @@index([targetUserId, type, revokedAt, expiresAt])
   @@index([affectedUserId, createdAt, id])

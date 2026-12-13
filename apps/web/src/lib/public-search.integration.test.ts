@@ -364,7 +364,8 @@ describe.skipIf(!enabled)("public discovery", () => {
   });
 
   it("searches aliases, credited people and public profiles without matching private records or wildcards", async () => {
-    const { searchPublic } = await import("./public-search.ts");
+    const { searchPublic, runPublicSearchBundle } =
+      await import("./public-search.ts");
     const marker = randomUUID();
     const movie = await db.title.create({
       data: {
@@ -421,6 +422,17 @@ describe.skipIf(!enabled)("public discovery", () => {
     expect(result.people).toMatchObject([
       { name: `Actor ${marker}`, imageUrl: null },
     ]);
+    const { findPublicPersonDetail } =
+      await import("@townhawll/content/public-catalogue");
+    const [credit] = result.people;
+    if (!credit) throw new Error("Expected a credited person.");
+    expect(
+      (await runPublicSearchBundle(marker, "people")).people,
+    ).toMatchObject([{ id: credit.id, href: `/people/${credit.id}` }]);
+    expect(await findPublicPersonDetail(db, credit.id)).toMatchObject({
+      name: `Actor ${marker}`,
+      titles: [{ title: { id: movie.id } }],
+    });
     expect(result.users.map(({ displayName }) => displayName).sort()).toEqual([
       `ACTIVE ${marker}`,
       `RESTRICTED ${marker}`,

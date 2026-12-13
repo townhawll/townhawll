@@ -3,6 +3,7 @@ import {
   requireVerifiedUser,
 } from "@townhawll/auth/guards";
 import { takeRateLimit } from "@townhawll/cache";
+import { createNotification } from "@townhawll/db/notification-delivery";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
 import {
   hasBlockingRelationship,
@@ -95,6 +96,7 @@ async function withEngagementTarget<T>(
     tx: Prisma.TransactionClient,
     userId: string,
     input: CollectionEngagementInput,
+    target: { ownerId: string | null; source: "COMMUNITY" | "EDITORIAL" },
   ) => Promise<T>,
 ) {
   const actor = requireVerifiedUser(session);
@@ -120,7 +122,7 @@ async function withEngagementTarget<T>(
     await tx.$queryRaw`SELECT id FROM collections WHERE id = ${input.collectionId} FOR SHARE`;
     const target = await tx.collection.findUnique({
       where: { id: input.collectionId, ...shareableCollectionWhere() },
-      select: { ownerId: true },
+      select: { ownerId: true, source: true },
     });
     if (!target) throw collectionNotFound();
     if (target.ownerId === userId)
@@ -133,7 +135,7 @@ async function withEngagementTarget<T>(
       if (await hasBlockingRelationship(tx, userId, target.ownerId))
         throw collectionNotFound();
     }
-    return write(tx, userId, input);
+    return write(tx, userId, input, target);
   });
 }
 
@@ -147,14 +149,21 @@ export function setCollectionLike(
     session,
     input,
     "like",
-    async (tx, userId, { collectionId, enabled }) => {
+    async (tx, userId, { collectionId, enabled }, target) => {
       const where = { userId, collectionId };
-      if (enabled)
-        await tx.collectionLike.createMany({
+      if (enabled) {
+        const { count } = await tx.collectionLike.createMany({
           data: where,
           skipDuplicates: true,
         });
-      else await tx.collectionLike.deleteMany({ where });
+        if (count === 1 && target.source === "COMMUNITY" && target.ownerId)
+          await createNotification(tx, {
+            type: "COLLECTION_LIKED",
+            recipientId: target.ownerId,
+            actorId: userId,
+            collectionId,
+          });
+      } else await tx.collectionLike.deleteMany({ where });
       return {
         liked: enabled,
         likeCount: await tx.collectionLike.count({ where: { collectionId } }),

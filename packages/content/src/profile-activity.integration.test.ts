@@ -99,10 +99,14 @@ describe.skipIf(!enabled)("public profile PostgreSQL", () => {
     for (const tab of ["overview", "library", "ratings", "reviews"] as const) {
       expect(await getProfileActivity(db, userId, null, { tab })).toEqual({
         access: "private",
+        follow: { counts: null, viewerFollowing: false },
       });
       expect(
         await getProfileActivity(db, userId, stranger.session, { tab }),
-      ).toEqual({ access: "private" });
+      ).toEqual({
+        access: "private",
+        follow: { counts: null, viewerFollowing: false },
+      });
       const response = await getProfileActivity(db, userId, owner.session, {
         tab,
       });
@@ -190,7 +194,10 @@ describe.skipIf(!enabled)("public profile PostgreSQL", () => {
       where: { userId },
       data: { activityPublic: false },
     });
-    expect(await getProfileActivity(db, userId)).toEqual({ access: "private" });
+    expect(await getProfileActivity(db, userId)).toEqual({
+      access: "private",
+      follow: { counts: null, viewerFollowing: false },
+    });
   });
 
   it("filters and paginates library and rating results", async () => {
@@ -316,7 +323,10 @@ describe.skipIf(!enabled)("public profile PostgreSQL", () => {
     });
     expect(
       await getProfileActivity(db, userId, viewer.session, { tab: "library" }),
-    ).toEqual({ access: "private" });
+    ).toEqual({
+      access: "private",
+      follow: { counts: null, viewerFollowing: false },
+    });
   });
 
   it("keeps spoiler protection, associates reviews with the live rating, and supports empty profiles", async () => {

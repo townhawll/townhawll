@@ -3,6 +3,7 @@ import type { Prisma } from "@townhawll/db/runtime-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  getPublicTitleInterestCount,
   getTitleLibraryState,
   listUserLibrary,
   setGameOwnership,
@@ -62,6 +63,71 @@ describe.skipIf(!enabled)("user library", () => {
     await db?.$disconnect();
   });
 
+  it("counts current public interest for upcoming titles without exposing private activity", async () => {
+    const [viewer, privateViewer, bannedViewer, upcoming, movie] =
+      await Promise.all([
+        account(),
+        account(),
+        account(),
+        game({ game: { create: { releaseStatus: "UPCOMING" } } }),
+        title({
+          title: "Planned movie",
+          slug: `interest-${randomUUID()}`,
+          type: "MOVIE",
+          movie: { create: { status: "PLANNED" } },
+        }),
+      ]);
+    const userIds = [
+      viewer.user.id,
+      privateViewer.user.id,
+      bannedViewer.user.id,
+    ];
+    try {
+      await db.profile.createMany({
+        data: userIds.map((userId) => ({
+          userId,
+          activityPublic: userId !== privateViewer.user.id,
+        })),
+      });
+      await db.user.update({
+        where: { id: bannedViewer.user.id },
+        data: { status: "BANNED" },
+      });
+      await db.libraryEntry.createMany({
+        data: userIds.map((userId) => ({
+          userId,
+          titleId: movie.id,
+          status: "INTERESTED_IN",
+        })),
+      });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBe(1);
+      await setLibraryStatus(db, viewer, { titleId: movie.id, status: null });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBe(0);
+      await setGameOwnership(db, viewer, { titleId: upcoming.id, owned: true });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBe(0);
+      await setLibraryStatus(db, viewer, {
+        titleId: upcoming.id,
+        status: "WANT_TO_PLAY",
+      });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBe(1);
+      await db.title.update({
+        where: { id: movie.id },
+        data: { publicationStatus: "DRAFT" },
+      });
+      expect(await getPublicTitleInterestCount(db, movie.id)).toBeNull();
+      await db.gameMetadata.update({
+        where: { titleId: upcoming.id },
+        data: { releaseStatus: "RELEASED" },
+      });
+      expect(await getPublicTitleInterestCount(db, upcoming.id)).toBeNull();
+    } finally {
+      await db.user.deleteMany({ where: { id: { in: userIds } } });
+      await db.title.deleteMany({
+        where: { id: { in: [upcoming.id, movie.id] } },
+      });
+    }
+  });
+
   it("preserves independent game tracking and ownership under retries and concurrent edits", async () => {
     const viewer = await account();
     const { id: titleId } = await game();
@@ -76,6 +142,9 @@ describe.skipIf(!enabled)("user library", () => {
     expect(
       await setGameOwnership(db, viewer, { titleId, owned: true }),
     ).toMatchObject({ owned: true, status: null });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toBeNull();
     expect(await db.libraryEntry.count({ where })).toBe(1);
     await setGameOwnership(db, viewer, { titleId, owned: false });
     expect(await db.libraryEntry.count({ where })).toBe(0);
@@ -86,11 +155,18 @@ describe.skipIf(!enabled)("user library", () => {
     ]);
     const state = await db.libraryEntry.findFirstOrThrow({ where });
     expect(state).toMatchObject({ status: "WANT_TO_PLAY", owned: true });
+    expect(state.statusSince).toBeInstanceOf(Date);
+    await setGameOwnership(db, viewer, { titleId, owned: false });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toEqual(state.statusSince);
+    await setGameOwnership(db, viewer, { titleId, owned: true });
+    const beforeRetry = await db.libraryEntry.findFirstOrThrow({ where });
     expect(await db.libraryEntry.count({ where })).toBe(1);
     await setGameOwnership(db, viewer, { titleId, owned: true });
     expect(
       (await db.libraryEntry.findFirstOrThrow({ where })).updatedAt,
-    ).toEqual(state.updatedAt);
+    ).toEqual(beforeRetry.updatedAt);
 
     for (const status of ["PLAYING", "COMPLETED", "ABANDONED"] as const) {
       expect(
@@ -104,6 +180,9 @@ describe.skipIf(!enabled)("user library", () => {
     expect(
       await setLibraryStatus(db, viewer, { titleId, status: null }),
     ).toMatchObject({ status: null, owned: true });
+    expect(
+      (await db.libraryEntry.findFirstOrThrow({ where })).statusSince,
+    ).toBeNull();
     await setGameOwnership(db, viewer, { titleId, owned: false });
     expect(await db.libraryEntry.count({ where })).toBe(0);
     await expect(db.libraryEntry.create({ data: where })).rejects.toThrow();

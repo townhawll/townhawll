@@ -63,6 +63,30 @@ URLs must match and use a loopback host; the launcher refuses hosted databases.
 Production continues using the external Queue HTTP producer and Cloudflare Cron
 for AI without this launcher.
 
+## Notification maintenance
+
+The `10 * * * *` cron runs release notifications and retention cleanup at minute
+10 of each UTC hour. It uses the environment's existing Hyperdrive binding
+directly, with query caching disabled. Production requires replacing the
+placeholder Hyperdrive ID and applying the Library status timestamp migration
+before enabling or deploying the cron. The job needs no additional secrets.
+
+Release notifications use the canonical date-only field at midnight UTC and look
+back over the current UTC date and the six preceding dates. The job skips
+approximate dates, early access, cancelled or delayed titles, and titles created
+on or after release. The recipient must have entered an eligible Library status
+before release and still hold it. Existing Library rows use their last write as
+the conservative starting timestamp when no status history exists. Each title
+and recipient pair can be delivered once. Cleanup deletes up to 2,000 expired
+inbox rows per run in batches of 500 and keeps the delivery keys.
+
+To run both jobs once against the loopback database in the root `.env`, apply
+migrations and generate Prisma Client, then run:
+
+```sh
+pnpm --filter @townhawll/workers notifications:run
+```
+
 ## Catalogue artwork
 
 Saving approved artwork to the catalogue records a pending media version and its

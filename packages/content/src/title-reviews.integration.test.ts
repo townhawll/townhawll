@@ -64,6 +64,7 @@ async function title(
   return db.title.create({
     data: {
       title: "Review fixture",
+      primaryReleaseDate: new Date("2000-01-01"),
       slug: "review-" + randomUUID(),
       type,
       isAnime,
@@ -92,6 +93,25 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
     });
   });
   afterAll(async () => db?.$disconnect());
+
+  it("rejects rating and review writes for an upcoming title at the server boundary", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title("SERIES", true);
+    await db.title.update({
+      where: { id: titleId },
+      data: { primaryReleaseDate: new Date("2099-06-01") },
+    });
+    await expect(
+      setTitleRating(db, actor, { titleId, category: "HOOKED" }),
+    ).rejects.toMatchObject({ code: "TITLE_NOT_RELEASED" });
+    await expect(
+      createTitleReview(db, actor, {
+        titleId,
+        text: "Too early",
+        spoiler: false,
+      }),
+    ).rejects.toThrow("Reviews open when this title is released.");
+  });
 
   it("creates a trimmed review, edits in place, and deletes without requiring a rating", async () => {
     const actor = await viewer();
@@ -448,7 +468,10 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
     });
     expect(
       await getProfileActivity(db, author.user.id, voter, { tab: "reviews" }),
-    ).toEqual({ access: "private" });
+    ).toEqual({
+      access: "private",
+      follow: { counts: null, viewerFollowing: false },
+    });
     // Written reviews still appear on the title page under the existing activity privacy policy.
     await setReviewHelpfulVote(db, voter, input);
     await db.title.update({

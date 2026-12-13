@@ -10,7 +10,7 @@ import {
   type ImportOperation,
 } from "./repository.ts";
 import { createCatalogueIngestionService } from "./service.ts";
-import { staffFixture, validFixture } from "./fixtures.ts";
+import { fixtureTitleWhere, staffFixture, validFixture } from "./fixtures.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -102,7 +102,6 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
             },
           },
         });
-        const before = await db.title.count();
         const { summarizeProviderTitle, summaryDuplicateInput } =
           await import("./discovery-providers.ts");
         const light = summaryDuplicateInput(
@@ -116,7 +115,12 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
             deleted,
           }),
         ]);
-        expect(await db.title.count()).toBe(before);
+        expect(
+          await db.title.findMany({
+            where: fixtureTitleWhere(input.candidate.title),
+            select: { id: true },
+          }),
+        ).toEqual([{ id: existing.id }]);
         const series = fixture("SERIES");
         series.candidate.title.mappings[0]!.identity = {
           provider: "TMDB",
@@ -216,10 +220,6 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
         supplement: () => Promise.resolve(undefined),
       },
     });
-    const counts = {
-      titles: await db.title.count(),
-      operations: await db.catalogueImportOperation.count(),
-    };
     const result = await service.search(
       { mode: "id", type: "MOVIE", id: summary.identity.id },
       requestId(),
@@ -228,8 +228,14 @@ describe.skipIf(!enabled)("ingestion PostgreSQL guarantees", () => {
     expect(
       (await service.generate(result.results[0]!.source, correlation)).status,
     ).toBe("generated");
-    expect(await db.title.count()).toBe(counts.titles);
-    expect(await db.catalogueImportOperation.count()).toBe(counts.operations);
+    expect(
+      await db.title.count({ where: fixtureTitleWhere(input.candidate.title) }),
+    ).toBe(0);
+    expect(
+      await db.catalogueImportOperation.count({
+        where: { actorId: staff.userId },
+      }),
+    ).toBe(0);
     expect(
       await db.adminAuditEvent.findFirst({
         where: { requestId: correlation, actorId: staff.userId },

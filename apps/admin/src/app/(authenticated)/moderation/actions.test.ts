@@ -25,6 +25,7 @@ function confirmed() {
   const data = new FormData();
   data.set("confirm", "yes");
   data.set("reason", "Confirmed moderation reason.");
+  data.set("operationId", "ea896c75-982b-46ad-bcfc-74dac8f95060");
   return data;
 }
 
@@ -91,6 +92,7 @@ it("forwards a confirmed action and report resolution and refreshes the current 
     targetId: "review",
     reportId: "report",
     reason: "Confirmed moderation reason.",
+    operationId: "ea896c75-982b-46ad-bcfc-74dac8f95060",
     userFacingReason: "Please mark spoilers.",
     resolveReport: true,
   });

@@ -120,6 +120,7 @@ export function AudiencePulseCard({
   canRemove,
   initialPulse,
   restricted,
+  releasePending,
   signInHref,
   verifyHref,
 }: {
@@ -127,6 +128,7 @@ export function AudiencePulseCard({
   canRemove: boolean;
   initialPulse: AudiencePulse;
   restricted?: boolean;
+  releasePending?: boolean;
   signInHref?: string | undefined;
   verifyHref?: string | undefined;
 }) {
@@ -241,6 +243,10 @@ export function AudiencePulseCard({
               );
             })}
           </div>
+        ) : releasePending ? (
+          <p className="text-sm text-foreground-secondary">
+            Ratings open when this title is released.
+          </p>
         ) : signInHref ? (
           <Link
             className={buttonVariants({ size: "sm", variant: "secondary" })}

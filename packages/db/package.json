@@ -22,12 +22,18 @@
       "default": "./src/media-controls.ts"
     },
     "./account-enforcement": {
+      "workerd": "./src/account-enforcement.ts",
       "browser": null,
       "default": "./src/account-enforcement.ts"
     },
     "./user-blocking": {
       "browser": null,
       "default": "./src/user-blocking.ts"
+    },
+    "./notification-delivery": {
+      "workerd": "./src/notification-delivery.ts",
+      "browser": null,
+      "default": "./src/notification-delivery.ts"
     },
     "./runtime-client": {
       "types": "./generated/prisma/client.ts",
@@ -46,7 +52,8 @@
     "@prisma/client": "catalog:",
     "@townhawll/config": "workspace:*",
     "dotenv": "catalog:",
-    "pg": "catalog:"
+    "pg": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@townhawll/eslint-config": "workspace:*",

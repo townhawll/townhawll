@@ -17,6 +17,10 @@
       "default": "./src/avatar.ts"
     },
     "./public-profile": "./src/public-profile.ts",
+    "./following": {
+      "browser": null,
+      "default": "./src/following.ts"
+    },
     "./username-change": "./src/username-change.ts",
     "./repository": "./src/repository.ts"
   },

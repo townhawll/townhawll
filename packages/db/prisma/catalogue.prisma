@@ -143,6 +143,7 @@ model Title {
   collectionItems   CollectionItem[]
   reviews           Review[]
   reports           Report[]
+  notifications     Notification[]
 
   @@index([publicationStatus, type, primaryReleaseDate(sort: Desc), id])
   @@index([type, isAnime])

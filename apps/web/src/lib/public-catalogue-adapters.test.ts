@@ -51,6 +51,7 @@ test("maps PublicCatalogueCard into A2 CatalogueTitleItem cleanly", () => {
 
 test("maps PublicTitleDetail into A3 TitleDetailData with deduped relations and credits", () => {
   const detail: PublicTitleDetail = {
+    engagementOpen: true,
     ...baseCard,
     ageRating: "13+",
     backdropUrl: "https://media.example.test/hero.webp",
@@ -137,4 +138,10 @@ test("maps PublicTitleDetail into A3 TitleDetailData with deduped relations and 
   expect(mapped.relatedTitles).toHaveLength(1);
   expect(mapped.statusLabel).toBe("Released");
   expect(mapped.themes).toStrictEqual(["Cyberpunk"]);
+  expect(mapped.masterPosterUrl).toBe(detail.posterUrl);
+  expect(mapped.cast?.[0]?.personId).toBe(detail.credits[0]?.person.id);
+  expect(mapped.taxonomyLinks?.map(({ href }) => href)).toEqual([
+    "/browse?type=all&genre=sci-fi",
+    "/browse?type=all&category=THEME%3Acyberpunk",
+  ]);
 });

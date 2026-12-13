@@ -101,6 +101,9 @@ function CommandForm({
     initialState,
   );
   const isNote = command.kind === "note";
+  const [operationId] = useState(() =>
+    command.kind === "enforce" ? crypto.randomUUID() : null,
+  );
   const timed =
     command.kind === "enforce" &&
     (command.type === "RESTRICT" ||
@@ -119,6 +122,9 @@ function CommandForm({
     );
   return (
     <form action={submit} aria-busy={pending} className="space-y-4">
+      {operationId && (
+        <input type="hidden" name="operationId" value={operationId} />
+      )}
       <fieldset className="space-y-3" disabled={pending}>
         {!isNote && (
           <label className="grid gap-1.5 text-sm">

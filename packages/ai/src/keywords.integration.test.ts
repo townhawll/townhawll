@@ -5,7 +5,7 @@ import { editorialField } from "@townhawll/content/editorial";
 import { createEditorialRepository } from "@townhawll/content/editorial-repository";
 import { createEditorialService } from "@townhawll/content/editorial-server";
 import { handoff } from "../../content/src/editorial/fixtures.ts";
-import { staffFixture } from "../../content/src/fixtures.ts";
+import { fixtureTitleWhere, staffFixture } from "../../content/src/fixtures.ts";
 import { createEditorialEnrichmentService } from "./editorial.ts";
 import { createEnrichmentProcessor } from "./background.ts";
 import { keywordEvidence } from "./keyword-enrichment.ts";
@@ -231,7 +231,6 @@ describe.skipIf(!enabled)("durable keyword generation and review", () => {
     "persists and accepts %s keywords without changing manual genres, keywords or catalogue rows",
     async (type) => {
       const f = await fixture(type),
-        count = await db.title.count(),
         state = await request(f);
       expect(await process(f, state.operationId)).toBe("completed");
       const latest = (
@@ -256,7 +255,11 @@ describe.skipIf(!enabled)("durable keyword generation and review", () => {
         f.draft.document.edits.canonicalTaxonomy!.genreIds,
       );
       expect(resumed.document.source).toEqual(f.draft.document.source);
-      expect(await db.title.count()).toBe(count);
+      expect(
+        await db.title.count({
+          where: fixtureTitleWhere(resumed.document.source.title),
+        }),
+      ).toBe(0);
       expect(
         await db.adminAuditEvent.count({
           where: { action: "ai.proposal.reviewed", actorId: f.staff.userId },

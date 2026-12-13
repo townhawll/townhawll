@@ -62,6 +62,14 @@ export async function setUserBlock(
           });
           if (!target) throw new UserBlockError("This profile is unavailable.");
           await tx.userBlock.createMany({ data: where, skipDuplicates: true });
+          await tx.userFollow.deleteMany({
+            where: {
+              OR: [
+                { followerId: blockerId, followedId: blockedId },
+                { followerId: blockedId, followedId: blockerId },
+              ],
+            },
+          });
         }
       } else {
         await tx.userBlock.deleteMany({ where });

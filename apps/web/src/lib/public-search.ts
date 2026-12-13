@@ -98,7 +98,7 @@ export async function runPublicSearchBundle(
 
   const people = includePeople
     ? raw.people.map((person) => ({
-        href: null,
+        href: `/people/${encodeURIComponent(person.id)}`,
         id: person.id,
         imageUrl: person.imageUrl,
         kind: "person" as const,

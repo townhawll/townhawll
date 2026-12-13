@@ -1,5 +1,6 @@
 // Synthetic normalized candidates for validation and database integration tests only.
 import { titleCandidateSchema } from "@townhawll/integrations/contracts";
+import { providerMappingKey } from "@townhawll/integrations/identity";
 import { titleDetailsCandidateSchema } from "@townhawll/integrations/catalogue-candidates";
 import { gameDetailsCandidateSchema } from "@townhawll/integrations/game-candidates";
 import { getEffectivePermissions } from "@townhawll/auth/permissions";
@@ -12,6 +13,20 @@ import {
 } from "./validation.ts";
 
 export const missing = { state: "missing", reason: "NOT_PROVIDED" } as const;
+
+export function fixtureTitleWhere(
+  title: Pick<
+    ReturnType<typeof titleCandidateSchema.parse>,
+    "title" | "identity"
+  >,
+) {
+  return {
+    OR: [
+      { title: title.title },
+      { providerMappings: { some: providerMappingKey(title.identity) } },
+    ],
+  };
+}
 export function submissionFixture(
   id = "123",
   type: "MOVIE" | "SERIES" | "GAME" = "MOVIE",

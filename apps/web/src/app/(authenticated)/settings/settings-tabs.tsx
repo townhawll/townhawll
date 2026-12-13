@@ -1,11 +1,12 @@
 "use client";
 
-import { Ban, Shield, UserRound } from "lucide-react";
+import { Ban, Bell, Shield, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const tabs = [
   { href: "/settings/profile", label: "Profile", icon: UserRound },
+  { href: "/settings/notifications", label: "Notifications", icon: Bell },
   { href: "/settings/account-health", label: "Account Health", icon: Shield },
   { href: "/settings/blocked-accounts", label: "Blocked accounts", icon: Ban },
 ] as const;

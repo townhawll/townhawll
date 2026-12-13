@@ -284,7 +284,7 @@ export function LibraryTrackingControls({
           aria-pressed={state.owned}
           className={cn(
             "w-full justify-center",
-            state.owned && "border-accent text-foreground",
+            state.owned && "border-border-strong bg-surface-3 text-foreground",
           )}
           disabled={isPending}
           onClick={() => void commitState({ ...state, owned: !state.owned })}
@@ -292,7 +292,11 @@ export function LibraryTrackingControls({
           type="button"
           variant="secondary"
         >
-          <PackageCheck aria-hidden="true" className="size-4" />
+          {state.owned ? (
+            <Check aria-hidden="true" className="size-4" />
+          ) : (
+            <PackageCheck aria-hidden="true" className="size-4" />
+          )}
           <span>{state.owned ? "Owned" : "Mark as Owned"}</span>
         </Button>
 
@@ -326,13 +330,20 @@ export function LibraryTrackingControls({
     ? isTargetSelected
       ? "Watched"
       : "Mark as Watched"
-    : "High-key interested";
+    : isTargetSelected
+      ? "Interested"
+      : "High-key interested";
 
   return (
     <div className="space-y-2">
       <Button
         aria-pressed={isTargetSelected}
-        className="w-full justify-center"
+        className={cn(
+          "w-full justify-center",
+          !effectiveReleased &&
+            isTargetSelected &&
+            "border-orange-400/30 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25",
+        )}
         disabled={isPending || targetStatus === null}
         onClick={() =>
           void commitState({
@@ -352,11 +363,10 @@ export function LibraryTrackingControls({
           ) : (
             <Eye aria-hidden="true" className="size-4" />
           )
+        ) : isTargetSelected ? (
+          <Check aria-hidden="true" className="size-4" />
         ) : (
-          <Flame
-            aria-hidden="true"
-            className={cn("size-4", isTargetSelected && "fill-current")}
-          />
+          <Flame aria-hidden="true" className="size-4" />
         )}
         <span>{buttonLabel}</span>
       </Button>

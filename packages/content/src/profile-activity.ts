@@ -1,5 +1,9 @@
 import type { requireUser } from "@townhawll/auth/guards";
 import type { Prisma, PrismaClient } from "@townhawll/db/runtime-client";
+import {
+  profileFollowSelect,
+  toProfileFollowSummary,
+} from "@townhawll/profile/following";
 import { publicProfileVisibility } from "@townhawll/profile/public-profile";
 import { z } from "zod";
 
@@ -296,15 +300,23 @@ export async function getProfileActivity(
           username: { not: null },
           displayName: { not: null },
         },
-        select: { activityPublic: true },
+        select: {
+          activityPublic: true,
+          user: { select: profileFollowSelect(userId, viewer?.id) },
+        },
       });
       if (!profile) return null;
+      const follow = toProfileFollowSummary(
+        profile.user,
+        profile.activityPublic || owner,
+      );
       if (!profile.activityPublic && !owner)
-        return { access: "private" } as const;
+        return { access: "private", follow } as const;
       return {
         access: "visible",
         owner,
         activityPublic: profile.activityPublic,
+        follow,
         data: await readActivity(tx, userId, query, session),
       } as const;
     },

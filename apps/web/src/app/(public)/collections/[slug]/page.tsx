@@ -109,7 +109,11 @@ export default async function CollectionPage({ params }: Route) {
         signedIn={Boolean(session)}
       >
         <header className="space-y-4">
-          <CollectionCover src={card.coverUrl} eager />
+          <CollectionCover
+            src={card.coverUrl}
+            className="aspect-[2/1] max-h-90 sm:aspect-[21/9]"
+            eager
+          />
           <div className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h1 className="min-w-0 wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">

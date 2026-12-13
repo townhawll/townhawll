@@ -7,7 +7,7 @@ import { contributorHandoff } from "./contributors.fixtures.ts";
 import { personFixture } from "./fixtures.ts";
 import { BIOGRAPHY_RULES_VERSION } from "./biography-contracts.ts";
 import { createTmdbAdapter } from "@townhawll/integrations/tmdb";
-import { staffFixture } from "../fixtures.ts";
+import { fixtureTitleWhere, staffFixture } from "../fixtures.ts";
 import {
   acceptedEditorialSubmission,
   editPersonBiography,
@@ -352,10 +352,6 @@ describe.skipIf(!enabled)("biography PostgreSQL draft guarantees", () => {
           retryAfterSeconds: 0,
         }),
     });
-    const before = {
-      people: await db.person.count(),
-      titles: await db.title.count(),
-    };
     let { draft } = await service.create(handoff, randomUUID());
     expect(fetchPerson).toHaveBeenCalledTimes(2);
     expect(draft.document.biographies).toHaveLength(2);
@@ -431,8 +427,28 @@ describe.skipIf(!enabled)("biography PostgreSQL draft guarantees", () => {
     expect(reused.reused).toBe(true);
     expect(reused.draft.revision).toBe(refreshed.revision);
     expect(fetchPerson).toHaveBeenCalledTimes(2);
-    expect(await db.person.count()).toBe(before.people);
-    expect(await db.title.count()).toBe(before.titles);
+    const personIds = handoff.candidate.people.map(
+      ({ identity }) => identity.id,
+    );
+    expect(
+      await db.person.count({
+        where: {
+          OR: [
+            { name: { in: personIds.map((id) => details(id).name) } },
+            {
+              mappings: {
+                some: { provider: "TMDB", providerPersonId: { in: personIds } },
+              },
+            },
+          ],
+        },
+      }),
+    ).toBe(0);
+    expect(
+      await db.title.count({
+        where: fixtureTitleWhere(handoff.candidate.title),
+      }),
+    ).toBe(0);
     const audit = await db.adminAuditEvent.findMany({
       where: { targetId: draft.id },
     });

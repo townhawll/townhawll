@@ -2,6 +2,7 @@
 
 import { Avatar } from "@townhawll/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SectionBlock } from "./section-block";
@@ -91,20 +92,21 @@ export function CastCrewRow({ heading, headingId, people }: CastCrewRowProps) {
         ref={scrollRef}
       >
         {people.map((person) => (
-          <div
-            className="flex w-20 shrink-0 snap-start flex-col items-center text-center sm:w-24"
+          <Link
+            href={`/people/${encodeURIComponent(person.personId)}`}
+            className="group flex w-20 shrink-0 snap-start flex-col items-center rounded-md text-center sm:w-24"
             key={person.id}
             title={
               person.role ? `${person.name} — ${person.role}` : person.name
             }
           >
             <Avatar
-              alt={person.name}
+              alt=""
               className="size-20 rounded-full text-5xl text-foreground-secondary sm:size-24 sm:text-6xl"
               fallback={person.name}
               src={person.imageUrl ?? null}
             />
-            <p className="mt-2.5 line-clamp-2 text-xs font-medium leading-snug text-foreground sm:text-sm">
+            <p className="mt-2.5 line-clamp-2 text-xs font-medium leading-snug text-foreground group-hover:underline sm:text-sm">
               {person.name}
             </p>
             {person.role?.trim() ? (
@@ -112,7 +114,7 @@ export function CastCrewRow({ heading, headingId, people }: CastCrewRowProps) {
                 {person.role.trim()}
               </p>
             ) : null}
-          </div>
+          </Link>
         ))}
       </div>
     </SectionBlock>

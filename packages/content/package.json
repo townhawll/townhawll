@@ -31,6 +31,11 @@
       "browser": null,
       "default": "./src/public-catalogue.ts"
     },
+    "./public-catalogue-policy": {
+      "workerd": "./src/public-catalogue-policy.ts",
+      "browser": null,
+      "default": "./src/public-catalogue-policy.ts"
+    },
     "./public-discovery": {
       "browser": null,
       "default": "./src/public-discovery.ts"

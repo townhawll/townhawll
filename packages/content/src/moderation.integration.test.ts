@@ -18,6 +18,7 @@ import {
   type StaffContext,
 } from "@townhawll/auth/staff-context";
 import { takeRateLimit } from "@townhawll/cache";
+import * as notificationDelivery from "@townhawll/db/notification-delivery";
 import { hasBlockingRelationship } from "@townhawll/db/user-blocking";
 import {
   getPublicProfileByUsername,
@@ -141,6 +142,7 @@ async function fixture() {
   const title = await db.title.create({
     data: {
       title: "Moderation fixture",
+      primaryReleaseDate: new Date("2000-01-01"),
       slug: `moderation-${marker}`,
       type: "GAME",
       game: { create: {} },
@@ -187,6 +189,271 @@ describe.skipIf(!enabled)("moderation enforcement PostgreSQL", () => {
     });
   });
   afterAll(async () => db?.$disconnect());
+
+  it("notifies review and community collection owners only for new likes, without replay after clearing", async () => {
+    const { author, reporter, review, collection } = await fixture();
+    const recipientId = author.user.id;
+    const actorId = reporter.user.id;
+    const reviewLike = { reviewId: review.id, enabled: true };
+    const collectionLike = { collectionId: collection.id, enabled: true };
+    await expect(setReviewHelpfulVote(db, author, reviewLike)).rejects.toThrow(
+      "own review",
+    );
+    await expect(setCollectionLike(db, author, collectionLike)).rejects.toThrow(
+      "own collection",
+    );
+    await setCollectionBookmark(db, reporter, collectionLike);
+    const editorial = await db.collection.create({
+      data: {
+        name: "Official notification fixture",
+        slug: randomUUID(),
+        source: "EDITORIAL",
+        visibility: "PRIVATE",
+        publishedAt: new Date(),
+      },
+    });
+    try {
+      await setCollectionLike(db, reporter, {
+        collectionId: editorial.id,
+        enabled: true,
+      });
+      expect(
+        await db.notification.count({ where: { collectionId: editorial.id } }),
+      ).toBe(0);
+    } finally {
+      await db.collection.delete({ where: { id: editorial.id } });
+    }
+    expect(await db.notification.count({ where: { recipientId } })).toBe(0);
+
+    await Promise.all(
+      Array.from({ length: 3 }, () =>
+        setReviewHelpfulVote(db, reporter, reviewLike),
+      ),
+    );
+    await Promise.all(
+      Array.from({ length: 3 }, () =>
+        setCollectionLike(db, reporter, collectionLike),
+      ),
+    );
+    const rows = await db.notification.findMany({
+      where: { recipientId },
+      orderBy: { type: "asc" },
+      select: { actorId: true, type: true, reviewId: true, collectionId: true },
+    });
+    expect(rows).toEqual([
+      {
+        actorId,
+        type: "REVIEW_LIKED",
+        reviewId: review.id,
+        collectionId: null,
+      },
+      {
+        actorId,
+        type: "COLLECTION_LIKED",
+        reviewId: null,
+        collectionId: collection.id,
+      },
+    ]);
+    await setReviewHelpfulVote(db, reporter, { ...reviewLike, enabled: false });
+    await setCollectionLike(db, reporter, {
+      ...collectionLike,
+      enabled: false,
+    });
+    expect(await db.notification.count({ where: { recipientId } })).toBe(2);
+    await db.notification.deleteMany({ where: { recipientId } });
+    await setUserBlock(db, author, { userId: actorId, enabled: true });
+    await expect(
+      setReviewHelpfulVote(db, reporter, reviewLike),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      setCollectionLike(db, reporter, collectionLike),
+    ).rejects.toThrow("unavailable");
+    await setUserBlock(db, author, { userId: actorId, enabled: false });
+    await setReviewHelpfulVote(db, reporter, reviewLike);
+    await setCollectionLike(db, reporter, collectionLike);
+    expect(await db.notification.count({ where: { recipientId } })).toBe(0);
+  });
+
+  it("emits every supported moderation event and one event per final report resolution", async () => {
+    const { author, reporter, moderator, review, collection } = await fixture();
+    const targetId = author.user.id;
+    await setUserBlock(db, author, { userId: moderator.userId, enabled: true });
+    const warn = {
+      type: "WARN" as const,
+      targetId,
+      reason,
+      operationId: randomUUID(),
+    };
+    const [warning, retry] = await Promise.all([
+      applyModerationAction(db, moderator, warn),
+      applyModerationAction(db, moderator, warn),
+    ]);
+    expect(retry).toEqual(warning);
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          actorId: moderator.userId,
+          targetId,
+          action: "moderation.action.warn",
+        },
+      }),
+    ).toBe(1);
+    const restriction = await applyModerationAction(db, moderator, {
+      type: "RESTRICT",
+      targetId,
+      reason,
+      expiresAt: future(),
+    });
+    const timed = await applyModerationAction(db, moderator, {
+      type: "BAN",
+      targetId,
+      reason,
+      expiresAt: future(),
+    });
+    const permanent = await applyModerationAction(db, moderator, {
+      type: "BAN",
+      targetId,
+      reason,
+    });
+    await revokeModerationAction(db, moderator, restriction.id, reason);
+    await revokeModerationAction(db, moderator, timed.id, reason);
+    await revokeModerationAction(db, moderator, permanent.id, reason);
+    await expect(
+      revokeModerationAction(db, moderator, permanent.id, reason),
+    ).rejects.toThrow("no longer active");
+
+    await submitReport(db, reporter, {
+      targetType: "REVIEW",
+      targetId: review.id,
+      reason: "SPAM",
+    });
+    await submitReport(db, reporter, {
+      targetType: "COLLECTION",
+      targetId: collection.id,
+      reason: "SPAM",
+    });
+    const resolved = await db.report.findFirstOrThrow({
+      where: { reporterId: reporter.user.id, targetId: review.id },
+    });
+    const dismissed = await db.report.findFirstOrThrow({
+      where: { reporterId: reporter.user.id, targetId: collection.id },
+    });
+    await updateModerationReport(db, moderator, resolved.id, {
+      action: "transition",
+      status: "IN_REVIEW",
+      reason,
+    });
+    expect(
+      await db.notification.count({ where: { recipientId: reporter.user.id } }),
+    ).toBe(0);
+    const hide = {
+      type: "HIDE_REVIEW" as const,
+      targetId: review.id,
+      reportId: resolved.id,
+      resolveReport: true,
+      reason,
+      operationId: randomUUID(),
+    };
+    const hiddenReview = await applyModerationAction(db, moderator, hide);
+    expect(await applyModerationAction(db, moderator, hide)).toEqual(
+      hiddenReview,
+    );
+    const hiddenCollection = await applyModerationAction(db, moderator, {
+      type: "HIDE_COLLECTION",
+      targetId: collection.id,
+      reason,
+    });
+    await revokeModerationAction(db, moderator, hiddenReview.id, reason);
+    await revokeModerationAction(db, moderator, hiddenCollection.id, reason);
+    await updateModerationReport(db, moderator, dismissed.id, {
+      action: "transition",
+      status: "DISMISSED",
+      reason,
+    });
+    await expect(
+      updateModerationReport(db, moderator, dismissed.id, {
+        action: "transition",
+        status: "DISMISSED",
+        reason,
+      }),
+    ).rejects.toThrow("already closed");
+    const moderation = await db.notification.findMany({
+      where: { recipientId: targetId },
+      select: { type: true, moderationActionId: true, actorId: true },
+    });
+    expect(
+      moderation
+        .map(({ type, moderationActionId, actorId }) => {
+          expect(actorId).toBeNull();
+          return `${type}:${moderationActionId}`;
+        })
+        .sort(),
+    ).toEqual(
+      [
+        `ACCOUNT_WARNING:${warning.id}`,
+        `ACCOUNT_RESTRICTED:${restriction.id}`,
+        `ACCOUNT_BANNED:${timed.id}`,
+        `ACCOUNT_BANNED:${permanent.id}`,
+        ...[restriction, timed, permanent].map(
+          ({ id }) => `ENFORCEMENT_REVOKED:${id}`,
+        ),
+        ...[hiddenReview, hiddenCollection].flatMap(({ id }) => [
+          `CONTENT_HIDDEN:${id}`,
+          `CONTENT_RESTORED:${id}`,
+        ]),
+      ].sort(),
+    );
+    const reports = await db.notification.findMany({
+      where: { recipientId: reporter.user.id, type: "REPORT_RESOLVED" },
+      select: { reportId: true, actorId: true },
+    });
+    expect(reports.every(({ actorId }) => actorId === null)).toBe(true);
+    expect(reports.map(({ reportId }) => reportId).sort()).toEqual(
+      [resolved.id, dismissed.id].sort(),
+    );
+  });
+
+  it("rolls back the business mutation and audit when the notification write fails", async () => {
+    const { author, reporter, moderator, review } = await fixture();
+    const failure = vi
+      .spyOn(notificationDelivery, "createNotification")
+      .mockRejectedValue(new Error("Notification write failed."));
+    try {
+      await expect(
+        setReviewHelpfulVote(db, reporter, {
+          reviewId: review.id,
+          enabled: true,
+        }),
+      ).rejects.toThrow("Notification write failed.");
+      await expect(
+        applyModerationAction(db, moderator, {
+          type: "HIDE_REVIEW",
+          targetId: review.id,
+          reason,
+        }),
+      ).rejects.toThrow("Notification write failed.");
+    } finally {
+      failure.mockRestore();
+    }
+    expect(
+      await db.reviewHelpfulVote.count({ where: { reviewId: review.id } }),
+    ).toBe(0);
+    expect(
+      await db.moderationAction.count({ where: { targetId: review.id } }),
+    ).toBe(0);
+    expect(
+      await db.adminAuditEvent.count({
+        where: { actorId: moderator.userId, targetId: review.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.notification.count({ where: { recipientId: author.user.id } }),
+    ).toBe(0);
+    expect(
+      (await db.review.findUniqueOrThrow({ where: { id: review.id } }))
+        .moderationHiddenAt,
+    ).toBeNull();
+  });
 
   it("shows only the viewer's user-facing history, including expired, revoked and removed content actions", async () => {
     const { author, reporter, moderator, title, review, collection } =
@@ -719,11 +986,19 @@ describe.skipIf(!enabled)("moderation enforcement PostgreSQL", () => {
       status: "PENDING",
       actions: [],
     });
+    expect(
+      await db.notification.count({ where: { reportId: target.id } }),
+    ).toBe(0);
     const action = await applyModerationAction(db, moderator, enforcement);
     expect(await getModerationReport(db, moderator, target.id)).toMatchObject({
       status: "RESOLVED",
       actions: [{ id: action.id }],
     });
+    expect(
+      await db.notification.count({
+        where: { reportId: target.id, recipientId: nextReporter.user.id },
+      }),
+    ).toBe(1);
     expect(
       await listEnforcementHistory(db, moderator, {
         targetId: collection.id,
