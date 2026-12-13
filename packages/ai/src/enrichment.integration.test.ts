@@ -23,7 +23,7 @@ import {
   handoff,
   personFixture,
 } from "../../content/src/editorial/fixtures.ts";
-import { staffFixture } from "../../content/src/fixtures.ts";
+import { fixtureTitleWhere, staffFixture } from "../../content/src/fixtures.ts";
 import {
   createTaxonomyRepository,
   readTaxonomy,
@@ -390,7 +390,6 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
     "generates a %s proposal in the background without approving or editing the draft",
     async (type) => {
       const f = await editorialGeneration(type),
-        count = await db.title.count(),
         id = await f.generate(f.draft);
       const state = (
         await f.service.execute(
@@ -407,7 +406,11 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
       expect((await editorial.get(f.staff, f.draft.id)).document).toEqual(
         f.draft.document,
       );
-      expect(await db.title.count()).toBe(count);
+      expect(
+        await db.title.count({
+          where: fixtureTitleWhere(f.draft.document.source.title),
+        }),
+      ).toBe(0);
     },
   );
   it("keeps completed overview and genre suggestions actionable across draft saves", async () => {
@@ -849,8 +852,7 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
   }
   it("processes concurrent and repeated deliveries once, retaining usage and one proposal without editing content", async () => {
     const f = await operation(),
-      p = processor(),
-      titles = await db.title.count();
+      p = processor();
     expect(
       await Promise.all([p.run(f.operation.id), p.run(f.operation.id)]),
     ).toEqual(expect.arrayContaining(["completed", "skipped"]));
@@ -878,7 +880,11 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
     expect((await editorial.get(f.staff, f.draft.id)).document).toEqual(
       f.draft.document,
     );
-    expect(await db.title.count()).toBe(titles);
+    expect(
+      await db.title.count({
+        where: fixtureTitleWhere(f.draft.document.source.title),
+      }),
+    ).toBe(0);
   });
   it("recovers committed dispatch intent after publishing fails and safely republishes an uncertain send", async () => {
     const f = await operation(),
@@ -1111,8 +1117,7 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
   });
 
   it("creates a durable draft-linked intent with dynamic taxonomy and atomic audit, without changing draft or Title", async () => {
-    const f = await fixture(),
-      titleCount = await db.title.count();
+    const f = await fixture();
     const result = await operation(f);
     expect(result.operation).toMatchObject({
       draftId: f.draft.id,
@@ -1136,7 +1141,11 @@ describe.skipIf(!enabled)("durable PostgreSQL enrichment foundation", () => {
     expect((await editorial.get(f.staff, f.draft.id)).document).toEqual(
       f.draft.document,
     );
-    expect(await db.title.count()).toBe(titleCount);
+    expect(
+      await db.title.count({
+        where: fixtureTitleWhere(f.draft.document.source.title),
+      }),
+    ).toBe(0);
   });
   it("replays actor-scoped idempotent requests and rejects conflicting key reuse", async () => {
     const f = await operation();
