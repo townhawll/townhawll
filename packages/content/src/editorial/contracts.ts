@@ -36,6 +36,8 @@ import type {
 import { manualWatchAvailabilitySchema } from "../watch-availability.ts";
 import {
   canonicalGameClassificationSchema,
+  draftGameChildrenSchema,
+  relatedGameCandidateSchema,
   gameChildInputSchema,
   gameImportClassificationSchema,
 } from "../game-child-contracts.ts";
@@ -183,6 +185,7 @@ const personIdentitySelection = z
   )
   .optional();
 export const editorialEditsSchema = z.strictObject({
+  gameChildren: draftGameChildrenSchema.optional(),
   // Array order is editorial rank; explicit empty arrays must remain empty.
   externalFranchises: externalFranchisesSchema.optional(),
   catalogueFranchises: catalogueFranchisesSchema.optional(),
@@ -335,6 +338,7 @@ export const editorialDocumentSchema = z.strictObject({
   gameSupplement: gameSupplementCandidateSchema.optional(),
   gameClassification: canonicalGameClassificationSchema.optional(),
   gameChild: gameChildInputSchema.optional(),
+  relatedGameCandidates: z.array(relatedGameCandidateSchema).max(48).optional(),
   edits: editorialEditsSchema,
 });
 export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
@@ -442,6 +446,12 @@ export const rollbackArtworkRequest = z.strictObject({
   confirmed: z.literal(true),
 });
 export const editorialRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("draftGameChildren"), id: draftIdSchema }),
+  z.strictObject({
+    action: z.literal("refreshDraftGameChildren"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
   z.strictObject({ action: z.literal("gameImportPlan"), id: draftIdSchema }),
   z.strictObject({
     action: z.literal("classifyGame"),
@@ -533,6 +543,10 @@ export const editorialRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export const EDITORIAL_ERRORS = {
+  GAME_CHILD_REFERENCE_INVALID:
+    "Game content contains an unresolved version, add-on or expansion reference.",
+  GAME_CHILD_DISCOVERY_UNAVAILABLE:
+    "Related provider content could not be loaded. Saved selections are unchanged.",
   GAME_CLASSIFICATION_REQUIRED:
     "Review the game's import classification before submitting.",
   GAME_BUNDLE_UNSUPPORTED: "Commercial bundles cannot be imported.",

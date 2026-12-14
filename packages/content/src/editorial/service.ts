@@ -238,7 +238,12 @@ export function createEditorialService(dependencies: Dependencies) {
       const limit = await (dependencies.rateLimit ?? takeRateLimit)({
         namespace: `catalogue-editorial:${operation}`,
         signal: staff.userId,
-        limit: operation === "review" ? 10 : operation === "person" ? 30 : 60,
+        limit:
+          operation === "review" || operation === "gameChildren"
+            ? 10
+            : operation === "person"
+              ? 30
+              : 60,
         windowSeconds: 60,
       });
       if (!limit.allowed) throw new EditorialDraftError("RATE_LIMITED");
@@ -265,6 +270,22 @@ export function createEditorialService(dependencies: Dependencies) {
     }
   }
   return {
+    gameChildren: (input: unknown, requestId: string) =>
+      run("gameChildren", requestId, async (staff, repository) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        const value = parsed.data;
+        if (value.action === "draftGameChildren")
+          return repository.draftGameChildren(staff, value.id);
+        if (value.action === "refreshDraftGameChildren")
+          return repository.refreshDraftGameChildren(
+            staff,
+            value.id,
+            value.revision,
+            requestId,
+          );
+        throw new EditorialDraftError("INVALID_INPUT");
+      }),
     gameImportPlan: (id: string, requestId: string) =>
       run("gameImport", requestId, (staff, repository) => {
         if (!draftIdSchema.safeParse(id).success)
@@ -563,3 +584,12 @@ export function createEditorialService(dependencies: Dependencies) {
       }),
   };
 }
+
+export type DraftGameChildrenView = Awaited<
+  ReturnType<ReturnType<typeof createEditorialRepository>["draftGameChildren"]>
+>;
+export type RefreshedDraftGameChildren = Awaited<
+  ReturnType<
+    ReturnType<typeof createEditorialRepository>["refreshDraftGameChildren"]
+  >
+>;

@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { releaseDateSchema } from "@townhawll/integrations/contracts";
+import {
+  provenanceSchema,
+  releaseDateSchema,
+} from "@townhawll/integrations/contracts";
 import {
   catalogueEdit,
   catalogueRevision,
@@ -74,3 +77,30 @@ export const gameChildRevisionSchema = z.strictObject({
   ...gameChildReferenceSchema.shape,
   revision: catalogueRevision,
 });
+
+const draftLocalId = z.uuid();
+export const draftGameChildSchema = z.strictObject({
+  localId: draftLocalId,
+  candidateId: canonicalIdSchema.optional(),
+  classificationReason: z.string().trim().min(3).max(500).optional(),
+  content: gameChildInputSchema,
+  versionLocalId: draftLocalId.optional(),
+  addOnLocalIds: z.array(draftLocalId).max(100).default([]),
+});
+export const draftGameChildrenSchema = z.array(draftGameChildSchema).max(24);
+export type DraftGameChild = z.infer<typeof draftGameChildSchema>;
+
+export const relatedGameCandidateSchema = z.strictObject({
+  id: canonicalIdSchema,
+  proposed: gameChildInputSchema,
+  destinations: z
+    .array(gameChildReferenceSchema.shape.destination)
+    .min(1)
+    .max(3),
+  claims: z.array(provenanceSchema).min(1).max(16),
+  requiresClassification: z.boolean(),
+  providerCategory: z.string().nullable(),
+  evidence: z.array(z.string()).max(20),
+  versionCandidateId: canonicalIdSchema.optional(),
+});
+export type RelatedGameCandidate = z.infer<typeof relatedGameCandidateSchema>;

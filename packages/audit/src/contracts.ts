@@ -161,6 +161,7 @@ export const auditChangesSchema = z.strictObject({
       ]),
       parentTitleId: id.nullable(),
       resultId: id.optional(),
+      draftId: z.uuid().optional(),
     })
     .optional(),
   mediaVersionId: change(id).optional(),

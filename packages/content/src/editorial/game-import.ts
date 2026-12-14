@@ -3,10 +3,7 @@ import { appendAuditEvent } from "@townhawll/audit/server";
 import { PERMISSION, hasPermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { Prisma } from "@townhawll/db/runtime-client";
-import {
-  providerIdentityKey,
-  providerMappingKey,
-} from "@townhawll/integrations/identity";
+
 import {
   createCatalogueImportRecord,
   transitionImportOperation,
@@ -32,7 +29,10 @@ import {
   readSavedEditorialDocument,
   type EditorialDocument,
 } from "./contracts.ts";
-import { editorialRequirements } from "./document.ts";
+import {
+  identityClaims,
+  providerDefaults,
+} from "./game-import-provider-data.ts";
 import {
   canonicalGameClassificationReady,
   matchesGameClassificationEvidence,
@@ -79,28 +79,6 @@ function childData(row: Row, document: EditorialDocument) {
   return { parentTitleId: row.parentTitleId, edits: document.gameChild };
 }
 
-function identityClaims(document: EditorialDocument) {
-  const mappings = new Map(
-    document.source.title.mappings.map((mapping) => [
-      providerIdentityKey(mapping.identity),
-      mapping,
-    ]),
-  );
-  if (document.gameSupplement)
-    mappings.set(
-      providerIdentityKey(document.gameSupplement.identity),
-      document.gameSupplement.provenance,
-    );
-  return [...mappings.values()].map((mapping) => ({
-    identity: mapping.identity,
-    sourceUrl: mapping.sourceUrl,
-    fetchedAt: new Date(mapping.fetchedAt),
-    sourceUpdatedAt: mapping.sourceUpdatedAt
-      ? new Date(mapping.sourceUpdatedAt)
-      : null,
-  }));
-}
-
 async function checkIdentities(tx: Tx, document: EditorialDocument) {
   const matches = await lookupCatalogueProviderMappings(
     tx,
@@ -108,81 +86,6 @@ async function checkIdentities(tx: Tx, document: EditorialDocument) {
     { id: true },
   );
   if (matches.length) throw new EditorialDraftError("IMPORT_DUPLICATE");
-}
-
-async function providerDefaults(tx: Tx, document: EditorialDocument) {
-  const source = document.source;
-  if (!("game" in source)) throw new EditorialDraftError("INVALID_INPUT");
-  const offered =
-    source.game.platforms.state === "known" ? source.game.platforms.value : [];
-  const rows = await tx.platformProviderMapping.findMany({
-    where: { OR: offered.map(({ identity }) => providerMappingKey(identity)) },
-    select: { provider: true, providerId: true, platformId: true },
-  });
-  const platforms = new Map<
-    string,
-    NonNullable<
-      Extract<GameChildInput, { destination: "GAME_VERSION" }>["platforms"]
-    >[number]
-  >();
-  for (const row of rows) {
-    const matching = offered.filter(
-      ({ identity }) =>
-        providerIdentityKey(identity) === `${row.provider}:${row.providerId}`,
-    );
-    const dates = new Map(
-      matching.flatMap(({ releases }) =>
-        releases.flatMap(({ date }) =>
-          date.state === "known"
-            ? [[JSON.stringify(date.value), date.value] as const]
-            : [],
-        ),
-      ),
-    );
-    platforms.set(row.platformId, {
-      platformId: row.platformId,
-      release: dates.size === 1 ? [...dates.values()][0]! : null,
-      releaseStatus: null,
-    });
-  }
-  return {
-    name: source.title.title,
-    description:
-      source.title.overview.state === "known"
-        ? source.title.overview.value
-        : null,
-    release:
-      source.title.primaryReleaseDate.state === "known"
-        ? source.title.primaryReleaseDate.value
-        : null,
-    platforms: [...platforms.values()],
-    requirements: editorialRequirements({
-      ...document,
-      edits: { ...document.edits, changes: {} },
-    }).map(
-      ({
-        platform,
-        tier,
-        os,
-        cpu,
-        gpu,
-        ramMb,
-        storageMb,
-        directX,
-        additionalNotes,
-      }) => ({
-        platform,
-        tier,
-        os,
-        cpu,
-        gpu,
-        ramMb,
-        storageMb,
-        directX,
-        additionalNotes,
-      }),
-    ),
-  };
 }
 
 export function createGameDraftOperations(

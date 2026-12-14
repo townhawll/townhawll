@@ -17,6 +17,10 @@ import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { executeCatalogueMediaAction } from "../catalogue-editor-media.ts";
 import { handoff } from "./fixtures.ts";
 import { checkCatalogueDuplicates } from "../repository.ts";
+import type {
+  DraftGameChild,
+  RelatedGameCandidate,
+} from "../game-child-contracts.ts";
 import {
   claimCatalogueProviderIdentities,
   lookupCatalogueProviderMappings,
@@ -24,9 +28,12 @@ import {
 import {
   editPersonBiography,
   editorialField,
+  initialEditorialDocument,
   missing,
   values,
 } from "./document.ts";
+import { createRelatedGameDiscovery } from "./related-game-discovery.ts";
+import { persistDraftGameChildren } from "./draft-game-children.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -62,6 +69,457 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("discovers a bounded first hop, preserves provider links and reports archived identity matches", async () => {
+    function source(
+      type: "MAIN_GAME" | "OTHER" | "EDITION" | "REMAKE" | "BUNDLE",
+    ) {
+      const { candidate } = handoff("GAME", externalId());
+      if (!("game" in candidate) || candidate.title.type !== "GAME")
+        throw new Error("Expected a game.");
+      candidate.title.metadata.gameType = type;
+      return candidate;
+    }
+    const base = source("MAIN_GAME"),
+      port = source("OTHER"),
+      edition = source("EDITION"),
+      remake = source("REMAKE"),
+      bundle = source("BUNDLE");
+    const provenance = base.title.mappings[0]!;
+    port.game.sourceGameType = editorialField("Port", port.title.mappings[0]!);
+    const missingId = externalId();
+    base.game.relationships = editorialField(
+      (
+        [
+          { title: port.title, type: "RELATED", field: "ports" },
+          { title: remake.title, type: "REMAKE", field: "remakes" },
+          { title: bundle.title, type: "RELATED", field: "bundles" },
+          {
+            title: {
+              ...edition.title,
+              identity: { provider: "IGDB", entity: "game", id: missingId },
+            },
+            type: "EDITION",
+            field: "expanded_games",
+          },
+        ] as const
+      ).map(({ title, type, field }) => ({
+        sourceIdentity: title.identity,
+        targetIdentity: base.title.identity,
+        type,
+        sourceField: field,
+        relatedName: editorialField(title.title, provenance),
+        provenance,
+      })),
+      provenance,
+    );
+    edition.game.relationships = editorialField(
+      [
+        {
+          sourceIdentity: edition.title.identity,
+          targetIdentity: base.title.identity,
+          type: "EDITION",
+          sourceField: "parent_game",
+          relatedName: editorialField(base.title.title, provenance),
+          provenance,
+        },
+        {
+          sourceIdentity: edition.title.identity,
+          targetIdentity: port.title.identity,
+          type: "EDITION",
+          sourceField: "version_parent",
+          relatedName: editorialField(port.title.title, provenance),
+          provenance,
+        },
+      ],
+      provenance,
+    );
+    const parent = await db.title.create({
+      data: {
+        title: "Fixture game",
+        slug: randomUUID(),
+        type: "GAME",
+        game: { create: {} },
+      },
+    });
+    const archived = await db.gameVersion.create({
+      data: {
+        name: "Archived port",
+        kind: "TECHNICAL",
+        parentTitleId: parent.id,
+        publicationStatus: "ARCHIVED",
+        deletedAt: new Date(),
+        providerMappings: { create: providerMappingKey(port.title.identity) },
+      },
+    });
+    const calls: string[][] = [];
+    const discovery = createRelatedGameDiscovery(db, {
+      game: () => Promise.resolve(base),
+      children: () => Promise.resolve({ games: [edition], truncated: false }),
+      games: (ids) => {
+        calls.push([...ids]);
+        return Promise.resolve([port, remake]);
+      },
+      supplement: () =>
+        Promise.reject(new Error("Steam must not be fetched without evidence")),
+    });
+    const result = await discovery.fromSource(base);
+    expect(calls).toEqual([
+      [port.title.identity.id, remake.title.identity.id, missingId],
+    ]);
+    expect(result.candidates).toMatchObject([
+      {
+        id: edition.title.identity.id,
+        versionCandidateId: port.title.identity.id,
+        proposed: { destination: "GAME_EDITION" },
+      },
+      {
+        id: port.title.identity.id,
+        proposed: { destination: "GAME_VERSION", requirements: [] },
+      },
+    ]);
+    expect(result.independent).toMatchObject([
+      { identity: remake.title.identity },
+    ]);
+    expect(result.unavailableIds).toEqual([missingId]);
+    expect(result.matches).toMatchObject([
+      {
+        id: archived.id,
+        destination: "GAME_VERSION",
+        publicationStatus: "ARCHIVED",
+        deleted: true,
+      },
+    ]);
+  });
+
+  it("rolls back an already created parent, child and identity when a later edition write fails", async () => {
+    const { staff } = await setup();
+    const parentId = randomUUID(),
+      newChild = randomUUID();
+    const document = initialEditorialDocument(handoff("GAME", externalId()));
+    const mapping = handoff("GAME", externalId()).candidate.title.mappings[0]!;
+    document.relatedGameCandidates = [
+      {
+        id: "version",
+        proposed: {
+          destination: "GAME_VERSION",
+          kind: "TECHNICAL",
+          name: "Version",
+        },
+        destinations: ["GAME_VERSION"],
+        claims: [mapping],
+        evidence: ["ports"],
+        providerCategory: "Port",
+        requiresClassification: false,
+      },
+    ];
+    document.edits.gameChildren = [
+      {
+        localId: newChild,
+        candidateId: "version",
+        content: document.relatedGameCandidates[0]!.proposed,
+        addOnLocalIds: [],
+      },
+      {
+        localId: randomUUID(),
+        content: {
+          destination: "GAME_EDITION",
+          name: "Invalid edition",
+          expansionIds: ["unknown-expansion"],
+        },
+        versionLocalId: newChild,
+        addOnLocalIds: [],
+      },
+    ];
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.title.create({
+          data: {
+            id: parentId,
+            title: "Rollback fixture",
+            slug: randomUUID(),
+            type: "GAME",
+            game: { create: {} },
+          },
+        });
+        await persistDraftGameChildren(
+          tx,
+          staff,
+          document,
+          parentId,
+          randomUUID(),
+          randomUUID(),
+        );
+      }),
+    ).rejects.toMatchObject({ code: "GAME_CHILD_INVALID" });
+    expect(await db.title.count({ where: { id: parentId } })).toBe(0);
+    expect(
+      await db.gameVersion.count({ where: { parentTitleId: parentId } }),
+    ).toBe(0);
+    expect(
+      await db.titleProviderMapping.findUnique({
+        where: { provider_providerId: providerMappingKey(mapping.identity) },
+      }),
+    ).toBeNull();
+  });
+
+  it("refreshes draft candidates without overwriting edits and imports only selected children with the canonical title", async () => {
+    const { staff } = await setup();
+    const versionSource = handoff("GAME", externalId()).candidate.title
+      .mappings[0]!;
+    const excludedSource = handoff("GAME", externalId()).candidate.title
+      .mappings[0]!;
+    const expansionIdentity = {
+      provider: "IGDB",
+      entity: "game",
+      id: externalId(),
+    } as const;
+    const expansion = await db.title.create({
+      data: {
+        title: "Existing expansion",
+        slug: randomUUID(),
+        type: "GAME",
+        game: { create: { gameType: "EXPANSION" } },
+        providerMappings: { create: providerMappingKey(expansionIdentity) },
+      },
+    });
+    const candidates: RelatedGameCandidate[] = [
+      {
+        id: "provider-version",
+        destinations: ["GAME_VERSION"],
+        proposed: {
+          destination: "GAME_VERSION",
+          name: "Provider name",
+          kind: "TECHNICAL",
+        },
+        claims: [versionSource],
+        requiresClassification: false,
+        providerCategory: "Port",
+        evidence: ["ports"],
+      },
+      {
+        id: "unselected",
+        destinations: ["GAME_ADD_ON"],
+        proposed: {
+          destination: "GAME_ADD_ON",
+          name: "Excluded bonus",
+          kind: "DLC",
+        },
+        claims: [excludedSource],
+        requiresClassification: false,
+        providerCategory: "DLC",
+        evidence: ["dlcs"],
+      },
+    ];
+    const gameRepository = createEditorialRepository(db, async () => ({
+      candidates: await Promise.resolve(structuredClone(candidates)),
+      independent: [],
+      matches: [],
+      truncated: false,
+      unavailableIds: [],
+      steamUnavailable: [],
+      steamDeferred: [],
+      reverseUnavailable: false,
+    }));
+    const service = createEditorialService({
+      repository: gameRepository,
+      requireStaff: () => Promise.resolve(staff),
+      rateLimit: () =>
+        Promise.resolve({
+          allowed: true,
+          remaining: 100,
+          retryAfterSeconds: 0,
+        }),
+    });
+    const version = randomUUID(),
+      addOn = randomUUID(),
+      edition = randomUUID();
+    const selected: DraftGameChild[] = [
+      {
+        localId: version,
+        candidateId: candidates[0]!.id,
+        content: { ...candidates[0]!.proposed, name: "Editorial version name" },
+        addOnLocalIds: [],
+      },
+      {
+        localId: addOn,
+        content: {
+          destination: "GAME_ADD_ON",
+          name: "Manual bonus",
+          kind: "BONUS_CONTENT",
+        },
+        addOnLocalIds: [],
+      },
+      {
+        localId: edition,
+        content: {
+          destination: "GAME_EDITION",
+          name: "Manual edition",
+          expansionIds: [expansion.id],
+        },
+        versionLocalId: version,
+        addOnLocalIds: [addOn],
+      },
+    ];
+    async function prepare(checkReferences: boolean) {
+      const source = handoff("GAME", externalId());
+      if (!("game" in source.candidate))
+        throw new Error("Game fixture required.");
+      const title = source.candidate.title;
+      const provenance = title.mappings[0]!;
+      source.candidate.game.relationships = editorialField(
+        [
+          {
+            sourceIdentity: expansionIdentity,
+            targetIdentity: title.identity,
+            type: "EXPANSION",
+            sourceField: "expansions",
+            relatedName: editorialField(expansion.title, provenance),
+            provenance,
+          },
+        ],
+        provenance,
+      );
+      const { draft } = await gameRepository.create(
+        staff,
+        source,
+        randomUUID(),
+      );
+      const first = await gameRepository.refreshDraftGameChildren(
+        staff,
+        draft.id,
+        draft.revision,
+        randomUUID(),
+      );
+      const payload = {
+        id: draft.id,
+        revision: first.revision,
+        currentStep: 7,
+        edits: {
+          ...draft.document.edits,
+          canonicalTaxonomy: {
+            genreIds: ["genres:adventure"],
+            keywordIds: [],
+            keywordEvidence: [],
+          },
+          changes: {
+            ...draft.document.edits.changes,
+            title: { isAnime: editorialField(false, provenance) },
+          },
+          gameChildren: selected,
+        },
+      } satisfies Parameters<typeof gameRepository.save>[1];
+      if (checkReferences)
+        await expect(
+          gameRepository.save(
+            staff,
+            {
+              ...payload,
+              edits: { ...payload.edits, gameChildren: selected.slice(1) },
+            },
+            randomUUID(),
+          ),
+        ).rejects.toMatchObject({ code: "GAME_CHILD_REFERENCE_INVALID" });
+      const saved = await gameRepository.save(staff, payload, randomUUID());
+      candidates[0]!.proposed.name = "Refreshed provider name";
+      const refreshed = await gameRepository.refreshDraftGameChildren(
+        staff,
+        draft.id,
+        saved.revision,
+        randomUUID(),
+      );
+      expect(refreshed.candidates[0]?.proposed.name).toBe(
+        "Refreshed provider name",
+      );
+      const loaded = await gameRepository.draftGameChildren(staff, draft.id);
+      expect(loaded.selected).toEqual(selected);
+      expect(loaded.eligibleExpansions).toEqual([
+        { id: expansion.id, name: expansion.title },
+      ]);
+      await expect(
+        gameRepository.save(staff, payload, randomUUID()),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      const checked = await service.review(
+        { action: "review", id: draft.id, revision: refreshed.revision },
+        randomUUID(),
+      );
+      expect(checked.review.errors).toEqual([]);
+      return {
+        id: draft.id,
+        revision: checked.draft.revision,
+        identity: title.identity,
+      };
+    }
+    const first = await prepare(true);
+    const second = await prepare(false);
+    const attempts = await Promise.allSettled(
+      [first, second].map(({ id, revision }) =>
+        service.submit({ action: "submit", id, revision }, randomUUID()),
+      ),
+    );
+    const winnerIndex = attempts.findIndex(
+      ({ status }) => status === "fulfilled",
+    );
+    expect(winnerIndex).toBeGreaterThanOrEqual(0);
+    const success = attempts[winnerIndex]!;
+    if (success.status !== "fulfilled")
+      throw new Error("Expected a successful import.");
+    expect(attempts[1 - winnerIndex]).toMatchObject({
+      status: "rejected",
+      reason: { code: "IMPORT_DUPLICATE" },
+    });
+    const losingDraft = [first, second][1 - winnerIndex]!;
+    expect(
+      await db.titleProviderMapping.findUnique({
+        where: {
+          provider_providerId: providerMappingKey(losingDraft.identity),
+        },
+      }),
+    ).toBeNull();
+    const resultTitleId = success.value.id;
+    const imported = await db.gameVersion.findFirstOrThrow({
+      where: { parentTitleId: resultTitleId },
+    });
+    expect(imported).toMatchObject({
+      name: "Editorial version name",
+      publicationStatus: "DRAFT",
+      reviewStatus: "NEEDS_REVIEW",
+    });
+    const bundled = await db.gameEdition.findFirstOrThrow({
+      where: { parentTitleId: resultTitleId },
+      include: { addOns: { include: { addOn: true } }, expansions: true },
+    });
+    expect(bundled).toMatchObject({
+      versionId: imported.id,
+      expansions: [{ expansionTitleId: expansion.id }],
+      addOns: [{ addOn: { name: "Manual bonus" } }],
+    });
+    expect(
+      await db.titleProviderMapping.findUnique({
+        where: {
+          provider_providerId: providerMappingKey(excludedSource.identity),
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await db.catalogueImportOperation.count({ where: { resultTitleId } }),
+    ).toBe(1);
+    expect(
+      await db.catalogueImportOperation.count({
+        where: { parentTitleId: resultTitleId },
+      }),
+    ).toBe(0);
+    expect(
+      await db.adminAuditEvent.count({
+        where: {
+          action: "catalogue.game_child.imported",
+          targetId: {
+            in: [imported.id, bundled.id, bundled.addOns[0]!.addOnId],
+          },
+        },
+      }),
+    ).toBe(3);
   });
 
   it("arbitrates concurrent provider claims across canonical and child owners", async () => {

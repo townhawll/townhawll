@@ -9,6 +9,7 @@ import {
 } from "@townhawll/observability";
 import { getCurrentStaffState } from "@/lib/current-staff";
 import { isSameAdminOrigin } from "@/lib/request-origin";
+import { EditorialDraftError } from "@townhawll/content/editorial-contracts";
 
 export const runtime = "nodejs";
 const logger = createLogger("admin.game_children");
@@ -80,6 +81,20 @@ export async function POST(request: Request) {
     );
     return Response.json({ ok: true, data }, { headers });
   } catch (error) {
+    if (error instanceof EditorialDraftError)
+      return fail(
+        error.code === "FORBIDDEN"
+          ? 403
+          : error.code === "NOT_FOUND"
+            ? 404
+            : error.code === "RATE_LIMITED"
+              ? 429
+              : error.code === "INVALID_INPUT"
+                ? 400
+                : 503,
+        error.code,
+        error.message,
+      );
     if (error instanceof GameChildError) {
       const [status, message] = errors[error.code];
       return fail(status, error.code, message);

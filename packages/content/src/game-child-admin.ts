@@ -21,6 +21,7 @@ import {
   writeGameChild,
 } from "./game-child-persistence.ts";
 import type { Prisma } from "@townhawll/db/runtime-client";
+import { createRelatedGameDiscovery } from "./editorial/related-game-discovery.ts";
 
 type Database = typeof import("@townhawll/db").db;
 type Scope = Parameters<typeof hasPermission>[1];
@@ -398,6 +399,10 @@ export function gameChildView(row: Child | null) {
 const adminCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("lookup"), input: z.unknown() }),
   z.strictObject({
+    action: z.literal("discoverRelated"),
+    parentTitleId: canonicalIdSchema,
+  }),
+  z.strictObject({
     action: z.enum(["list", "get", "create", "edit", "transition"]),
     parentTitleId: canonicalIdSchema,
     input: z.unknown(),
@@ -411,6 +416,11 @@ export async function runGameChildAdminCommand(
 ) {
   const value = parse(adminCommand, raw);
   const { db } = await import("@townhawll/db");
+  if (value.action === "discoverRelated")
+    return createRelatedGameDiscovery(db).forCatalogue(
+      staff,
+      value.parentTitleId,
+    );
   const admin = createGameChildAdmin(db);
   if (value.action === "lookup") return admin.lookup(staff, value.input);
   if (value.action === "list")
@@ -425,3 +435,4 @@ export async function runGameChildAdminCommand(
 }
 
 export { GameChildError };
+export type { RelatedGameDiscoveryResult } from "./editorial/related-game-discovery.ts";

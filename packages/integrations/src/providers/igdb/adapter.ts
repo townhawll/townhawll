@@ -223,6 +223,69 @@ export function createIgdbAdapter(
       });
     });
   }
+  async function getRelatedGames(ids: readonly string[], signal?: AbortSignal) {
+    const requested = [
+      ...new Set(ids.map((id) => validateInput(externalIdSchema, id))),
+    ];
+    if (requested.length > 24)
+      throw new ProviderHttpError("IGDB", "INVALID_REQUEST");
+    if (!requested.length) return [];
+    return operation(signal, async (activeSignal) => {
+      const games = await client.request(
+        "games",
+        `fields ${detailFields}; where id = (${requested.join(",")}); limit ${requested.length};`,
+        gamesSchema,
+        activeSignal,
+      );
+      const returned = games.map(({ id }) => String(id));
+      if (
+        new Set(returned).size !== returned.length ||
+        returned.some((id) => !requested.includes(id))
+      )
+        throw new ProviderHttpError("IGDB", "INVALID_RESPONSE");
+      return games.map((game) =>
+        validateProviderResponse(
+          "IGDB",
+          gameDetailsCandidateSchema,
+          normalizeGame(game, now().toISOString(), normalization),
+        ),
+      );
+    });
+  }
+  async function getGameChildren(parentId: string, signal?: AbortSignal) {
+    validateInput(externalIdSchema, parentId);
+    return operation(signal, async (activeSignal) => {
+      const games = await client.request(
+        "games",
+        `fields ${detailFields}; where (parent_game = ${parentId} | version_parent = ${parentId}) & id != ${parentId}; sort id asc; limit 25;`,
+        gamesSchema,
+        activeSignal,
+      );
+      if (
+        games.length > 25 ||
+        new Set(games.map(({ id }) => id)).size !== games.length ||
+        games.some(
+          ({ id, parent_game, version_parent }) =>
+            String(id) === parentId ||
+            (String(parent_game?.id) !== parentId &&
+              String(version_parent?.id) !== parentId),
+        )
+      )
+        throw new ProviderHttpError("IGDB", "INVALID_RESPONSE");
+      return {
+        games: games
+          .slice(0, 24)
+          .map((game) =>
+            validateProviderResponse(
+              "IGDB",
+              gameDetailsCandidateSchema,
+              normalizeGame(game, now().toISOString(), normalization),
+            ),
+          ),
+        truncated: games.length > 24,
+      };
+    });
+  }
   return {
     getGroupName,
     searchGroups,
@@ -230,6 +293,8 @@ export function createIgdbAdapter(
     searchGames,
     getGameSummary,
     getGame,
+    getRelatedGames,
+    getGameChildren,
   };
 }
 export type IgdbAdapter = ReturnType<typeof createIgdbAdapter>;

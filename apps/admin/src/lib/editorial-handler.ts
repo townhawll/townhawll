@@ -25,7 +25,12 @@ export function createEditorialHandler(
     | "rollbackMedia"
     | "retryMedia"
   > &
-    Partial<Pick<ReturnType<typeof createEditorialService>, "gameImport">>,
+    Partial<
+      Pick<
+        ReturnType<typeof createEditorialService>,
+        "gameImport" | "gameChildren"
+      >
+    >,
 ) {
   return async function POST(request: Request) {
     const requestId = getOrCreateRequestId(request.headers),
@@ -74,6 +79,15 @@ export function createEditorialHandler(
         biographyReviews: draft.document.biographyReviews,
       });
       let data: unknown;
+      if (
+        value.action === "draftGameChildren" ||
+        value.action === "refreshDraftGameChildren"
+      ) {
+        if (!service.gameChildren)
+          throw new EditorialDraftError("INVALID_INPUT");
+        const gameChildren = await service.gameChildren(value, requestId);
+        return Response.json({ ok: true, data: gameChildren }, { headers });
+      }
       if (value.action === "mediaStatus") {
         const status = await service.mediaStatus(value.id, requestId);
         return Response.json({ ok: true, data: status }, { headers });
@@ -159,6 +173,7 @@ export function createEditorialHandler(
                         "GAME_BUNDLE_UNSUPPORTED",
                         "GAME_PARENT_REQUIRED",
                         "GAME_CHILD_INVALID",
+                        "GAME_CHILD_REFERENCE_INVALID",
                         "FRANCHISE_NAME_EXISTS",
                         "MEDIA_RETRY_UNAVAILABLE",
                         "MEDIA_SELECTION_CONFLICT",

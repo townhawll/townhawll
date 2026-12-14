@@ -88,6 +88,17 @@ import {
 
 import { createGameDraftOperations } from "./game-import.ts";
 import { canonicalGameClassificationReady } from "./game-import-classification.ts";
+import {
+  eligibleDraftExpansions,
+  mergeRelatedGameCandidates,
+  persistDraftGameChildren,
+  validateDraftGameChildren,
+} from "./draft-game-children.ts";
+import {
+  createRelatedGameDiscovery,
+  resolveRelatedGameIdentities,
+  type RelatedGameDiscoveryResult,
+} from "./related-game-discovery.ts";
 
 type Database = typeof import("@townhawll/db").db;
 type Row = Prisma.EditorialImportDraftGetPayload<Record<string, never>>;
@@ -185,7 +196,13 @@ async function carryFranchiseProposal(
     ];
 }
 
-export function createEditorialRepository(database: Database) {
+export function createEditorialRepository(
+  database: Database,
+  discoverRelated: (
+    identity: ProviderIdentity,
+  ) => Promise<RelatedGameDiscoveryResult> = (identity) =>
+    createRelatedGameDiscovery(database).refresh(identity),
+) {
   async function validateAvailability(document: EditorialDocument) {
     await validateFranchiseSelections(database, document);
     const manual = document.edits.manualWatchProviders ?? [];
@@ -763,6 +780,108 @@ export function createEditorialRepository(database: Database) {
       throw new EditorialDraftError("IMPORTED");
     return row;
   }
+  async function loadGameChildren(staff: StaffContext, id: string) {
+    const row = await load(staff, id);
+    const document = readSavedEditorialDocument(row.data);
+    if (!("game" in document.source) || document.gameChild)
+      throw new EditorialDraftError("NOT_FOUND");
+    return { row, document, source: document.source };
+  }
+  async function draftGameChildren(staff: StaffContext, id: string) {
+    const { row, document } = await loadGameChildren(staff, id);
+    const candidates = document.relatedGameCandidates ?? [];
+    return {
+      id,
+      revision: row.revision,
+      status: row.status,
+      selected: document.edits.gameChildren ?? [],
+      candidates,
+      matches: await resolveRelatedGameIdentities(
+        database,
+        candidates.flatMap(({ claims }) =>
+          claims.map(({ identity }) => identity),
+        ),
+      ),
+      eligibleExpansions: await eligibleDraftExpansions(database, document),
+    };
+  }
+  async function refreshDraftGameChildren(
+    staff: StaffContext,
+    id: string,
+    revision: number,
+    requestId: string,
+  ) {
+    const { row, document, source } = await loadGameChildren(staff, id);
+    if (revision !== row.revision) throw new EditorialDraftError("CONFLICT");
+    const discovery = await discoverRelated(source.title.identity);
+    const candidates = mergeRelatedGameCandidates(
+      document.relatedGameCandidates ?? [],
+      discovery.candidates,
+      document.edits.gameChildren ?? [],
+      new Set(discovery.independent.map(({ identity }) => identity.id)),
+    );
+    const eligibleExpansions = await eligibleDraftExpansions(
+      database,
+      document,
+    );
+    const retained = await resolveRelatedGameIdentities(
+      database,
+      candidates.flatMap(({ claims }) =>
+        claims.map(({ identity }) => identity),
+      ),
+    );
+    const matches = [
+      ...new Map(
+        [...discovery.matches, ...retained].map((match) => [match.key, match]),
+      ).values(),
+    ];
+    const updated = await database.$transaction(async (tx) => {
+      await lockTaxonomy(tx);
+      await carryFranchiseProposal(tx, id, revision, document.edits);
+      const result = await tx.editorialImportDraft.updateMany({
+        where: {
+          id,
+          revision,
+          destination: "TITLE",
+          status: { not: "DISCARDED" },
+          importedTitleId: null,
+        },
+        data: {
+          data: json(
+            { ...document, relatedGameCandidates: candidates },
+            row.data,
+          ),
+          status: "WORKING",
+          revision: { increment: 1 },
+          lastEditorId: staff.userId,
+        },
+      });
+      if (result.count !== 1) throw new EditorialDraftError("CONFLICT");
+      await appendAuditEvent(tx, {
+        actorId: staff.userId,
+        actorRoles: [...staff.roles],
+        requestId,
+        action: "catalogue.draft.game_content_refreshed",
+        targetType: "editorialDraft",
+        targetId: id,
+        result: "SUCCESS",
+        changes: { revision: { before: revision, after: revision + 1 } },
+      });
+      return tx.editorialImportDraft.findUniqueOrThrow({
+        where: { id },
+        select: { revision: true, status: true },
+      });
+    });
+    return {
+      id,
+      ...updated,
+      ...discovery,
+      candidates,
+      matches,
+      selected: document.edits.gameChildren ?? [],
+      eligibleExpansions,
+    };
+  }
   async function submit(
     staff: StaffContext,
     id: string,
@@ -799,6 +918,7 @@ export function createEditorialRepository(database: Database) {
           if (!canonicalGameClassificationReady(document))
             throw new EditorialDraftError("GAME_CLASSIFICATION_REQUIRED");
           validateEditorialEdits(document, document.edits);
+          await validateDraftGameChildren(tx, staff, document);
           const taxonomy = await readTaxonomy(tx);
           const validated = validateImportSubmission(
             acceptedEditorialSubmission(document),
@@ -851,6 +971,14 @@ export function createEditorialRepository(database: Database) {
             submission,
             document,
             taxonomy,
+          );
+          await persistDraftGameChildren(
+            tx,
+            staff,
+            document,
+            titleId,
+            id,
+            requestId,
           );
           await transitionImportOperation(
             tx,
@@ -1036,6 +1164,7 @@ export function createEditorialRepository(database: Database) {
     await validateAvailability(document);
     const persist = async (tx: Prisma.TransactionClient) => {
       await lockTaxonomy(tx);
+      if (!aiContext) await validateDraftGameChildren(tx, staff, document);
       checkDraftTaxonomy(
         edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
         previous.document.edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
@@ -1255,6 +1384,8 @@ export function createEditorialRepository(database: Database) {
     });
   }
   return {
+    draftGameChildren,
+    refreshDraftGameChildren,
     gameImport: createGameDraftOperations(database, mayEdit, json),
     validateAvailability: async (
       staff: StaffContext,
@@ -1263,6 +1394,7 @@ export function createEditorialRepository(database: Database) {
       requireImportCreation(staff);
       validateEditorialEdits(document, document.edits);
       await validateAvailability(document);
+      await validateDraftGameChildren(database, staff, document);
     },
     watchProviders: (staff: StaffContext) => {
       requireImportCreation(staff);
