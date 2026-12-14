@@ -1,0 +1,123 @@
+enum GameVersionKind {
+  TECHNICAL
+  REMASTER
+  ENHANCED
+}
+
+enum GameAddOnKind {
+  DLC
+  SMALL_EXPANSION
+  BONUS_CONTENT
+}
+
+model GameVersion {
+  id                 String                     @id @default(cuid())
+  parentTitleId      String                     @map("parent_title_id")
+  name               String
+  kind               GameVersionKind
+  description        String?                    @db.Text
+  releaseDate        DateTime?                  @map("release_date") @db.Date
+  partialReleaseDate Json?                      @map("partial_release_date")
+  publicationStatus  PublicationStatus          @default(DRAFT) @map("publication_status")
+  reviewStatus       ReviewStatus               @default(NEEDS_REVIEW) @map("review_status")
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+  deletedAt          DateTime?                  @map("deleted_at")
+  parentGame         GameMetadata               @relation(fields: [parentTitleId], references: [titleId], onDelete: Restrict)
+  editions           GameEdition[]
+  platforms          GamePlatform[]
+  requirements       GameSystemRequirement[]
+  providerMappings   TitleProviderMapping[]
+  editorialImport    EditorialImportDraft?
+  importOperations   CatalogueImportOperation[]
+
+  @@unique([id, parentTitleId])
+  @@index([parentTitleId, publicationStatus, reviewStatus, deletedAt])
+  @@map("game_versions")
+}
+
+model GameEdition {
+  id                 String                     @id @default(cuid())
+  parentTitleId      String                     @map("parent_title_id")
+  versionId          String?                    @map("version_id")
+  name               String
+  description        String?                    @db.Text
+  releaseDate        DateTime?                  @map("release_date") @db.Date
+  partialReleaseDate Json?                      @map("partial_release_date")
+  publicationStatus  PublicationStatus          @default(DRAFT) @map("publication_status")
+  reviewStatus       ReviewStatus               @default(NEEDS_REVIEW) @map("review_status")
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+  deletedAt          DateTime?                  @map("deleted_at")
+  parentGame         GameMetadata               @relation(fields: [parentTitleId], references: [titleId], onDelete: Restrict)
+  version            GameVersion?               @relation(fields: [versionId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+  expansions         EditionExpansion[]
+  addOns             EditionAddOn[]
+  platforms          GameEditionPlatform[]
+  providerMappings   TitleProviderMapping[]
+  editorialImport    EditorialImportDraft?
+  importOperations   CatalogueImportOperation[]
+
+  @@unique([id, parentTitleId])
+  @@index([parentTitleId, publicationStatus, reviewStatus, deletedAt])
+  @@index([versionId, parentTitleId])
+  @@map("game_editions")
+}
+
+model GameAddOn {
+  id                 String                     @id @default(cuid())
+  parentTitleId      String                     @map("parent_title_id")
+  name               String
+  kind               GameAddOnKind
+  description        String?                    @db.Text
+  releaseDate        DateTime?                  @map("release_date") @db.Date
+  partialReleaseDate Json?                      @map("partial_release_date")
+  publicationStatus  PublicationStatus          @default(DRAFT) @map("publication_status")
+  reviewStatus       ReviewStatus               @default(NEEDS_REVIEW) @map("review_status")
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+  deletedAt          DateTime?                  @map("deleted_at")
+  parentGame         GameMetadata               @relation(fields: [parentTitleId], references: [titleId], onDelete: Restrict)
+  includedInEditions EditionAddOn[]
+  providerMappings   TitleProviderMapping[]
+  editorialImport    EditorialImportDraft?
+  importOperations   CatalogueImportOperation[]
+
+  @@unique([id, parentTitleId])
+  @@index([parentTitleId, publicationStatus, reviewStatus, deletedAt])
+  @@map("game_add_ons")
+}
+
+model EditionExpansion {
+  editionId        String      @map("edition_id")
+  expansionTitleId String      @map("expansion_title_id")
+  edition          GameEdition @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  expansion        Title       @relation(fields: [expansionTitleId], references: [id], onDelete: Restrict)
+
+  @@id([editionId, expansionTitleId])
+  @@index([expansionTitleId])
+  @@map("edition_expansions")
+}
+
+model EditionAddOn {
+  editionId     String      @map("edition_id")
+  addOnId       String      @map("add_on_id")
+  parentTitleId String      @map("parent_title_id")
+  edition       GameEdition @relation(fields: [editionId, parentTitleId], references: [id, parentTitleId], onDelete: Cascade)
+  addOn         GameAddOn   @relation(fields: [addOnId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+
+  @@id([editionId, addOnId])
+  @@index([addOnId, parentTitleId])
+  @@map("edition_add_ons")
+}
+
+model GameEditionPlatform {
+  editionId  String      @map("edition_id")
+  platformId String      @map("platform_id")
+  edition    GameEdition @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  platform   Platform    @relation(fields: [platformId], references: [id], onDelete: Restrict)
+
+  @@id([editionId, platformId])
+  @@index([platformId])
+  @@map("game_edition_platforms")
+}

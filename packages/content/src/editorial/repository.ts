@@ -737,6 +737,7 @@ export function createEditorialRepository(database: Database) {
         provider: identity.provider,
         providerEntity: identity.entity,
         providerExternalId: identity.id,
+        destination: "TITLE",
         status: { not: "DISCARDED" },
       },
       select: { id: true, creatorId: true, status: true },
@@ -753,7 +754,8 @@ export function createEditorialRepository(database: Database) {
     const row = await database.editorialImportDraft.findUnique({
       where: { id },
     });
-    if (!row) throw new EditorialDraftError("NOT_FOUND");
+    if (!row || row.destination !== "TITLE")
+      throw new EditorialDraftError("NOT_FOUND");
     mayEdit(staff, row);
     if (row.importedTitleId && !allowImported)
       throw new EditorialDraftError("IMPORTED");
@@ -782,7 +784,8 @@ export function createEditorialRepository(database: Database) {
               importedTitle: { select: { id: true, title: true, slug: true } },
             },
           });
-          if (!row) throw new EditorialDraftError("NOT_FOUND");
+          if (!row || row.destination !== "TITLE")
+            throw new EditorialDraftError("NOT_FOUND");
           mayEdit(staff, row);
           if (row.importedTitle) return row.importedTitle;
           if (row.revision !== revision)
@@ -916,6 +919,7 @@ export function createEditorialRepository(database: Database) {
         provider: identity.provider,
         providerEntity: identity.entity,
         providerExternalId: identity.id,
+        destination: "TITLE",
         status: { not: "DISCARDED" },
         importedTitleId: null,
       },

@@ -1,7 +1,7 @@
 import { appendAuditEvent } from "@townhawll/audit/server";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { Prisma } from "@townhawll/db";
-import { providerMappingKey } from "@townhawll/integrations/identity";
+import { lookupCatalogueProviderMappings } from "./provider-identity-repository.ts";
 
 import {
   transitionInputSchema,
@@ -49,17 +49,46 @@ export async function checkCatalogueDuplicates(
   const mappings = [
     ...input.candidate.title.mappings.map((mapping) => mapping.identity),
     ...(input.gameSupplement ? [input.gameSupplement.identity] : []),
-  ].map(providerMappingKey);
-  const exactMappings = await transaction.titleProviderMapping.findMany({
-    where: { OR: mappings },
-    select: {
+  ];
+  const childParent = { select: { title: { select: titleSelect } } };
+  const exactMappings = await lookupCatalogueProviderMappings(
+    transaction,
+    mappings,
+    {
       provider: true,
       providerId: true,
       title: { select: titleSelect },
+      gameVersion: { select: { parentGame: childParent } },
+      gameEdition: { select: { parentGame: childParent } },
+      gameAddOn: { select: { parentGame: childParent } },
     },
-    orderBy: [{ provider: "asc" }, { providerId: "asc" }],
-  });
-  const exactIds = new Set(exactMappings.map((mapping) => mapping.title.id));
+  );
+  const exact = new Map<string, DuplicateCheckResult["exact"][number]>();
+  for (const mapping of exactMappings) {
+    // Existing duplicate consumers link to the canonical parent. A claim on a
+    // child still blocks reuse of that exact identity for a new Title.
+    const title =
+      mapping.title ??
+      mapping.gameVersion?.parentGame.title ??
+      mapping.gameEdition?.parentGame.title ??
+      mapping.gameAddOn?.parentGame.title;
+    if (!title) continue;
+    const evidence = {
+      kind: "PROVIDER_MAPPING" as const,
+      value: `${mapping.provider}:${mapping.providerId}`,
+    };
+    const previous = exact.get(title.id);
+    if (previous) previous.evidence.push(evidence);
+    else
+      exact.set(title.id, {
+        titleId: title.id,
+        title: title.title,
+        type: title.type,
+        deleted: title.deletedAt !== null,
+        publicationStatus: title.publicationStatus,
+        evidence: [evidence],
+      });
+  }
   const names = importNames(input),
     bounded = names.slice(0, 100);
   const matches = await transaction.$queryRaw<{ id: string }[]>`
@@ -77,28 +106,9 @@ export async function checkCatalogueDuplicates(
       })
     : [];
   return {
-    exact: [
-      ...new Map(
-        exactMappings.map((mapping) => [
-          mapping.title.id,
-          {
-            titleId: mapping.title.id,
-            title: mapping.title.title,
-            type: mapping.title.type,
-            deleted: mapping.title.deletedAt !== null,
-            publicationStatus: mapping.title.publicationStatus,
-            evidence: [
-              {
-                kind: "PROVIDER_MAPPING" as const,
-                value: `${mapping.provider}:${mapping.providerId}`,
-              },
-            ],
-          },
-        ]),
-      ).values(),
-    ],
+    exact: [...exact.values()],
     possible: possibleDuplicateMatches(input, rows).filter(
-      (row) => !exactIds.has(row.titleId),
+      (row) => !exact.has(row.titleId),
     ),
     truncated: names.length > 100 || matches.length > 100,
   };
@@ -229,6 +239,8 @@ export async function transitionImportOperation(
   });
   if (!current) throw new CatalogueImportError("NOT_FOUND");
   requireImportTransition(staff, current, input);
+  if (current.destination !== "TITLE")
+    throw new CatalogueImportError("INVALID_TRANSITION");
   if (current.version !== input.expectedVersion)
     throw new CatalogueImportError("CONCURRENT_MODIFICATION");
   assertImportTransition(current.status, input);

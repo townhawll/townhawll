@@ -16,6 +16,11 @@ import { searchCatalogueFranchises } from "./franchise-discovery.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { executeCatalogueMediaAction } from "../catalogue-editor-media.ts";
 import { handoff } from "./fixtures.ts";
+import { checkCatalogueDuplicates } from "../repository.ts";
+import {
+  claimCatalogueProviderIdentities,
+  lookupCatalogueProviderMappings,
+} from "../provider-identity-repository.ts";
 import {
   editPersonBiography,
   editorialField,
@@ -57,6 +62,74 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
   });
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it("arbitrates concurrent provider claims across canonical and child owners", async () => {
+    const source = handoff("GAME", externalId());
+    const identity = source.candidate.title.identity;
+    const owner = await db.title.create({
+      data: {
+        type: "GAME",
+        title: "Provider identity fixture",
+        slug: randomUUID(),
+        game: { create: {} },
+      },
+    });
+    const version = await db.gameVersion.create({
+      data: { parentTitleId: owner.id, name: "Enhanced", kind: "ENHANCED" },
+    });
+    const edition = await db.gameEdition.create({
+      data: { parentTitleId: owner.id, versionId: version.id, name: "Deluxe" },
+    });
+    const addOn = await db.gameAddOn.create({
+      data: { parentTitleId: owner.id, name: "Bonus", kind: "BONUS_CONTENT" },
+    });
+    const competingOwners = [
+      { kind: "TITLE", id: owner.id },
+      { kind: "GAME_VERSION", id: version.id },
+      { kind: "GAME_EDITION", id: edition.id },
+      { kind: "GAME_ADD_ON", id: addOn.id },
+    ] as const;
+    const results = await Promise.allSettled(
+      competingOwners.map((target) =>
+        db.$transaction((tx) =>
+          claimCatalogueProviderIdentities(tx, target, [{ identity }]),
+        ),
+      ),
+    );
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(results.filter(({ status }) => status === "rejected")).toMatchObject(
+      [
+        { reason: { code: "P2002" } },
+        { reason: { code: "P2002" } },
+        { reason: { code: "P2002" } },
+      ],
+    );
+
+    const childSource = handoff("GAME", externalId());
+    const childIdentity = childSource.candidate.title.identity;
+    await db.$transaction((tx) =>
+      claimCatalogueProviderIdentities(
+        tx,
+        { kind: "GAME_EDITION", id: edition.id },
+        [{ identity: childIdentity }],
+      ),
+    );
+    await expect(
+      lookupCatalogueProviderMappings(db, [childIdentity], {
+        titleId: true,
+        gameEditionId: true,
+      }),
+    ).resolves.toEqual([{ titleId: null, gameEditionId: edition.id }]);
+    const duplicates = await checkCatalogueDuplicates(db, {
+      canonical: { type: "GAME", title: childSource.candidate.title.title },
+      candidate: childSource.candidate,
+    });
+    expect(duplicates.exact).toEqual([
+      expect.objectContaining({ titleId: owner.id }),
+    ]);
   });
 
   it("persists canonical taxonomy and franchise selections on draft save and submit", async () => {
