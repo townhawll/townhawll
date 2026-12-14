@@ -47,6 +47,7 @@ import {
 } from "./contracts.ts";
 
 import { duplicateFingerprint } from "./fingerprint.ts";
+import { canonicalGameClassificationReady } from "./game-import-classification.ts";
 import { normalizeTitleSlugName, originalReleaseYear } from "../title-slugs.ts";
 let tmdbPeople: ReturnType<typeof createTmdbAdapter> | undefined;
 export { duplicateFingerprint } from "./fingerprint.ts";
@@ -158,6 +159,11 @@ export function reviewEditorialDocument(
   const unique = <T>(rows: T[]) => [
     ...new Map(rows.map((row) => [JSON.stringify(row), row])).values(),
   ];
+  if (!canonicalGameClassificationReady(document))
+    errors.push({
+      code: "GAME_CLASSIFICATION_REQUIRED",
+      path: "changes.gameMetadata.gameType",
+    });
   return {
     errors: unique(errors),
     warnings: unique(warnings),
@@ -259,6 +265,28 @@ export function createEditorialService(dependencies: Dependencies) {
     }
   }
   return {
+    gameImport: (input: unknown, requestId: string) =>
+      run("gameImport", requestId, async (staff, repository) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        const value = parsed.data;
+        switch (value.action) {
+          case "gameImportPlan":
+            return repository.gameImport.plan(staff, value.id);
+          case "classifyGame":
+            return repository.gameImport.classify(staff, value, requestId);
+          case "saveGameChild":
+            return repository.gameImport.save(staff, value, requestId);
+          case "reviewGameChild":
+            return repository.gameImport.review(staff, value, requestId);
+          case "submitGameChild":
+            return repository.gameImport.submit(staff, value, requestId);
+          case "discardGameChild":
+            return repository.gameImport.discard(staff, value, requestId);
+          default:
+            throw new EditorialDraftError("INVALID_INPUT");
+        }
+      }),
     lookupFranchiseSpinOff: (id: string, input: unknown, requestId: string) =>
       run("franchises", requestId, async (staff, repository) => {
         const lead = z

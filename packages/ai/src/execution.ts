@@ -68,9 +68,15 @@ async function leased(tx: Tx, raw: ExecutionLease, serviceId: string) {
 }
 const stillCurrent = (
   op: Operation,
-  draft: { status: string; revision: number; data: unknown },
+  draft: {
+    status: string;
+    destination: string;
+    revision: number;
+    data: unknown;
+  },
 ) =>
   draft.status !== "DISCARDED" &&
+  draft.destination === "TITLE" &&
   operationRevisionCurrent(op, draft.revision, draft.data);
 
 /** Bind only in a trusted server/worker composition root. This is not an admin/API authentication method. */

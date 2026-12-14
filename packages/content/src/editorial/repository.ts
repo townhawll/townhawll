@@ -86,6 +86,9 @@ import {
   type BiographyProposal,
 } from "./biography-contracts.ts";
 
+import { createGameDraftOperations } from "./game-import.ts";
+import { canonicalGameClassificationReady } from "./game-import-classification.ts";
+
 type Database = typeof import("@townhawll/db").db;
 type Row = Prisma.EditorialImportDraftGetPayload<Record<string, never>>;
 const json = (
@@ -737,12 +740,12 @@ export function createEditorialRepository(database: Database) {
         provider: identity.provider,
         providerEntity: identity.entity,
         providerExternalId: identity.id,
-        destination: "TITLE",
         status: { not: "DISCARDED" },
       },
-      select: { id: true, creatorId: true, status: true },
+      select: { id: true, creatorId: true, status: true, destination: true },
     });
     if (!row) return null;
+    if (row.destination !== "TITLE") throw new EditorialDraftError("IN_USE");
     try {
       mayEdit(staff, row);
     } catch {
@@ -794,6 +797,8 @@ export function createEditorialRepository(database: Database) {
           if (draft.status !== "READY")
             throw new EditorialDraftError("NOT_READY");
           const document = draft.document;
+          if (!canonicalGameClassificationReady(document))
+            throw new EditorialDraftError("GAME_CLASSIFICATION_REQUIRED");
           validateEditorialEdits(document, document.edits);
           const taxonomy = await readTaxonomy(tx);
           const validated = validateImportSubmission(
@@ -1228,7 +1233,7 @@ export function createEditorialRepository(database: Database) {
              data #>> '{edits,canonical,slug}' AS "savedSlug",
              COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release
       FROM editorial_import_drafts
-      WHERE status <> 'DISCARDED' AND imported_title_id IS NULL
+      WHERE status <> 'DISCARDED' AND imported_title_id IS NULL AND destination = 'TITLE'
         AND (creator_id=${staff.userId} OR ${all})
       ORDER BY updated_at DESC, id DESC LIMIT 20`;
     return rows.map(({ savedSlug, release, ...row }) => {
@@ -1247,6 +1252,7 @@ export function createEditorialRepository(database: Database) {
     });
   }
   return {
+    gameImport: createGameDraftOperations(database, mayEdit, json),
     validateAvailability: async (
       staff: StaffContext,
       document: EditorialDocument,

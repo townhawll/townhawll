@@ -35,6 +35,11 @@ import type {
 } from "../contracts.ts";
 import { manualWatchAvailabilitySchema } from "../watch-availability.ts";
 import {
+  canonicalGameClassificationSchema,
+  gameChildInputSchema,
+  gameImportClassificationSchema,
+} from "../game-child-contracts.ts";
+import {
   biographyProposalSchema,
   biographyReviewSchema,
 } from "./biography-contracts.ts";
@@ -328,6 +333,8 @@ export const editorialDocumentSchema = z.strictObject({
   version: z.literal(1),
   source: editorialCandidateSchema,
   gameSupplement: gameSupplementCandidateSchema.optional(),
+  gameClassification: canonicalGameClassificationSchema.optional(),
+  gameChild: gameChildInputSchema.optional(),
   edits: editorialEditsSchema,
 });
 export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
@@ -435,6 +442,36 @@ export const rollbackArtworkRequest = z.strictObject({
   confirmed: z.literal(true),
 });
 export const editorialRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("gameImportPlan"), id: draftIdSchema }),
+  z.strictObject({
+    action: z.literal("classifyGame"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    classification: gameImportClassificationSchema,
+    reason: z.string().trim().min(3).max(500).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("saveGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    edits: gameChildInputSchema,
+  }),
+  z.strictObject({
+    action: z.literal("reviewGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
+  z.strictObject({
+    action: z.literal("submitGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
+  z.strictObject({
+    action: z.literal("discardGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    confirmed: z.literal(true),
+  }),
   replaceArtworkRequest,
   rollbackArtworkRequest,
   z.strictObject({
@@ -496,6 +533,13 @@ export const editorialRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export const EDITORIAL_ERRORS = {
+  GAME_CLASSIFICATION_REQUIRED:
+    "Review the game's import classification before submitting.",
+  GAME_BUNDLE_UNSUPPORTED: "Commercial bundles cannot be imported.",
+  GAME_PARENT_REQUIRED:
+    "Select an eligible canonical parent game before continuing.",
+  GAME_CHILD_INVALID:
+    "Check this game's platforms, requirements or included content.",
   MEDIA_SELECTION_CONFLICT:
     "Artwork changed since this panel was loaded. Refresh and try again.",
   MEDIA_ROLLBACK_UNAVAILABLE:

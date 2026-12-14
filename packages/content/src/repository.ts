@@ -2,6 +2,10 @@ import { appendAuditEvent } from "@townhawll/audit/server";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { Prisma } from "@townhawll/db";
 import { lookupCatalogueProviderMappings } from "./provider-identity-repository.ts";
+import type {
+  GameChildDestination,
+  GameChildReference,
+} from "./game-child-contracts.ts";
 
 import {
   transitionInputSchema,
@@ -121,18 +125,41 @@ export async function createImportOperation(
   idempotencyKey: string,
   requestId: string,
 ) {
-  requireImportCreation(staff);
   const identity = input.candidate.title.identity;
-  const operation = await tx.catalogueImportOperation.create({
-    data: {
-      actorId: staff.userId,
-      idempotencyKey,
+  return createCatalogueImportRecord(
+    tx,
+    staff,
+    {
       provider: identity.provider,
       providerEntity: identity.entity,
       providerExternalId: identity.id,
       titleType: input.canonical.type,
       requestHash: importRequestHash(input),
+      idempotencyKey,
     },
+    requestId,
+  );
+}
+
+export async function createCatalogueImportRecord(
+  tx: Transaction,
+  staff: StaffContext,
+  input: Pick<
+    Prisma.CatalogueImportOperationUncheckedCreateInput,
+    | "provider"
+    | "providerEntity"
+    | "providerExternalId"
+    | "titleType"
+    | "requestHash"
+    | "idempotencyKey"
+    | "destination"
+    | "parentTitleId"
+  >,
+  requestId: string,
+) {
+  requireImportCreation(staff);
+  const operation = await tx.catalogueImportOperation.create({
+    data: { ...input, actorId: staff.userId },
   });
   await appendAuditEvent(tx, {
     actorId: staff.userId,
@@ -229,6 +256,7 @@ export async function transitionImportOperation(
   staff: StaffContext,
   input: ImportTransitionInput,
   requestId: string,
+  child?: { destination: GameChildDestination; result?: GameChildReference },
 ) {
   requireImportInspection(staff);
   const parsed = transitionInputSchema.safeParse(input);
@@ -239,18 +267,21 @@ export async function transitionImportOperation(
   });
   if (!current) throw new CatalogueImportError("NOT_FOUND");
   requireImportTransition(staff, current, input);
-  if (current.destination !== "TITLE")
+  if (current.destination !== (child?.destination ?? "TITLE"))
     throw new CatalogueImportError("INVALID_TRANSITION");
   if (current.version !== input.expectedVersion)
     throw new CatalogueImportError("CONCURRENT_MODIFICATION");
-  assertImportTransition(current.status, input);
+  assertImportTransition(current.status, input, Boolean(child?.result));
   if (
     current.status === "FAILED" &&
     input.status === "PENDING" &&
     !current.failureRetryable
   )
     throw new CatalogueImportError("INVALID_TRANSITION");
-  if (input.status === "SUCCEEDED") {
+  if (input.status === "SUCCEEDED" && child) {
+    if (input.resultTitleId || child.result?.destination !== child.destination)
+      throw new CatalogueImportError("INVALID_TRANSITION");
+  } else if (input.status === "SUCCEEDED") {
     if (!input.resultTitleId)
       throw new CatalogueImportError("INVALID_TRANSITION");
     const target = await tx.title.findUnique({
@@ -294,6 +325,15 @@ export async function transitionImportOperation(
         ? now
         : null,
       resultTitleId: input.resultTitleId ?? null,
+      ...(child?.result?.destination === "GAME_VERSION" && {
+        resultGameVersionId: child.result.id,
+      }),
+      ...(child?.result?.destination === "GAME_EDITION" && {
+        resultGameEditionId: child.result.id,
+      }),
+      ...(child?.result?.destination === "GAME_ADD_ON" && {
+        resultGameAddOnId: child.result.id,
+      }),
       failureCode: input.failureCode ?? null,
       failureRetryable:
         input.failureCode === "PROVIDER_UNAVAILABLE" ||
@@ -320,6 +360,13 @@ export async function transitionImportOperation(
         before: current.resultTitleId,
         after: input.resultTitleId ?? null,
       },
+      ...(child?.result && {
+        gameImport: {
+          destination: child.destination,
+          parentTitleId: current.parentTitleId,
+          resultId: child.result.id,
+        },
+      }),
       failureCode: {
         before: current.failureCode,
         after: input.failureCode ?? null,

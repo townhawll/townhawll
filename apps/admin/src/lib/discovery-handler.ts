@@ -76,11 +76,13 @@ export function createDiscoveryHandler(service: Service) {
                   ? 403
                   : error.code === "NOT_FOUND"
                     ? 404
-                    : error.code === "IN_USE" || error.code === "CONFLICT"
-                      ? 409
-                      : error.code === "RATE_LIMITED"
-                        ? 429
-                        : 503,
+                    : error.code === "GAME_BUNDLE_UNSUPPORTED"
+                      ? 400
+                      : error.code === "IN_USE" || error.code === "CONFLICT"
+                        ? 409
+                        : error.code === "RATE_LIMITED"
+                          ? 429
+                          : 503,
             headers,
           },
         );

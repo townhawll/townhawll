@@ -11,10 +11,12 @@ const transitions: Readonly<Record<ImportStatus, readonly ImportStatus[]>> = {
 export function assertImportTransition(
   current: ImportStatus,
   next: ImportTransitionInput,
+  hasChildResult = false,
 ) {
   if (
     !transitions[current].includes(next.status) ||
-    (next.status === "SUCCEEDED") !== !!next.resultTitleId ||
+    (next.status === "SUCCEEDED") !==
+      (!!next.resultTitleId || hasChildResult) ||
     (next.status === "FAILED") !== !!next.failureCode
   )
     throw new CatalogueImportError("INVALID_TRANSITION");

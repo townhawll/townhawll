@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { releaseDateSchema } from "@townhawll/integrations/contracts";
+import {
+  catalogueEdit,
+  catalogueRevision,
+} from "./catalogue-edit-contracts.ts";
+import { canonicalIdSchema } from "./contracts.ts";
+
+export const canonicalGameTypeSchema = z.enum([
+  "MAIN_GAME",
+  "REMAKE",
+  "EXPANSION",
+  "STANDALONE_EXPANSION",
+  "REMASTER",
+]);
+export const canonicalGameClassificationSchema = z.strictObject({
+  destination: z.literal("TITLE"),
+  kind: canonicalGameTypeSchema,
+});
+const core = {
+  name: z.string().trim().min(1).max(500),
+  description: z.string().trim().min(1).max(12000).nullable().optional(),
+  release: releaseDateSchema.nullable().optional(),
+};
+const ids = z
+  .array(canonicalIdSchema)
+  .max(100)
+  .refine((ids) => new Set(ids).size === ids.length);
+const version = z.strictObject({
+  ...core,
+  destination: z.literal("GAME_VERSION"),
+  kind: z.enum(["TECHNICAL", "REMASTER", "ENHANCED"]),
+  platforms: catalogueEdit.shape.platforms,
+  requirements: catalogueEdit.shape.requirements,
+});
+const edition = z.strictObject({
+  ...core,
+  destination: z.literal("GAME_EDITION"),
+  versionId: canonicalIdSchema.nullable().optional(),
+  platformIds: ids.optional(),
+  expansionIds: ids.optional(),
+  addOnIds: ids.optional(),
+});
+const addOn = z.strictObject({
+  ...core,
+  destination: z.literal("GAME_ADD_ON"),
+  kind: z.enum(["DLC", "SMALL_EXPANSION", "BONUS_CONTENT"]),
+});
+export const gameChildInputSchema = z.discriminatedUnion("destination", [
+  version,
+  edition,
+  addOn,
+]);
+export const gameImportClassificationSchema = z.discriminatedUnion(
+  "destination",
+  [
+    canonicalGameClassificationSchema,
+    version.extend({ parentTitleId: canonicalIdSchema.optional() }),
+    edition.extend({ parentTitleId: canonicalIdSchema.optional() }),
+    addOn.extend({ parentTitleId: canonicalIdSchema.optional() }),
+  ],
+);
+export type GameChildInput = z.infer<typeof gameChildInputSchema>;
+export type GameChildDestination = GameChildInput["destination"];
+export type GameImportClassification = z.infer<
+  typeof gameImportClassificationSchema
+>;
+export const gameChildReferenceSchema = z.strictObject({
+  destination: z.enum(["GAME_VERSION", "GAME_EDITION", "GAME_ADD_ON"]),
+  id: canonicalIdSchema,
+});
+export type GameChildReference = z.infer<typeof gameChildReferenceSchema>;
+export const gameChildRevisionSchema = z.strictObject({
+  ...gameChildReferenceSchema.shape,
+  revision: catalogueRevision,
+});

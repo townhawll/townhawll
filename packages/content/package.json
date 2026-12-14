@@ -10,6 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./game-child-admin": {
+      "browser": null,
+      "default": "./src/game-child-admin.ts"
+    },
+    "./game-child-contracts": "./src/game-child-contracts.ts",
     "./admin-dashboard": {
       "browser": null,
       "default": "./src/admin-dashboard.ts"

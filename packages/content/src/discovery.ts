@@ -255,6 +255,11 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           candidate.title.type !== summary.type
         )
           throw new CatalogueDiscoveryError("PROVIDER_UNAVAILABLE");
+        if (
+          candidate.title.type === "GAME" &&
+          candidate.title.metadata.gameType === "BUNDLE"
+        )
+          throw new EditorialDraftError("GAME_BUNDLE_UNSUPPORTED");
         const steamIdentities = new Set(
           [
             ...candidate.title.mappings.map((mapping) => mapping.identity),
