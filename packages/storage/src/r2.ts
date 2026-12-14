@@ -37,6 +37,7 @@ function objectWrites(
             CacheControl: input.cacheControl,
             IfNoneMatch: "*",
           }),
+          input.signal ? { abortSignal: input.signal } : undefined,
         );
       } catch (error) {
         throw new StorageError(

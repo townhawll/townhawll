@@ -23,6 +23,7 @@ import {
   publicCatalogueVisibility,
   readCatalogueRelease as release,
 } from "./public-catalogue.ts";
+import { touchFranchises } from "./franchise-membership.ts";
 import { lockTaxonomy } from "./taxonomy/repository.ts";
 import { watchUrlError } from "./watch-availability.ts";
 import { isSeasonPromotion } from "@townhawll/integrations/selection";
@@ -811,11 +812,21 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
       await tx.titleFranchise.deleteMany({
         where: { titleId, franchiseId: { in: removed } },
       });
+    if (
+      added.length &&
+      (await tx.franchise.count({
+        where: { id: { in: added }, archivedAt: null },
+      })) !== added.length
+    )
+      invalid("One or more selected franchises are unavailable.");
     if (added.length)
       await tx.titleFranchise.createMany({
         data: added.map((franchiseId) => ({ titleId, franchiseId })),
       });
-    if (added.length || removed.length) changed.push("franchises");
+    if (added.length || removed.length) {
+      await touchFranchises(tx, [...added, ...removed]);
+      changed.push("franchises");
+    }
   }
   if (edit.relations?.some((item) => item.targetTitleId === titleId))
     invalid("A title cannot relate to itself.");
@@ -1244,6 +1255,7 @@ export async function mutateCatalogueTitle(
         (mutation.action === "save" &&
           (mutation.changes.genres ||
             mutation.changes.keywords ||
+            mutation.changes.franchises ||
             mutation.changes.manualFranchises?.length ||
             mutation.changes.details?.isAnime !== undefined))
       )

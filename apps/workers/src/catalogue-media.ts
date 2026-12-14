@@ -1,4 +1,9 @@
 import {
+  dispatchCoverMedia,
+  failCoverDelivery,
+  terminalCoverStates,
+} from "@townhawll/db/cover-media";
+import {
   catalogueMediaMessageSchema,
   mediaProcessorWorkerSchema,
   mediaSwitchEnabled,
@@ -212,6 +217,54 @@ export async function deliverCatalogueMedia(
   );
 }
 
+async function deliverCoverMedia(
+  db: Pick<ReturnType<typeof createWorkerDatabase>, "coverMediaJob">,
+  env: MediaWorkerEnv,
+  operationId: string,
+  attempt: number,
+  invoke: typeof fetch,
+) {
+  if (!mediaSwitchEnabled(env.MEDIA_PROCESSING_ENABLED))
+    return { retry: false, code: "PROCESSING_PAUSED" };
+  const job = await db.coverMediaJob.findUnique({
+    where: { id: operationId },
+    select: { selected: true, state: true, cleanupAfter: true },
+  });
+  const cleanupDue =
+    job?.cleanupAfter &&
+    job.cleanupAfter <= new Date() &&
+    terminalCoverStates.some((state) => state === job.state);
+  if (
+    !cleanupDue &&
+    (!job?.selected || (job.state !== "QUEUED" && job.state !== "PROCESSING"))
+  )
+    return { retry: false, code: "NO_PENDING_SELECTION" };
+  const receipt = await invokeProcessor(
+    env,
+    "process",
+    { kind: "COVER", operationId },
+    `cover-${operationId}`,
+    invoke,
+  );
+  const result = "error" in receipt ? undefined : receipt.result;
+  if (result?.code === "PROCESSING_PAUSED")
+    return { retry: false, code: "PROCESSING_PAUSED" };
+  if (result?.ok && result.operationId === operationId)
+    return { retry: false, code: result.outcome };
+  const code =
+    "error" in receipt
+      ? receipt.error
+      : (result?.code ?? "PROCESSOR_PROTOCOL_ERROR");
+  const retry = result?.operationId === operationId ? result.retryable : true;
+  if (!retry || attempt > maxRetries)
+    await failCoverDelivery(
+      db,
+      operationId,
+      retry ? "DELIVERY_RETRIES_EXHAUSTED" : code,
+    );
+  return { retry, code };
+}
+
 export function isCatalogueMediaQueue(queue: string) {
   return [
     "townhawll-media-development",
@@ -241,13 +294,11 @@ export async function consumeCatalogueMedia(
       const { operationId } = parsed.data;
       let result: Awaited<ReturnType<typeof deliverCatalogueMedia>>;
       try {
-        result = await deliverCatalogueMedia(
-          db,
-          env,
-          operationId,
-          message.attempts,
-          invoke,
-        );
+        const deliver =
+          parsed.data.kind === "COVER"
+            ? deliverCoverMedia
+            : deliverCatalogueMedia;
+        result = await deliver(db, env, operationId, message.attempts, invoke);
       } catch {
         result = { retry: true, code: "DATABASE_UNAVAILABLE" };
       }
@@ -278,7 +329,10 @@ export async function consumeCatalogueMedia(
 
 export async function publishDueCatalogueMedia(
   db: MediaDb &
-    Pick<ReturnType<typeof createWorkerDatabase>, "catalogueMediaControl">,
+    Pick<
+      ReturnType<typeof createWorkerDatabase>,
+      "catalogueMediaControl" | "coverMediaJob"
+    >,
   env: MediaWorkerEnv,
 ) {
   if (
@@ -290,6 +344,13 @@ export async function publishDueCatalogueMedia(
     return;
   const result = await dispatchCatalogueMedia(db, async (message) => {
     await env.CATALOGUE_MEDIA_QUEUE.send(message);
+  });
+  await dispatchCoverMedia(db, async (operationId) => {
+    await env.CATALOGUE_MEDIA_QUEUE.send({
+      version: 1,
+      kind: "COVER",
+      operationId,
+    });
   });
   if (result.published || result.deferred)
     createLogger("workers.catalogue_media").info(

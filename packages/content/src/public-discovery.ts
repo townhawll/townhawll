@@ -5,11 +5,12 @@ import { canonicalIdSchema } from "./contracts.ts";
 import {
   cardSelect,
   optimizedArtworkUrl,
-  posterUrl,
   publicCatalogueVisibility,
   toCard,
   type PublicCatalogueCard,
 } from "./public-catalogue.ts";
+import { getFranchiseCoverUrl } from "./franchise-covers.ts";
+import { franchiseMemberOrder } from "./franchise-membership.ts";
 import { titlePosterSelect } from "./catalogue-media.ts";
 
 const titleKind = z.enum(["MOVIE", "SERIES", "GAME"]);
@@ -170,7 +171,9 @@ function browseWhere(input: BrowseFilters): Prisma.TitleWhereInput {
     ...(categoryId && {
       keywords: { some: { keyword: { id: categoryId, status: "ACTIVE" } } },
     }),
-    ...(franchiseId && { franchises: { some: { franchiseId } } }),
+    ...(franchiseId && {
+      franchises: { some: { franchiseId, franchise: { archivedAt: null } } },
+    }),
     ...(platformSlug && {
       gamePlatforms: { some: { platform: { slug: platformSlug } } },
     }),
@@ -437,17 +440,6 @@ export async function listPublicCategories(
     .map(([letter, items]) => ({ letter, items }));
 }
 
-const availableArtwork = {
-  visibility: "PUBLIC",
-  purpose: { in: ["HERO_ART", "POSTER"] },
-  currentVersion: {
-    status: "READY",
-    activatedAt: { not: null },
-    deletedAt: null,
-    failureStage: null,
-  },
-} satisfies Prisma.MediaAssetWhereInput;
-
 async function readFranchises(
   db: Pick<PrismaClient, "franchise" | "titleFranchise">,
   where: Prisma.FranchiseWhereInput,
@@ -455,32 +447,14 @@ async function readFranchises(
   page: Page,
 ) {
   const rows = await db.franchise.findMany({
-    where: { ...where, titles: { some: { title } } },
+    where: { ...where, archivedAt: null, titles: { some: { title } } },
     orderBy: [...termOrder],
     ...pageWindow(page),
     select: {
       id: true,
       name: true,
       type: true,
-      titles: {
-        where: { title: { ...title, media: { some: availableArtwork } } },
-        orderBy: [
-          { title: { primaryReleaseDate: { sort: "desc", nulls: "last" } } },
-          { titleId: "asc" },
-        ],
-        take: 8,
-        select: {
-          title: {
-            select: {
-              id: true,
-              media: {
-                where: availableArtwork,
-                select: { purpose: true, ...titlePosterSelect },
-              },
-            },
-          },
-        },
-      },
+      coverObjectKey: true,
     },
   });
   if (rows.length === 0) return [];
@@ -502,26 +476,11 @@ async function readFranchises(
       counts.set(franchiseId, count);
     }
   }
-  return rows.map(({ titles, ...franchise }) => {
+  return rows.map(({ coverObjectKey, ...franchise }) => {
     const count = counts.get(franchise.id);
-    let artworkUrl: string | null = null;
-    for (const { title: candidate } of titles) {
-      artworkUrl =
-        optimizedArtworkUrl(
-          candidate.media.find(({ purpose }) => purpose === "HERO_ART"),
-          candidate.id,
-          "HERO_ART",
-        ) ??
-        posterUrl(
-          candidate.id,
-          candidate.media.find(({ purpose }) => purpose === "POSTER"),
-          "CARD",
-        );
-      if (artworkUrl) break;
-    }
     return {
       ...franchise,
-      artworkUrl,
+      artworkUrl: getFranchiseCoverUrl({ id: franchise.id, coverObjectKey }),
       titleCount: count?.total ?? 0,
       kinds: count?.kinds ?? [],
     };
@@ -545,13 +504,39 @@ export function listPublicFranchises(
   );
 }
 
+export const franchiseTitleFilters = pageInput.extend({
+  query: queryText.default(""),
+  kind: z
+    .enum(["all", "GAME", "screen", "MOVIE", "SERIES", "ANIME"])
+    .default("all"),
+  sort: z
+    .enum(["order", "name", "release-asc", "release-desc"])
+    .default("order"),
+  hideCompleted: z.boolean().default(false),
+});
+export type FranchiseTitleFilters = z.input<typeof franchiseTitleFilters>;
+export type FranchiseViewer = { user: { id: string; status: string } } | null;
+
 export async function findPublicFranchise(
   db: PrismaClient,
   franchiseId: string,
-  input: z.input<typeof pageInput> = {},
+  input: FranchiseTitleFilters = {},
+  viewer: FranchiseViewer = null,
 ) {
   if (!canonicalIdSchema.safeParse(franchiseId).success) return null;
-  const filters = browseInput.parse({ ...pageInput.parse(input), franchiseId });
+  const {
+    page: requested,
+    pageSize,
+    query,
+    kind,
+    sort,
+    hideCompleted,
+  } = franchiseTitleFilters.parse(input);
+  const user = viewer?.user;
+  const viewerId =
+    user?.status === "ACTIVE" || user?.status === "RESTRICTED"
+      ? user.id
+      : undefined;
   return db.$transaction(
     async (tx) => {
       const [franchise] = await readFranchises(
@@ -561,7 +546,69 @@ export async function findPublicFranchise(
         { page: 1, pageSize: 1 },
       );
       if (!franchise) return null;
-      return { ...franchise, titles: await readBrowsePage(tx, filters) };
+      const title = {
+        ...publicCatalogueVisibility,
+        ...(query && matchingTitles(query)),
+        ...(kind === "ANIME"
+          ? { isAnime: true }
+          : kind === "screen"
+            ? { type: { in: ["MOVIE", "SERIES"] } }
+            : kind !== "all"
+              ? { type: kind }
+              : {}),
+        ...(hideCompleted &&
+          viewerId && {
+            libraryEntries: {
+              none: {
+                userId: viewerId,
+                status: { in: ["WATCHED", "COMPLETED"] },
+              },
+            },
+          }),
+      } satisfies Prisma.TitleWhereInput;
+      const where = { franchiseId, title };
+      const total = await tx.titleFranchise.count({ where });
+      const page = Math.min(
+        requested,
+        Math.max(1, Math.ceil(total / pageSize)),
+      );
+      const orderBy: Prisma.TitleFranchiseOrderByWithRelationInput[] =
+        sort === "order"
+          ? franchiseMemberOrder
+          : sort === "name"
+            ? [{ title: { title: "asc" } }, { titleId: "asc" }]
+            : [
+                {
+                  title: {
+                    primaryReleaseDate: {
+                      sort: sort === "release-asc" ? "asc" : "desc",
+                      nulls: "last",
+                    },
+                  },
+                },
+                { title: { title: "asc" } },
+                { titleId: "asc" },
+              ];
+      const members = await tx.titleFranchise.findMany({
+        where,
+        orderBy,
+        ...pageWindow({ page, pageSize }),
+        select: { title: { select: cardSelect } },
+      });
+      const details = await tx.franchise.findUniqueOrThrow({
+        where: { id: franchiseId },
+        select: { description: true },
+      });
+      return {
+        ...franchise,
+        description: details.description,
+        titles: {
+          page,
+          pageSize,
+          total,
+          items: members.map(({ title }) => toCard(title)),
+        },
+      };
     },
     { isolationLevel: "RepeatableRead" },
   );

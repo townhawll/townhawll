@@ -3,7 +3,8 @@
 import { CommunityFeedback } from "@/components/account-health/community-feedback";
 
 import { Button, buttonVariants } from "@townhawll/ui";
-import { Bookmark, Heart, Share2 } from "lucide-react";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { Bookmark, Heart } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -80,30 +81,6 @@ export function CollectionActivityButtons({
       });
     } finally {
       setPending(false);
-    }
-  }
-
-  async function share() {
-    if (visibility === "PRIVATE") return;
-    setNotice(null);
-    const url = new URL(path, window.location.origin).href;
-    try {
-      if (navigator.share) {
-        try {
-          await navigator.share({ title: name, url });
-          return;
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError")
-            return;
-        }
-      }
-      await navigator.clipboard.writeText(url);
-      setNotice({ error: false, text: "Link copied." });
-    } catch {
-      setNotice({
-        error: true,
-        text: "Could not copy the link. You can copy the URL from your browser.",
-      });
     }
   }
 
@@ -186,16 +163,7 @@ export function CollectionActivityButtons({
           </>
         )}
         {visibility !== "PRIVATE" && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              void share();
-            }}
-          >
-            <Share2 className="size-4" aria-hidden="true" />
-            Share
-          </Button>
+          <ShareLinkButton title={name} path={path} />
         )}
       </div>
       {notice && (

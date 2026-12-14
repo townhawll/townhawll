@@ -1,3 +1,4 @@
+import { supersedeCoverJob } from "@townhawll/db/cover-media";
 import { publicAccountWhere } from "@townhawll/db/account-enforcement";
 import { lockVerifiedAccount } from "@townhawll/auth/account-enforcement";
 import { randomUUID } from "node:crypto";
@@ -202,6 +203,10 @@ export function deleteCollection(
       data: { deletedAt: new Date() },
     });
     if (!count) throw collectionNotFound();
+    await supersedeCoverJob(tx, {
+      scope: "collections",
+      ownerId: collectionId,
+    });
     return { id: collectionId };
   });
 }

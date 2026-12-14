@@ -9,8 +9,9 @@ import { values } from "./document.ts";
 import { franchiseEvidence, franchiseNameKey } from "./franchise-evidence.ts";
 
 type Database = typeof import("@townhawll/db").db;
-type FranchiseRow = Awaited<
-  ReturnType<Database["franchise"]["findFirstOrThrow"]>
+type FranchiseRow = Pick<
+  Awaited<ReturnType<Database["franchise"]["findFirstOrThrow"]>>,
+  "id" | "name" | "type"
 >;
 
 export async function discoverGameAdaptation(
@@ -162,10 +163,13 @@ export async function validateFranchiseSelections(
 export async function findCatalogueFranchiseByName(
   database: Pick<Database, "$queryRaw">,
   name: string,
+  options: { excludeId?: string; activeOnly?: boolean } = {},
 ) {
   const [row] = await database.$queryRaw<FranchiseRow[]>`
     SELECT id, name, type FROM franchises
     WHERE catalogue_duplicate_name_key(name) = catalogue_duplicate_name_key(${name})
+    AND id <> ${options.excludeId ?? ""}
+    AND (NOT ${options.activeOnly ?? false} OR archived_at IS NULL)
     ORDER BY id LIMIT 1`;
   return row;
 }
@@ -183,9 +187,11 @@ export async function searchCatalogueFranchises(
   database: Database,
   query: string,
 ) {
-  const exact = await findCatalogueFranchiseByName(database, query);
+  const exact = await findCatalogueFranchiseByName(database, query, {
+    activeOnly: true,
+  });
   const matches = await database.franchise.findMany({
-    where: { name: { contains: query, mode: "insensitive" } },
+    where: { archivedAt: null, name: { contains: query, mode: "insensitive" } },
     select: { id: true, name: true, type: true },
     take: 20,
     orderBy: [{ name: "asc" }, { id: "asc" }],

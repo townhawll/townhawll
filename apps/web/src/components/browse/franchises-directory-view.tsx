@@ -9,7 +9,6 @@ import { useState } from "react";
 
 import {
   CatalogueEmptyState,
-  TitleArtwork,
   getCatalogueKindLabel,
 } from "@/components/catalogue";
 import {
@@ -19,6 +18,7 @@ import {
   matchesDirectoryContentFilter,
   type DirectoryContentFilter,
 } from "@/lib/content-focus";
+import { CollectionCover } from "@/components/collections/collection-cover";
 import type { BrowseFranchiseDirectoryItem } from "./browse-types";
 
 export interface FranchisesDirectoryViewProps {
@@ -193,8 +193,6 @@ export function FranchisesDirectoryView({
                 kindFilter,
                 savedFocus,
               );
-            const artworkAlt =
-              franchise.artworkAlt?.trim() || `${franchise.name} artwork`;
             const metaParts: string[] = [];
 
             if (typeof franchise.titleCount === "number") {
@@ -220,13 +218,9 @@ export function FranchisesDirectoryView({
                   href={href}
                   title={franchise.name}
                 >
-                  <TitleArtwork
-                    alt={artworkAlt}
-                    aspectRatio="landscape"
-                    className="rounded-md transition-opacity duration-fast group-hover:opacity-90 group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background"
-                    kind={franchise.mediaKinds?.[0]}
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 270px"
+                  <CollectionCover
                     src={franchise.artworkUrl}
+                    className="transition-opacity duration-fast group-hover:opacity-90 group-focus-visible:ring-2 group-focus-visible:ring-accent"
                   />
 
                   <div className="mt-2 min-w-0 space-y-0.5">

@@ -2,8 +2,8 @@
 
 import { CommunityFeedback } from "@/components/account-health/community-feedback";
 
-import { Badge, Button, Checkbox, Input, Select, cn } from "@townhawll/ui";
-import { SlidersHorizontal, X } from "lucide-react";
+import { Badge, Button, Checkbox, Input, Select } from "@townhawll/ui";
+import { X } from "lucide-react";
 import { useState } from "react";
 
 import { TitleCard, type CatalogueTitleItem } from "@/components/catalogue";
@@ -11,7 +11,10 @@ import {
   removeCollectionTitleAction,
   reorderCollectionTitlesAction,
 } from "@/lib/collection-actions";
-import { collectionKinds } from "@/lib/collection-ui";
+import {
+  TitleDetailLayout,
+  CollectionTitleKindButtons,
+} from "./title-detail-layout";
 import { AddCollectionTitles, ReorderCollection } from "./collection-order";
 
 export interface CollectionTitleRow {
@@ -22,11 +25,6 @@ export interface CollectionTitleRow {
   completed: boolean;
 }
 
-const kinds = [
-  ...collectionKinds.slice(0, 2),
-  { value: "screen", label: "Screen" },
-  ...collectionKinds.slice(2),
-];
 const sorts = [
   { value: "order", label: "Collection order" },
   { value: "recent", label: "Recently added" },
@@ -51,7 +49,6 @@ export function CollectionDetail({
   const [sort, setSort] = useState<(typeof sorts)[number]["value"]>("order");
   const [query, setQuery] = useState("");
   const [fadeWatched, setFadeWatched] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [optimistic, setOptimistic] = useState<CollectionTitleRow[] | null>(
     null,
   );
@@ -128,32 +125,10 @@ export function CollectionDetail({
   }
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-9">
-      <aside
-        aria-label="Filter titles"
-        className="rounded-md border border-border-subtle lg:sticky lg:top-24 lg:rounded-none lg:border-0"
-      >
-        <Button
-          variant="ghost"
-          className="w-full justify-start lg:hidden"
-          aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen(!filtersOpen)}
-        >
-          <SlidersHorizontal aria-hidden="true" className="size-4" />
-          Filter titles
-          {activeFilters > 0 && (
-            <Badge variant="neutral">{activeFilters}</Badge>
-          )}
-        </Button>
-        <div
-          className={cn(
-            "space-y-4 p-3 lg:block lg:px-0 lg:pt-0",
-            !filtersOpen && "hidden",
-          )}
-        >
-          <h2 className="hidden text-sm font-semibold lg:block">
-            Filter titles
-          </h2>
+    <TitleDetailLayout
+      activeFilters={activeFilters}
+      filters={
+        <div className="space-y-4">
           <Input
             aria-label="Search within collection"
             placeholder="Search this collection"
@@ -161,24 +136,7 @@ export function CollectionDetail({
             maxLength={150}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <div
-            className="flex flex-wrap gap-1 lg:grid"
-            role="group"
-            aria-label="Title content type"
-          >
-            {kinds.map(({ value, label }) => (
-              <Button
-                key={value}
-                size="sm"
-                variant={kind === value ? "secondary" : "ghost"}
-                aria-pressed={kind === value}
-                className="justify-start"
-                onClick={() => setKind(value)}
-              >
-                {value === "all" ? "All" : label}
-              </Button>
-            ))}
-          </div>
+          <CollectionTitleKindButtons value={kind} onChange={setKind} />
           <Select
             aria-label="Sort titles"
             value={sort}
@@ -209,86 +167,85 @@ export function CollectionDetail({
             </Button>
           )}
         </div>
-      </aside>
-      <div className="min-w-0 space-y-6">
-        {children}
-        <section
-          className="space-y-4 border-t border-border-subtle pt-5"
-          aria-label="Collection titles"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-semibold">Titles</h2>
-              <Badge variant="neutral">
-                {shown.length}
-                {shown.length !== rows.length ? ` of ${rows.length}` : ""}
-              </Badge>
-            </div>
-            {mayEdit && (
-              <div className="flex flex-wrap gap-2">
-                <AddCollectionTitles
-                  collectionId={id}
-                  existing={items.map(({ item }) => item.id)}
-                />
-                <ReorderCollection
-                  items={items.map(({ item }) => item)}
-                  save={saveOrder}
-                />
-              </div>
-            )}
+      }
+    >
+      {children}
+      <section
+        className="space-y-4 border-t border-border-subtle pt-5"
+        aria-label="Collection titles"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-semibold">Titles</h2>
+            <Badge variant="neutral">
+              {shown.length}
+              {shown.length !== rows.length ? ` of ${rows.length}` : ""}
+            </Badge>
           </div>
-          {notice && (
-            <p
-              className={
-                notice.error
-                  ? "text-sm text-danger"
-                  : "text-sm text-foreground-secondary"
-              }
-              role={notice.error ? "alert" : "status"}
-            >
-              <CommunityFeedback message={notice.text} />
-            </p>
+          {mayEdit && (
+            <div className="flex flex-wrap gap-2">
+              <AddCollectionTitles
+                collectionId={id}
+                existing={items.map(({ item }) => item.id)}
+              />
+              <ReorderCollection
+                items={items.map(({ item }) => item)}
+                save={saveOrder}
+              />
+            </div>
           )}
-          {shown.length === 0 ? (
-            <p className="rounded-md border border-dashed border-border-default p-8 text-center text-sm text-foreground-secondary">
-              {rows.length
-                ? "No titles match these filters."
-                : "This collection has no titles yet."}
-            </p>
-          ) : (
-            <ul className="grid grid-cols-2 gap-x-3 gap-y-5 min-[480px]:grid-cols-3 sm:gap-x-4 md:grid-cols-4 xl:grid-cols-5">
-              {shown.map(({ item, completed }) => (
-                <li key={item.id} className="relative min-w-0">
-                  <TitleCard
-                    item={item}
-                    className={
-                      fadeWatched && completed
-                        ? "opacity-40 focus-within:opacity-100 hover:opacity-100"
-                        : ""
-                    }
-                    titleLines={2}
-                    sizes="(min-width: 1280px) 200px, (min-width: 768px) 25vw, (min-width: 480px) 33vw, 50vw"
-                  />
-                  {mayEdit && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="absolute top-1.5 right-1.5 size-8 bg-black/90 px-0"
-                      disabled={pending}
-                      aria-label={`Remove ${item.title}`}
-                      onClick={() => {
-                        void remove(item.id);
-                      }}
-                    >
-                      <X aria-hidden="true" className="size-4" />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </div>
+        </div>
+        {notice && (
+          <p
+            className={
+              notice.error
+                ? "text-sm text-danger"
+                : "text-sm text-foreground-secondary"
+            }
+            role={notice.error ? "alert" : "status"}
+          >
+            <CommunityFeedback message={notice.text} />
+          </p>
+        )}
+        {shown.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border-default p-8 text-center text-sm text-foreground-secondary">
+            {rows.length
+              ? "No titles match these filters."
+              : "This collection has no titles yet."}
+          </p>
+        ) : (
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 min-[480px]:grid-cols-3 sm:gap-x-4 md:grid-cols-4 xl:grid-cols-5">
+            {shown.map(({ item, completed }) => (
+              <li key={item.id} className="relative min-w-0">
+                <TitleCard
+                  item={item}
+                  className={
+                    fadeWatched && completed
+                      ? "opacity-40 focus-within:opacity-100 hover:opacity-100"
+                      : ""
+                  }
+                  titleLines={2}
+                  sizes="(min-width: 1280px) 200px, (min-width: 768px) 25vw, (min-width: 480px) 33vw, 50vw"
+                />
+                {mayEdit && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="absolute top-1.5 right-1.5 size-8 bg-black/90 px-0"
+                    disabled={pending}
+                    aria-label={`Remove ${item.title}`}
+                    onClick={() => {
+                      void remove(item.id);
+                    }}
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </TitleDetailLayout>
   );
 }

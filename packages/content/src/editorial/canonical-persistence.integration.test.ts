@@ -212,6 +212,7 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     expect(
       await db.titleFranchise.findMany({
         where: { franchiseId: matches[0]!.id },
+        select: { franchiseId: true, titleId: true },
       }),
     ).toEqual([{ franchiseId: matches[0]!.id, titleId: winner!.value.id }]);
     expect(

@@ -254,6 +254,7 @@ const detailSelect = {
     select: { company: { select: { id: true, name: true } }, role: true },
   },
   franchises: {
+    where: { franchise: { archivedAt: null } },
     orderBy: [{ franchise: { name: "asc" } }, { franchiseId: "asc" }],
     select: { franchise: { select: { id: true, name: true, type: true } } },
   },

@@ -19,6 +19,14 @@
       "browser": null,
       "default": "./src/catalogue-operations.ts"
     },
+    "./franchise-covers": {
+      "browser": null,
+      "default": "./src/franchise-covers.ts"
+    },
+    "./franchise-admin": {
+      "browser": null,
+      "default": "./src/franchise-admin.ts"
+    },
     "./catalogue-admin": {
       "browser": null,
       "default": "./src/catalogue-admin.ts"

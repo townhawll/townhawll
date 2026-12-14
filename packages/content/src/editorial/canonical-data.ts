@@ -3,6 +3,7 @@ import type {
   CandidateField,
   releaseDateSchema,
 } from "@townhawll/integrations/contracts";
+import { touchFranchises } from "../franchise-membership.ts";
 import {
   providerIdentityKey,
   providerMappingKey,
@@ -349,10 +350,13 @@ async function persistGroups(
     if (!group) throw new EditorialDraftError("FRANCHISE_NAME_EXISTS");
     franchiseIds.add(group.id);
   }
-  if (franchiseIds.size)
+  if (franchiseIds.size) {
+    const ids = [...franchiseIds];
     await tx.titleFranchise.createMany({
-      data: [...franchiseIds].map((franchiseId) => ({ titleId, franchiseId })),
+      data: ids.map((franchiseId) => ({ titleId, franchiseId })),
     });
+    await touchFranchises(tx, ids);
+  }
 }
 
 async function persistAvailability(

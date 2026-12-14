@@ -170,6 +170,20 @@ browser/session flow.
 
 ## Deployment
 
+Collection and franchise cover uploads also use the catalogue media outbox,
+queue, and processor. The app stages the original in private storage and keeps
+the previous cover active until a single 16:9 WebP is ready. Cover jobs use the
+same processing switch. They clean up temporary and detached objects after
+activation or through subsequent dispatch and maintenance runs. Archive and
+cover removal fence in-flight replacements.
+
+The apps and media processor must share the same private storage. For R2,
+configure the same existing `R2_PRIVATE_BUCKET_NAME` and credentials in all
+three processes. The local storage driver uses the checkout's shared private
+storage directory. Apply the cover job migration and restart the apps, Worker,
+and media processor together so all processes load the new queue contract and
+Prisma Client.
+
 Provision environment-specific queue and DLQ names from `wrangler.jsonc` with
 `wrangler queues create <name>`. Configure Hyperdrive against the intended
 database with caching disabled, and apply the repository's existing migrations

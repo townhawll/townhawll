@@ -9,6 +9,19 @@ export function change<T extends z.ZodType>(value: T) {
 }
 // Extend this allowlist with each actual domain action; never accept arbitrary raw payloads.
 export const auditChangesSchema = z.strictObject({
+  franchise: z
+    .strictObject({
+      nameChanged: z.boolean().optional(),
+      descriptionChanged: z.boolean().optional(),
+      type: change(
+        z.enum(["FRANCHISE", "SERIES", "SHARED_UNIVERSE"]),
+      ).optional(),
+      titleCount: z.number().int().nonnegative().optional(),
+      hasCover: z.boolean().optional(),
+      providerMappingCount: z.number().int().nonnegative().optional(),
+      titleIds: z.array(id).max(100).optional(),
+    })
+    .optional(),
   editorialCollection: z
     .strictObject({
       nameChanged: z.boolean().optional(),

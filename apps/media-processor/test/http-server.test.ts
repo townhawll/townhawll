@@ -55,6 +55,7 @@ afterEach(async () => {
 async function start(
   executionTimeoutMs?: number,
   mediaEnabled?: Parameters<typeof createMediaHttpServer>[0]["mediaEnabled"],
+  covers?: Parameters<typeof createMediaHttpServer>[0]["covers"],
 ) {
   const services = {
     reconcileInterrupted:
@@ -99,6 +100,7 @@ async function start(
     services,
     secret,
     ...(mediaEnabled && { mediaEnabled }),
+    ...(covers && { covers }),
     ...(executionTimeoutMs !== undefined && { executionTimeoutMs }),
   });
   closeServers.push(() => close(50, 50));
@@ -134,6 +136,32 @@ async function start(
 }
 
 describe("media processor execution HTTP", () => {
+  it("delivers authenticated cover jobs through the existing process endpoint", async () => {
+    const covers = {
+      process: vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          outcome: "ACTIVATED",
+          retryable: false,
+        } as const),
+      ),
+      cleanup: vi.fn(() => Promise.resolve()),
+    };
+    const { send, services } = await start(undefined, undefined, covers);
+    const body = JSON.stringify({ kind: "COVER", operationId });
+    expect((await send(processPath, body, null)).status).toBe(401);
+    expect(covers.process).not.toHaveBeenCalled();
+    expect(await send(processPath, body)).toMatchObject({
+      status: 200,
+      json: { ok: true, outcome: "ACTIVATED", operationId },
+    });
+    expect(covers.process).toHaveBeenCalledExactlyOnceWith(
+      operationId,
+      expect.any(AbortSignal),
+    );
+    expect(services.process).not.toHaveBeenCalled();
+  });
+
   it("checks the local pause after authentication and before delegated work", async () => {
     const mediaEnabled = vi.fn(() => Promise.resolve(false));
     const { send, services } = await start(undefined, mediaEnabled);

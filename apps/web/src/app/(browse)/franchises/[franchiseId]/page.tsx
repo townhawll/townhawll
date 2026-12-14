@@ -1,201 +1,179 @@
+import { franchiseTitleFilters } from "@townhawll/content/public-discovery";
 import { Badge, buttonVariants } from "@townhawll/ui";
-import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  SlidersHorizontal,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
 
-import { buildBrowseHref } from "@/components/browse";
-import {
-  CatalogueGrid,
-  getCatalogueKindLabel,
-  TitleArtwork,
-} from "@/components/catalogue";
+import { FranchiseTitleLayout } from "@/components/browse/franchise-title-layout";
+import { CatalogueGrid } from "@/components/catalogue";
+import { CollectionCover } from "@/components/collections/collection-cover";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { getCurrentSession } from "@/lib/current-user";
 import { getPublicFranchiseDetail } from "@/lib/public-browse";
 
 export const dynamic = "force-dynamic";
 
-const FRANCHISE_TYPE_LABELS: Readonly<Record<string, string>> = {
+const typeLabels = {
   FRANCHISE: "Franchise",
   SERIES: "Series",
-  SHARED_UNIVERSE: "Shared Universe",
+  SHARED_UNIVERSE: "Shared universe",
+};
+type Props = {
+  params: Promise<{ franchiseId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-const readFranchise = cache((franchiseId: string, page: number) =>
-  getPublicFranchiseDetail(franchiseId, page),
-);
-
-interface FranchiseDetailPageProps {
-  params: Promise<{ franchiseId: string }>;
-  searchParams: Promise<{ page?: string }>;
-}
-
-function parsePageParam(raw?: string): number {
-  if (!raw) return 1;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
-}
-
-export async function generateMetadata({
-  params,
-}: FranchiseDetailPageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { franchiseId } = await params;
-  const franchise = await readFranchise(franchiseId, 1);
-  if (!franchise) {
+  const franchise = await getPublicFranchiseDetail(franchiseId);
+  if (!franchise)
     return {
-      robots: { follow: false, index: false },
       title: "Franchise not found — TownHawll",
+      robots: { index: false },
     };
-  }
   return {
+    title: `${franchise.name} — Franchises — TownHawll`,
     alternates: {
       canonical: `/franchises/${encodeURIComponent(franchise.id)}`,
     },
-    title: `${franchise.name} — Franchises — TownHawll`,
+    ...(franchise.description && {
+      description: franchise.description.slice(0, 160),
+    }),
   };
 }
 
-export default async function FranchiseDetailPage({
-  params,
-  searchParams,
-}: FranchiseDetailPageProps) {
-  const [{ franchiseId }, { page }] = await Promise.all([params, searchParams]);
-  const currentPage = parsePageParam(page);
-  const franchise = await readFranchise(franchiseId, currentPage);
+export default async function FranchisePage({ params, searchParams }: Props) {
+  const [{ franchiseId }, query, session] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentSession(),
+  ]);
+  const signedIn =
+    session?.user.status === "ACTIVE" || session?.user.status === "RESTRICTED";
+  const page =
+    typeof query.page === "string" && /^\d{1,5}$/.test(query.page)
+      ? Math.max(1, Number(query.page))
+      : 1;
+  const filters = {
+    query: typeof query.q === "string" ? query.q.trim().slice(0, 150) : "",
+    kind: franchiseTitleFilters.shape.kind.safeParse(query.kind).data ?? "all",
+    sort:
+      franchiseTitleFilters.shape.sort.safeParse(query.sort).data ?? "order",
+    hideCompleted: signedIn && query.hide === "1",
+  } as const;
+  const franchise = await getPublicFranchiseDetail(
+    franchiseId,
+    { ...filters, page },
+    session,
+  );
+  if (!franchise) notFound();
 
-  if (!franchise) {
-    notFound();
-  }
-
-  const browseHref = buildBrowseHref({ franchises: [franchise.id] });
-  const metaParts: string[] = [
-    franchise.titleCount === 1 ? "1 title" : `${franchise.titleCount} titles`,
-  ];
-  if (franchise.kinds.length > 0) {
-    metaParts.push(
-      franchise.kinds.map((kind) => getCatalogueKindLabel(kind)).join(" · "),
-    );
+  const path = `/franchises/${encodeURIComponent(franchise.id)}`;
+  function pageHref(next: number) {
+    const params = new URLSearchParams();
+    if (filters.query) params.set("q", filters.query);
+    if (filters.kind !== "all") params.set("kind", filters.kind);
+    if (filters.sort !== "order") params.set("sort", filters.sort);
+    if (filters.hideCompleted) params.set("hide", "1");
+    if (next > 1) params.set("page", String(next));
+    const suffix = params.toString();
+    return suffix ? `${path}?${suffix}` : path;
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4">
-        <Link
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-muted transition-colors duration-fast hover:text-foreground"
-          href="/franchises"
-        >
-          <ArrowLeft aria-hidden="true" className="size-3.5" />
-          <span>All Franchises</span>
-        </Link>
-
-        <header className="flex flex-col gap-5 border-b border-border-subtle pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
-            {franchise.artworkUrl ? (
-              <div className="w-40 shrink-0 sm:w-48">
-                <TitleArtwork
-                  alt={`${franchise.name} artwork`}
-                  aspectRatio="landscape"
-                  className="rounded-md"
-                  kind={franchise.kinds[0]}
-                  sizes="192px"
-                  src={franchise.artworkUrl}
-                />
-              </div>
-            ) : null}
-
-            <div className="min-w-0 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">
-                  {FRANCHISE_TYPE_LABELS[franchise.type] ?? "Franchise"}
-                </Badge>
-                <span className="text-xs text-foreground-muted">
-                  {metaParts.join(" · ")}
-                </span>
-              </div>
-
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                {franchise.name}
-              </h1>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <Link
+        href="/franchises"
+        className="inline-block text-xs text-foreground-secondary hover:underline"
+      >
+        Franchises
+      </Link>
+      <FranchiseTitleLayout
+        key={JSON.stringify(filters)}
+        path={path}
+        initial={filters}
+        signedIn={signedIn}
+      >
+        <header className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,40%)] sm:gap-6">
+          <div className="space-y-3">
+            <h1 className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
+              {franchise.name}
+            </h1>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-foreground-secondary">
+              <Badge variant="neutral">{typeLabels[franchise.type]}</Badge>
+              <span>
+                {franchise.titleCount}{" "}
+                {franchise.titleCount === 1 ? "title" : "titles"}
+              </span>
             </div>
+            {franchise.description && (
+              <p className="max-w-2xl whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground-secondary sm:text-base">
+                {franchise.description}
+              </p>
+            )}
+            <ShareLinkButton title={franchise.name} path={path} />
           </div>
-
-          <Link
-            className={buttonVariants({ size: "sm", variant: "secondary" })}
-            href={browseHref}
-          >
-            <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-            <span>Filter in Browse</span>
-          </Link>
+          <CollectionCover src={franchise.artworkUrl} eager />
         </header>
-      </div>
 
-      <CatalogueGrid
-        emptyDescription="No published titles are currently linked to this franchise."
-        emptyTitle="No titles found"
-        items={franchise.items}
-        showKind
-        titleLines={1}
-      />
-
-      {franchise.totalPages > 1 ? (
-        <nav
-          aria-label="Franchise pagination"
-          className="flex items-center justify-between border-t border-border-subtle pt-5"
+        <section
+          className="space-y-4 border-t border-border-subtle pt-5"
+          aria-label="Franchise titles"
         >
-          {franchise.page > 1 ? (
-            <Link
-              className={buttonVariants({ size: "sm", variant: "secondary" })}
-              href={`/franchises/${encodeURIComponent(franchise.id)}?page=${franchise.page - 1}`}
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-semibold">Titles</h2>
+            <Badge variant="neutral">
+              {franchise.totalCount}
+              {franchise.totalCount !== franchise.titleCount
+                ? ` of ${franchise.titleCount}`
+                : ""}
+            </Badge>
+          </div>
+          <CatalogueGrid
+            items={franchise.items}
+            showKind
+            emptyTitle="No matching titles"
+            emptyDescription="Try another search or change the filters."
+          />
+          {franchise.totalPages > 1 && (
+            <nav
+              aria-label="Franchise title pages"
+              className="flex flex-wrap items-center justify-between gap-3 text-sm"
             >
-              <ChevronLeft aria-hidden="true" className="size-3.5" />
-              <span>Previous</span>
-            </Link>
-          ) : (
-            <span
-              aria-disabled="true"
-              className={buttonVariants({
-                className: "pointer-events-none opacity-40",
-                size: "sm",
-                variant: "secondary",
-              })}
-            >
-              <ChevronLeft aria-hidden="true" className="size-3.5" />
-              <span>Previous</span>
-            </span>
+              <span className="text-foreground-secondary">
+                Page {franchise.page} of {franchise.totalPages}
+              </span>
+              <div className="flex gap-2">
+                {franchise.page > 1 && (
+                  <Link
+                    className={buttonVariants({
+                      variant: "secondary",
+                      size: "sm",
+                    })}
+                    href={pageHref(franchise.page - 1)}
+                  >
+                    <ChevronLeft aria-hidden="true" className="size-4" />
+                    Previous
+                  </Link>
+                )}
+                {franchise.page < franchise.totalPages && (
+                  <Link
+                    className={buttonVariants({
+                      variant: "secondary",
+                      size: "sm",
+                    })}
+                    href={pageHref(franchise.page + 1)}
+                  >
+                    Next
+                    <ChevronRight aria-hidden="true" className="size-4" />
+                  </Link>
+                )}
+              </div>
+            </nav>
           )}
-
-          <span className="text-xs text-foreground-muted tabular-nums">
-            Page {franchise.page} of {franchise.totalPages}
-          </span>
-
-          {franchise.page < franchise.totalPages ? (
-            <Link
-              className={buttonVariants({ size: "sm", variant: "secondary" })}
-              href={`/franchises/${encodeURIComponent(franchise.id)}?page=${franchise.page + 1}`}
-            >
-              <span>Next</span>
-              <ChevronRight aria-hidden="true" className="size-3.5" />
-            </Link>
-          ) : (
-            <span
-              aria-disabled="true"
-              className={buttonVariants({
-                className: "pointer-events-none opacity-40",
-                size: "sm",
-                variant: "secondary",
-              })}
-            >
-              <span>Next</span>
-              <ChevronRight aria-hidden="true" className="size-3.5" />
-            </span>
-          )}
-        </nav>
-      ) : null}
+        </section>
+      </FranchiseTitleLayout>
     </div>
   );
 }

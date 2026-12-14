@@ -175,11 +175,15 @@ model TitleCompany {
 }
 
 model Franchise {
-  id       String                     @id @default(cuid())
-  name     String
-  type     FranchiseType              @default(FRANCHISE)
-  mappings FranchiseProviderMapping[]
-  titles   TitleFranchise[]
+  id             String                     @id @default(cuid())
+  name           String
+  type           FranchiseType              @default(FRANCHISE)
+  description    String?                    @db.VarChar(2000)
+  updatedAt      DateTime                   @default(now()) @updatedAt @map("updated_at")
+  archivedAt     DateTime?                  @map("archived_at")
+  coverObjectKey String?                    @unique @map("cover_object_key")
+  mappings       FranchiseProviderMapping[]
+  titles         TitleFranchise[]
 
   @@map("franchises")
 }
@@ -201,6 +205,7 @@ model TitleFranchise {
   franchiseId String    @map("franchise_id")
   title       Title     @relation(fields: [titleId], references: [id], onDelete: Cascade)
   franchise   Franchise @relation(fields: [franchiseId], references: [id], onDelete: Restrict)
+  position    Int?
 
   @@id([titleId, franchiseId])
   @@index([franchiseId, titleId])

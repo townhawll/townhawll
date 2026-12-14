@@ -3,6 +3,7 @@ import { catalogueMediaEnabled } from "@townhawll/db/media-controls";
 import { createLogger } from "@townhawll/observability/logger";
 import { createCatalogueR2Storage } from "@townhawll/storage/catalogue-r2";
 
+import { createCoverMediaServices } from "./cover-media.js";
 import { createMediaExecutionServices } from "./execute-catalogue-media.js";
 import { createMediaHttpServer } from "./http-server.js";
 
@@ -16,6 +17,7 @@ async function start() {
   const { server, close } = createMediaHttpServer({
     secret: environment.MEDIA_PROCESSOR_INVOCATION_SECRET,
     services: createMediaExecutionServices(db, storage),
+    covers: createCoverMediaServices(db),
     mediaEnabled: (key) => catalogueMediaEnabled(db, key),
   });
 

@@ -5,6 +5,7 @@ import {
   FolderOpen,
   LayoutDashboard,
   Library,
+  Network,
   ListPlus,
   ScrollText,
   Shield,
@@ -60,6 +61,13 @@ export const ADMIN_NAVIGATION = [
     icon: ListPlus,
     label: "Import Content",
     requirement: { mode: "all", permissions: [PERMISSION.CONTENT_CREATE] },
+  },
+  {
+    group: "Content Management",
+    href: "/content/franchises",
+    icon: Network,
+    label: "Franchises",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
   },
   {
     group: "Content Management",

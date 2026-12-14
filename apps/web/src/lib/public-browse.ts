@@ -1,6 +1,8 @@
 import {
   browsePublicCatalogue,
   findPublicFranchise,
+  type FranchiseTitleFilters,
+  type FranchiseViewer,
   listPublicCategories,
   listPublicFranchises,
   listPublicGenres,
@@ -120,11 +122,20 @@ export async function getPublicFranchisesDirectory(): Promise<
   }));
 }
 
-export async function getPublicFranchiseDetail(franchiseId: string, page = 1) {
-  const franchise = await findPublicFranchise(db, franchiseId, {
-    page,
-    pageSize: DEFAULT_BROWSE_PAGE_SIZE,
-  });
+export async function getPublicFranchiseDetail(
+  franchiseId: string,
+  filters: FranchiseTitleFilters = {},
+  viewer: FranchiseViewer = null,
+) {
+  const franchise = await findPublicFranchise(
+    db,
+    franchiseId,
+    {
+      ...filters,
+      pageSize: DEFAULT_BROWSE_PAGE_SIZE,
+    },
+    viewer,
+  );
 
   if (!franchise) return null;
 
@@ -134,6 +145,7 @@ export async function getPublicFranchiseDetail(franchiseId: string, page = 1) {
 
   return {
     artworkUrl: franchise.artworkUrl,
+    description: franchise.description,
     id: franchise.id,
     items: franchise.titles.items.map(toCatalogueTitleItem),
     kinds: franchise.kinds,
