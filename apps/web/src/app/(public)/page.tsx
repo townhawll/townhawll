@@ -1,7 +1,10 @@
 import { listPublicCollections } from "@townhawll/content/collection-discovery";
 import Link from "next/link";
 import { CollectionGrid } from "@/components/collections/collection-grid";
-import { readPublicHomepage } from "@townhawll/content/public-discovery";
+import {
+  parseUpcomingWindow,
+  readPublicHomepage,
+} from "@townhawll/content/public-discovery";
 import { db } from "@townhawll/db";
 
 import {
@@ -21,18 +24,24 @@ export const dynamic = "force-dynamic";
 export default async function HomePage({
   searchParams,
 }: Readonly<{
-  searchParams: Promise<{ focus?: string }>;
+  searchParams: Promise<{ focus?: string; window?: string }>;
 }>) {
-  const [{ focus }, session, savedFocus] = await Promise.all([
-    searchParams,
-    getCurrentSession(),
-    getCurrentSavedContentFocus(),
-  ]);
+  const [{ focus, window: windowParam }, session, savedFocus] =
+    await Promise.all([
+      searchParams,
+      getCurrentSession(),
+      getCurrentSavedContentFocus(),
+    ]);
 
   const defaultFocus = getDefaultHomeFocus(savedFocus);
   const initialFocus = resolveInitialHomeFocus(focus, savedFocus);
+  const upcomingWindow = parseUpcomingWindow(windowParam);
   const [homepage, curated] = await Promise.all([
-    readPublicHomepage(db, { focus: initialFocus, limit: 12 }),
+    readPublicHomepage(db, {
+      focus: initialFocus,
+      limit: 12,
+      upcomingWindow,
+    }),
     listPublicCollections(
       db,
       { source: "EDITORIAL", sort: "updated", pageSize: 3 },
@@ -54,6 +63,7 @@ export default async function HomePage({
         defaultFocus={defaultFocus}
         initialFocus={initialFocus}
         isAuthenticated={Boolean(session?.user.id)}
+        upcomingWindow={upcomingWindow}
       />
       {curated.items.length > 0 && (
         <section

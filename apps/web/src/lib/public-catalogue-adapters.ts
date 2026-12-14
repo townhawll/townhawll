@@ -117,11 +117,14 @@ export function formatStatusLabel(status?: string | null): string | null {
 }
 
 export function toCatalogueTitleItem(
-  card: PublicCatalogueCard,
+  card: PublicCatalogueCard & { interestedCount?: number | undefined },
 ): CatalogueTitleItem {
   return {
     artworkUrl: card.artworkUrl,
     id: card.id,
+    ...(typeof card.interestedCount === "number"
+      ? { interestedCount: card.interestedCount }
+      : {}),
     kind: card.kind,
     releaseDateLabel: formatPublicReleaseDateLabel(card.releaseDate),
     releaseYear: card.releaseYear,

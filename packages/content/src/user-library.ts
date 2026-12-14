@@ -35,11 +35,13 @@ const ownershipInput = z.strictObject({
   titleId: canonicalIdSchema,
   owned: z.boolean(),
 });
+const listSortSchema = z.enum(["updated", "added", "title", "release"]);
 const listInput = z.strictObject({
   query: z.string().trim().max(150).optional(),
   kind: z.enum(["GAME", "MOVIE", "SERIES"]).optional(),
   status: statusSchema.nullable().optional(),
   owned: z.boolean().optional(),
+  sort: listSortSchema.default("updated"),
   page: z.number().int().min(1).max(100_000).default(1),
   pageSize: z.number().int().min(1).max(100).default(24),
 });
@@ -346,7 +348,22 @@ export async function listUserLibrary(
   input: ListUserLibraryInput = {},
 ) {
   const { id: userId } = requireVerifiedUser(session);
-  const { query, kind, status, owned, page, pageSize } = listInput.parse(input);
+  const { query, kind, status, owned, sort, page, pageSize } =
+    listInput.parse(input);
+  const orderBy: Prisma.LibraryEntryOrderByWithRelationInput[] =
+    sort === "added"
+      ? [{ createdAt: "desc" }, { titleId: "asc" }]
+      : sort === "title"
+        ? [{ title: { title: "asc" } }, { titleId: "asc" }]
+        : sort === "release"
+          ? [
+              {
+                title: { primaryReleaseDate: { sort: "desc", nulls: "last" } },
+              },
+              { updatedAt: "desc" },
+              { titleId: "asc" },
+            ]
+          : [{ updatedAt: "desc" }, { titleId: "asc" }];
   const visible = {
     userId,
     user: publicAccountWhere(),
@@ -368,7 +385,7 @@ export async function listUserLibrary(
       const total = await tx.libraryEntry.count({ where });
       const entries = await tx.libraryEntry.findMany({
         where,
-        orderBy: [{ updatedAt: "desc" }, { titleId: "asc" }],
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {

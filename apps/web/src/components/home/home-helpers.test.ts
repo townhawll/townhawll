@@ -6,6 +6,7 @@ import {
   hasAnyHomepageData,
   resolveInitialContentFocus,
 } from "./home-helpers";
+import { formatCompactInterestCount } from "./upcoming-titles-list";
 
 const SAMPLE_ITEMS: readonly CatalogueTitleItem[] = [
   {
@@ -71,4 +72,12 @@ test("detects whether homepage catalogue data has any populated sections", () =>
       recentlyReleased: [],
     }),
   ).toBe(true);
+});
+
+test("formats compact interest counts cleanly", () => {
+  expect(formatCompactInterestCount(0)).toBe("0");
+  expect(formatCompactInterestCount(42)).toBe("42");
+  expect(formatCompactInterestCount(13_000)).toBe("13K");
+  expect(formatCompactInterestCount(78_100)).toBe("78.1K");
+  expect(formatCompactInterestCount(1_250_000)).toBe("1.3M");
 });

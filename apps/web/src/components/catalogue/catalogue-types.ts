@@ -12,6 +12,7 @@ export interface CatalogueTitleItem {
   artworkAlt?: string;
   artworkUrl?: string | null;
   id: string;
+  interestedCount?: number | undefined;
   kind: CatalogueMediaKind;
   releaseDateLabel?: string | null;
   releaseYear?: number | null;

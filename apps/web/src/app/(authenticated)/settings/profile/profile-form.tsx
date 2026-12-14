@@ -10,6 +10,7 @@ import {
   Spinner,
 } from "@townhawll/ui";
 import { getUsernameChangeState } from "@townhawll/profile/username-change";
+import { Check, Film, Gamepad2, Layers } from "lucide-react";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -198,34 +199,56 @@ export function ProfileForm({
             switch anytime.
           </p>
           <div className="grid gap-2.5 sm:grid-cols-3">
-            {CONTENT_FOCUS_OPTIONS.map((option) => (
-              <label
-                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border-default bg-surface-1 p-3 text-sm transition-colors duration-fast hover:border-border-strong has-[:checked]:border-accent has-[:checked]:bg-accent-muted"
-                key={option.value}
-              >
-                <input
-                  checked={values.contentFocus === option.value}
-                  className="mt-0.5 size-4 shrink-0 accent-accent"
-                  name="contentFocus"
-                  onChange={() =>
-                    setValues((current) => ({
-                      ...current,
-                      contentFocus: option.value,
-                    }))
-                  }
-                  type="radio"
-                  value={option.value}
-                />
-                <span className="min-w-0">
-                  <span className="block font-medium text-foreground">
-                    {option.label}
+            {CONTENT_FOCUS_OPTIONS.map((option) => {
+              const Icon =
+                option.value === "GAMES"
+                  ? Gamepad2
+                  : option.value === "SCREEN"
+                    ? Film
+                    : Layers;
+              const selected = values.contentFocus === option.value;
+
+              return (
+                <label
+                  className="group relative flex cursor-pointer items-start gap-3 rounded-lg border border-border-default bg-surface-1 p-3.5 text-sm transition-colors duration-fast hover:border-border-strong has-[:checked]:border-foreground/50 has-[:checked]:bg-surface-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-foreground/30"
+                  key={option.value}
+                >
+                  <input
+                    checked={selected}
+                    className="peer sr-only"
+                    name="contentFocus"
+                    onChange={() =>
+                      setValues((current) => ({
+                        ...current,
+                        contentFocus: option.value,
+                      }))
+                    }
+                    type="radio"
+                    value={option.value}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-border-subtle bg-surface-2 text-foreground-muted transition-colors peer-checked:border-border-strong peer-checked:bg-surface-3 peer-checked:text-foreground"
+                  >
+                    <Icon className="size-3.5" />
                   </span>
-                  <span className="block text-xs text-foreground-secondary">
-                    {option.description}
+                  <span className="min-w-0 flex-1 pr-5">
+                    <span className="block text-sm font-medium leading-snug text-foreground">
+                      {option.label}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-snug text-foreground-secondary">
+                      {option.description}
+                    </span>
                   </span>
-                </span>
-              </label>
-            ))}
+                  <span
+                    aria-hidden="true"
+                    className="grid size-4 shrink-0 place-items-center rounded-full border border-border-strong bg-transparent text-background transition-colors peer-checked:border-foreground peer-checked:bg-foreground"
+                  >
+                    <Check className="size-2.5 opacity-0 transition-opacity group-has-[:checked]:opacity-100" />
+                  </span>
+                </label>
+              );
+            })}
           </div>
           <div id="focus-error">
             <FieldError errors={state.fields?.contentFocus} />

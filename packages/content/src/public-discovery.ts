@@ -204,27 +204,74 @@ export function browsePublicCatalogue(
   });
 }
 
+const upcomingWindowSchema = z.enum([
+  "week",
+  "month",
+  "quarter",
+  "year",
+  "all",
+]);
+export type UpcomingWindow = z.infer<typeof upcomingWindowSchema>;
+
+export function parseUpcomingWindow(
+  raw?: string | string[] | null,
+): UpcomingWindow {
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  const parsed = upcomingWindowSchema.safeParse(value);
+  return parsed.success ? parsed.data : "all";
+}
+
+export function getUpcomingWindowEnd(
+  window: UpcomingWindow,
+  today: Date,
+): Date | null {
+  if (window === "all") return null;
+  const end = new Date(today);
+  if (window === "week") {
+    end.setUTCDate(end.getUTCDate() + 7);
+    return end;
+  }
+  if (window === "month") {
+    end.setUTCDate(end.getUTCDate() + 30);
+    return end;
+  }
+  if (window === "quarter") {
+    end.setUTCDate(end.getUTCDate() + 90);
+    return end;
+  }
+  return new Date(Date.UTC(today.getUTCFullYear(), 11, 31));
+}
+
 const homepageInput = z.strictObject({
   focus: z.enum(["all", "games", "screen"]).default("all"),
   limit: z.number().int().min(1).max(24).default(12),
+  upcomingWindow: upcomingWindowSchema.default("all"),
 });
 export type PublicHomepageInput = z.input<typeof homepageInput>;
+
+const interestedEntriesWhere: Prisma.LibraryEntryWhereInput = {
+  OR: [
+    { status: "WANT_TO_PLAY", title: { type: "GAME" } },
+    { status: "INTERESTED_IN", title: { type: { in: ["MOVIE", "SERIES"] } } },
+  ],
+};
 
 export async function readPublicHomepage(
   db: Pick<PrismaClient, "title">,
   input: PublicHomepageInput = {},
   now = new Date(),
 ) {
-  const { focus, limit } = homepageInput.parse(input);
+  const { focus, limit, upcomingWindow } = homepageInput.parse(input);
   const today = new Date(now.toISOString().slice(0, 10));
   const recentStart = new Date(today);
   recentStart.setUTCDate(today.getUTCDate() - 90);
+  const upcomingEnd = getUpcomingWindowEnd(upcomingWindow, today);
   const where: Prisma.TitleWhereInput = {
     ...publicCatalogueVisibility,
     ...(focus === "games" && { type: "GAME" }),
     ...(focus === "screen" && { type: { in: ["MOVIE", "SERIES"] } }),
   };
-  const [recent, upcoming] = await Promise.all([
+  const [recent, upcomingCandidates] = await Promise.all([
     db.title.findMany({
       where: { ...where, primaryReleaseDate: { gte: recentStart, lte: today } },
       orderBy: [{ primaryReleaseDate: "desc" }, { id: "asc" }],
@@ -232,12 +279,35 @@ export async function readPublicHomepage(
       select: cardSelect,
     }),
     db.title.findMany({
-      where: { ...where, primaryReleaseDate: { gt: today } },
+      where: {
+        ...where,
+        primaryReleaseDate: {
+          gt: today,
+          ...(upcomingEnd && { lte: upcomingEnd }),
+        },
+      },
       orderBy: [{ primaryReleaseDate: "asc" }, { id: "asc" }],
-      take: limit,
-      select: cardSelect,
+      take: Math.max(limit * 4, 48),
+      select: {
+        ...cardSelect,
+        _count: {
+          select: {
+            libraryEntries: { where: interestedEntriesWhere },
+          },
+        },
+      },
     }),
   ]);
+  const upcoming = [...upcomingCandidates]
+    .sort((a, b) => {
+      const interestDiff = b._count.libraryEntries - a._count.libraryEntries;
+      if (interestDiff !== 0) return interestDiff;
+      const aDate = a.primaryReleaseDate?.getTime() ?? 0;
+      const bDate = b.primaryReleaseDate?.getTime() ?? 0;
+      if (aDate !== bDate) return aDate - bDate;
+      return a.id.localeCompare(b.id);
+    })
+    .slice(0, limit);
   const discover = await db.title.findMany({
     where: {
       ...where,
@@ -251,7 +321,10 @@ export async function readPublicHomepage(
   const hyped: PublicCatalogueCard[] = [];
   return {
     recentlyReleased: recent.map(toCard),
-    comingSoon: upcoming.map(toCard),
+    comingSoon: upcoming.map((row) => ({
+      ...toCard(row),
+      interestedCount: row._count.libraryEntries,
+    })),
     discoverMore: discover.map(toCard),
     hyped,
   };

@@ -2,13 +2,12 @@ import type { Metadata } from "next";
 
 import {
   MyLibraryView,
-  parseLibraryStatusParam,
-  resolveInitialLibraryTab,
+  parseLibrarySortParam,
+  parseLibraryViewParam,
   sanitizeLibraryFilterState,
 } from "@/components/library";
 import { requireCurrentOnboardedUser } from "@/lib/current-user";
 import { loadUserLibraryPage } from "@/lib/library";
-import { getCurrentSavedContentFocus } from "@/lib/public-nav-user";
 
 export const dynamic = "force-dynamic";
 
@@ -30,25 +29,21 @@ export default async function LibraryPage({
     owned?: string;
     page?: string;
     q?: string;
+    sort?: string;
     status?: string;
     tab?: string;
+    view?: string;
   }>;
 }>) {
   await requireCurrentOnboardedUser("/library");
 
-  const [{ owned, page, q, status, tab }, savedFocus] = await Promise.all([
-    searchParams,
-    getCurrentSavedContentFocus(),
-  ]);
+  const { owned, page, q, sort, status, tab, view } = await searchParams;
 
-  const defaultTab = resolveInitialLibraryTab(undefined, savedFocus);
-  const initialTab = resolveInitialLibraryTab(tab, savedFocus);
   const initialFilters = sanitizeLibraryFilterState({
-    ownedOnly: owned === "1" || owned === "true",
     page: parsePositiveInt(page),
     query: typeof q === "string" ? q : "",
-    status: parseLibraryStatusParam(status),
-    tab: initialTab,
+    sort: parseLibrarySortParam(sort),
+    view: parseLibraryViewParam(view, tab, status, owned),
   });
 
   let data: Awaited<ReturnType<typeof loadUserLibraryPage>> | null = null;
@@ -61,7 +56,6 @@ export default async function LibraryPage({
 
   return (
     <MyLibraryView
-      defaultTab={defaultTab}
       hasError={hasError}
       initialCounts={data?.counts}
       initialEntries={data?.items ?? []}
