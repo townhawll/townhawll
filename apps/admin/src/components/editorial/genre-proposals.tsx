@@ -12,7 +12,7 @@ export function GenreProposals({
         No AI suggestions available.
       </p>
     );
-  const { state, pending, dirty } = enrichment;
+  const { state, pending, genreBlockReason } = enrichment;
   const reviews = edits.aiReviews?.find(
     (review) => review.operationId === state?.operationId,
   );
@@ -59,7 +59,7 @@ export function GenreProposals({
                   disabled={
                     !state.actionable ||
                     pending ||
-                    dirty ||
+                    !!genreBlockReason ||
                     !!decision ||
                     selected
                   }
@@ -71,7 +71,12 @@ export function GenreProposals({
                 </Button>
                 <Button
                   variant="ghost"
-                  disabled={!state.actionable || pending || dirty || !!decision}
+                  disabled={
+                    !state.actionable ||
+                    pending ||
+                    !!genreBlockReason ||
+                    !!decision
+                  }
                   onClick={() => {
                     void enrichment.onDecide("genre", "REJECTED", genre.id);
                   }}
@@ -95,10 +100,8 @@ export function GenreProposals({
           No supported genre suggestions. Choose manually.
         </p>
       )}
-      {dirty && state?.proposal && (
-        <p className="text-xs text-foreground-muted">
-          Save edits before reviewing suggestions.
-        </p>
+      {genreBlockReason && state?.proposal && (
+        <p className="text-xs text-foreground-muted">{genreBlockReason}</p>
       )}
     </div>
   );

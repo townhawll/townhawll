@@ -18,6 +18,7 @@ export interface EditorialAiControls {
   state: EditorialAiState | null;
   pending: boolean;
   dirty: boolean;
+  genreBlockReason?: string | undefined;
   error: string | null;
   onGenerate: () => Promise<void>;
   onRetry?: () => void;
@@ -64,9 +65,18 @@ export function useEditorialAi(
       });
       const result = (await response.json()) as {
         ok: boolean;
+        code?: string;
         error?: string;
         data?: { state: EditorialAiState | null; draft?: AiDraftReceipt };
       };
+      if (
+        result.code === "CONFLICT" &&
+        body.action === "decide" &&
+        body.field === "genre"
+      )
+        throw new Error(
+          "The saved draft or AI suggestions changed. Your unsaved edits are still here. Check the latest suggestions before trying again.",
+        );
       if (!response.ok || !result.ok || !result.data)
         throw new Error(
           result.error ??
@@ -112,7 +122,10 @@ export function useEditorialAi(
       clearTimeout(timer);
     };
   }, [draftId, revision, active, pending, refresh, send]);
-  async function mutate(input: EditorialAiRequest) {
+  async function mutate(
+    input: EditorialAiRequest,
+    onReceipt?: (draft: AiDraftReceipt) => void,
+  ) {
     if (pending) return;
     const ticket = ++sequence.current;
     controller.current?.abort();
@@ -127,7 +140,7 @@ export function useEditorialAi(
       if (input.action === "generate" && !result.state)
         throw new Error("AI discovery could not start. Try again.");
       setState(result.state);
-      if (result.draft) saved.current(result.draft);
+      if (result.draft) (onReceipt ?? saved.current)(result.draft);
     } catch (cause) {
       if (mounted.current && sequence.current === ticket)
         setError(
@@ -158,22 +171,26 @@ export function useEditorialAi(
       decision: "ACCEPTED" | "REJECTED",
       genreId?: string,
       replaceOverview = false,
+      onReceipt?: (draft: AiDraftReceipt) => void,
     ) =>
       state
-        ? mutate({
-            action: "decide",
-            draftId,
-            revision: currentRevision,
-            operationId: state.operationId,
-            field,
-            decision,
-            replaceOverview,
-            ...(genreId
-              ? field === "keyword"
-                ? { keywordId: genreId }
-                : { genreId }
-              : {}),
-          })
+        ? mutate(
+            {
+              action: "decide",
+              draftId,
+              revision: currentRevision,
+              operationId: state.operationId,
+              field,
+              decision,
+              replaceOverview,
+              ...(genreId
+                ? field === "keyword"
+                  ? { keywordId: genreId }
+                  : { genreId }
+                : {}),
+            },
+            onReceipt,
+          )
         : Promise.resolve(),
   };
 }

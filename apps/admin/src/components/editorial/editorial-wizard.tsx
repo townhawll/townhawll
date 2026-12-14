@@ -45,6 +45,10 @@ import { AdditionalSection } from "./additional-section";
 import { ReviewSection } from "./review-section";
 import { ResearchPrompts } from "./research-prompts";
 import {
+  genreReviewBlockReason,
+  reconcileGenreReviewEdits,
+} from "./genre-review-edits";
+import {
   useEditorialAi,
   type AiDraftReceipt,
   type EditorialAiControls,
@@ -142,6 +146,7 @@ export function EditorialWizard({
       | "person"
       | "biographies"
       | "biography"
+      | "genre"
       | null
     >(null),
     [error, setError] = useState<string | null>(null),
@@ -151,10 +156,12 @@ export function EditorialWizard({
     [invalid, setInvalid] = useState<{ path: string; message: string }[]>([]),
     discardDialog = useRef<HTMLDialogElement>(null),
     leaveDialog = useRef<HTMLDialogElement>(null),
+    requestInFlight = useRef(false),
     [leaveUrl, setLeaveUrl] = useState<string | null>(null),
     allowLeave = useRef(false),
     heading = useRef<HTMLHeadingElement>(null);
   const contentDirty = editorialContentChanged(draft.document.edits, edits);
+  const genreBlockReason = genreReviewBlockReason(draft.document.edits, edits);
   const dirty =
     JSON.stringify(edits) !== JSON.stringify(draft.document.edits) ||
     step !== draft.currentStep;
@@ -163,17 +170,34 @@ export function EditorialWizard({
     [draft.document, edits],
   );
   const candidate = useMemo(() => materializeEditorial(document), [document]);
-  function appliedDecision(receipt: AiDraftReceipt) {
+  function beginRequest() {
+    if (requestInFlight.current) return false;
+    requestInFlight.current = true;
+    setPending(true);
+    return true;
+  }
+  function finishRequest() {
+    requestInFlight.current = false;
+    setPending(false);
+  }
+  function appliedDecision(
+    receipt: AiDraftReceipt,
+    genreBaseline?: EditorialEdits,
+  ) {
     setDraft((old) => ({
       ...old,
       ...receipt,
       document: { ...old.document, edits: receipt.edits },
     }));
-    setEdits((current) => ({
-      ...receipt.edits,
-      visitedSteps: current.visitedSteps,
-      completedSteps: current.completedSteps,
-    }));
+    setEdits((current) =>
+      genreBaseline
+        ? reconcileGenreReviewEdits(genreBaseline, current, receipt.edits)
+        : {
+            ...receipt.edits,
+            visitedSteps: current.visitedSteps,
+            completedSteps: current.completedSteps,
+          },
+    );
     setReview(null);
     setNotice("Editorial decision saved.");
   }
@@ -292,8 +316,7 @@ export function EditorialWizard({
     values: object = {},
     nextEdits?: EditorialEdits,
   ) {
-    if (pending || conflict) return;
-    setPending(true);
+    if (conflict || !beginRequest()) return;
     setPendingAction(action);
     setError(null);
     try {
@@ -330,7 +353,7 @@ export function EditorialWizard({
     } catch (cause) {
       failure(cause);
     } finally {
-      setPending(false);
+      finishRequest();
       setPendingAction(null);
     }
   }
@@ -378,8 +401,7 @@ export function EditorialWizard({
     return receipt;
   }
   async function perform(action: "save" | "review") {
-    if (pending) return;
-    setPending(true);
+    if (!beginRequest()) return;
     setPendingAction(action);
     setError(null);
     try {
@@ -420,13 +442,12 @@ export function EditorialWizard({
     } catch (cause) {
       failure(cause);
     } finally {
-      setPending(false);
+      finishRequest();
       setPendingAction(null);
     }
   }
   async function generateProposal(target: typeof ai) {
-    if (pending || conflict) return false;
-    setPending(true);
+    if (conflict || !beginRequest()) return false;
     setError(null);
     try {
       const saved = dirty ? await save() : draft;
@@ -437,12 +458,12 @@ export function EditorialWizard({
       failure(cause);
       return false;
     } finally {
-      setPending(false);
+      finishRequest();
     }
   }
   async function submitToCatalogue() {
-    if (pending || conflict || dirty || draft.status !== "READY") return;
-    setPending(true);
+    if (conflict || dirty || draft.status !== "READY" || !beginRequest())
+      return;
     setPendingAction("submit");
     setError(null);
     try {
@@ -465,7 +486,7 @@ export function EditorialWizard({
         setDraft((old) => ({ ...old, status: "WORKING" }));
       failure(cause);
     } finally {
-      setPending(false);
+      finishRequest();
       setPendingAction(null);
     }
   }
@@ -475,10 +496,11 @@ export function EditorialWizard({
       EditorialAiControls["onDecide"]
     >
   ) {
-    if (pending || conflict || (contentDirty && field === "genre")) return;
-    setPending(true);
+    const genre = field === "genre";
+    if (conflict || (genre && genreBlockReason) || !beginRequest()) return;
+    if (genre) setPendingAction("genre");
     try {
-      const saved = contentDirty ? await save() : draft;
+      const saved = !genre && contentDirty ? await save() : draft;
       if (!saved) return;
       await target.decide(
         saved.revision,
@@ -486,11 +508,15 @@ export function EditorialWizard({
         decision,
         genreId,
         replaceOverview,
+        genre
+          ? (receipt) => appliedDecision(receipt, draft.document.edits)
+          : undefined,
       );
     } catch (cause) {
       failure(cause);
     } finally {
-      setPending(false);
+      finishRequest();
+      if (genre) setPendingAction(null);
     }
   }
   const section = {
@@ -508,6 +534,7 @@ export function EditorialWizard({
       state: ai.state,
       pending: ai.pending || pending,
       dirty: contentDirty,
+      genreBlockReason,
       error: ai.error,
       onGenerate: async () => {
         await generateProposal(ai);
@@ -554,8 +581,7 @@ export function EditorialWizard({
     onLoadPerson: async (
       identity: EditorialDocument["source"]["people"][number]["identity"],
     ) => {
-      if (pending || conflict) return;
-      setPending(true);
+      if (conflict || !beginRequest()) return;
       setPendingAction("person");
       setError(null);
       try {
@@ -590,7 +616,7 @@ export function EditorialWizard({
       } catch (cause) {
         failure(cause);
       } finally {
-        setPending(false);
+        finishRequest();
         setPendingAction(null);
       }
     },
@@ -600,7 +626,7 @@ export function EditorialWizard({
     ],
   };
   async function discardDraft() {
-    setPending(true);
+    if (!beginRequest()) return;
     setPendingAction("discard");
     try {
       await mutate({
@@ -616,7 +642,7 @@ export function EditorialWizard({
       failure(cause);
       discardDialog.current?.close();
     } finally {
-      setPending(false);
+      finishRequest();
       setPendingAction(null);
     }
   }
@@ -896,7 +922,9 @@ export function EditorialWizard({
                           ? "Loading person…"
                           : pendingAction === "discard"
                             ? "Discarding…"
-                            : "Saving…"
+                            : pendingAction === "genre"
+                              ? "Saving genre decision…"
+                              : "Saving…"
                   : dirty
                     ? "Unsaved changes"
                     : notice === "Draft saved."
