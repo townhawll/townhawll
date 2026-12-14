@@ -478,6 +478,8 @@ export function CatalogueRows({
   layout,
   renderPortrait,
   renderExtra,
+  rowSummary,
+  rowDetail,
   onChange,
 }: {
   rows: readonly EditableRow[];
@@ -488,6 +490,8 @@ export function CatalogueRows({
   layout?: "people" | "relationships" | undefined;
   renderPortrait?: ((values: Values) => ReactNode) | undefined;
   renderExtra?: ((values: Values) => ReactNode) | undefined;
+  rowSummary?: ((values: Values) => string | undefined) | undefined;
+  rowDetail?: ((values: Values) => string | undefined) | undefined;
   onChange: (rows: EditableRow[]) => void;
 }) {
   const [expanded, setExpanded] = useState<string>();
@@ -506,17 +510,20 @@ export function CatalogueRows({
         const role =
           values.role ?? values.job ?? values.characterName ?? values.type;
         const season = fieldText(values.seasonNumber);
-        const label = [
-          fieldText(name) ||
-            (season
-              ? `Season ${season}`
-              : readable(fieldText(values.platform))) ||
-            "New entry",
-          readable(fieldText(role)),
-          readable(fieldText(values.tier)),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const label =
+          rowSummary?.(values) ||
+          [
+            fieldText(name) ||
+              (season
+                ? `Season ${season}`
+                : readable(fieldText(values.platform))) ||
+              "New entry",
+            readable(fieldText(role)),
+            readable(fieldText(values.tier)),
+          ]
+            .filter(Boolean)
+            .join(" · ");
+        const detail = rowDetail?.(values);
         const visibleFields =
           layout === "people" && values.personId
             ? fields.filter((field) => {
@@ -615,8 +622,13 @@ export function CatalogueRows({
             open={row.isNew}
             className="space-y-3 rounded-md border border-border-subtle p-3"
           >
-            <summary className="cursor-pointer text-sm font-medium">
-              {label}
+            <summary className="cursor-pointer">
+              <span className="text-sm font-medium">{label}</span>
+              {detail && (
+                <span className="ml-2 text-xs text-foreground-secondary">
+                  {detail}
+                </span>
+              )}
             </summary>
             {editor}
           </details>

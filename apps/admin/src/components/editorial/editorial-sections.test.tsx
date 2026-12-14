@@ -262,6 +262,17 @@ describe("editorial review UI", () => {
     expect(html).toContain("Save draft");
     expect(html).toContain("Check draft");
     expect(html).not.toContain("Save to Catalogue");
+    expect(html).not.toContain("Change classification");
+  });
+  it("places the available classification action in the editorial header", () => {
+    const html = renderToStaticMarkup(
+      <EditorialWizard
+        initial={fixture("GAME").draft}
+        classificationHref="/content/drafts/draft-id?classify=1"
+      />,
+    );
+    expect(html).toContain('href="/content/drafts/draft-id?classify=1"');
+    expect(html).toContain("Change classification");
   });
   it("shows provider taxonomy as unselected suggestions", () => {
     const data = fixture(),

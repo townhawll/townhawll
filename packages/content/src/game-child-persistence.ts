@@ -6,6 +6,27 @@ import type {
 import { publicCatalogueVisibility } from "./public-catalogue-policy.ts";
 
 type Tx = Prisma.TransactionClient;
+export const availableGameContent = {
+  deletedAt: null,
+  publicationStatus: {
+    in: ["DRAFT", "PUBLISHED"] as ("DRAFT" | "PUBLISHED")[],
+  },
+};
+
+export function expansionMembership(
+  parentTitleId: string,
+): Prisma.TitleWhereInput {
+  return {
+    type: "GAME",
+    game: { gameType: { in: ["EXPANSION", "STANDALONE_EXPANSION"] } },
+    outgoingRelations: {
+      some: {
+        targetTitleId: parentTitleId,
+        type: { in: ["EXPANSION", "STANDALONE_EXPANSION"] },
+      },
+    },
+  };
+}
 export class GameChildError extends Error {
   override name = "GameChildError";
   constructor(
@@ -45,14 +66,7 @@ export async function validateGameChild(
   input: GameChildInput,
   publishing = false,
 ) {
-  const visible = publishing
-    ? publicCatalogueVisibility
-    : {
-        deletedAt: null,
-        publicationStatus: {
-          in: ["DRAFT", "PUBLISHED"] as ("DRAFT" | "PUBLISHED")[],
-        },
-      };
+  const visible = publishing ? publicCatalogueVisibility : availableGameContent;
   let platformIds: string[] = [];
   if (input.destination === "GAME_VERSION") {
     platformIds = input.platforms?.map(({ platformId }) => platformId) ?? [];
@@ -96,15 +110,8 @@ export async function validateGameChild(
         (await tx.title.count({
           where: {
             id: { in: expansionIds },
-            type: "GAME",
             ...visible,
-            game: { gameType: { in: ["EXPANSION", "STANDALONE_EXPANSION"] } },
-            outgoingRelations: {
-              some: {
-                targetTitleId: parentTitleId,
-                type: { in: ["EXPANSION", "STANDALONE_EXPANSION"] },
-              },
-            },
+            ...expansionMembership(parentTitleId),
           },
         })) !== expansionIds.length
       )

@@ -55,6 +55,15 @@ export async function checkCatalogueDuplicates(
     ...(input.gameSupplement ? [input.gameSupplement.identity] : []),
   ];
   const childParent = { select: { title: { select: titleSelect } } };
+  const childSelect = {
+    select: {
+      id: true,
+      name: true,
+      deletedAt: true,
+      publicationStatus: true,
+      parentGame: childParent,
+    },
+  };
   const exactMappings = await lookupCatalogueProviderMappings(
     transaction,
     mappings,
@@ -62,9 +71,9 @@ export async function checkCatalogueDuplicates(
       provider: true,
       providerId: true,
       title: { select: titleSelect },
-      gameVersion: { select: { parentGame: childParent } },
-      gameEdition: { select: { parentGame: childParent } },
-      gameAddOn: { select: { parentGame: childParent } },
+      gameVersion: childSelect,
+      gameEdition: childSelect,
+      gameAddOn: childSelect,
     },
   );
   const exact = new Map<string, DuplicateCheckResult["exact"][number]>();
@@ -81,17 +90,31 @@ export async function checkCatalogueDuplicates(
       kind: "PROVIDER_MAPPING" as const,
       value: `${mapping.provider}:${mapping.providerId}`,
     };
-    const previous = exact.get(title.id);
-    if (previous) previous.evidence.push(evidence);
-    else
-      exact.set(title.id, {
-        titleId: title.id,
-        title: title.title,
-        type: title.type,
-        deleted: title.deletedAt !== null,
-        publicationStatus: title.publicationStatus,
-        evidence: [evidence],
+    const match = exact.get(title.id) ?? {
+      titleId: title.id,
+      title: title.title,
+      type: title.type,
+      deleted: title.deletedAt !== null,
+      publicationStatus: title.publicationStatus,
+      evidence: [],
+    };
+    match.evidence.push(evidence);
+    const child =
+      mapping.gameVersion ?? mapping.gameEdition ?? mapping.gameAddOn;
+    if (child && !match.children?.some(({ id }) => id === child.id)) {
+      (match.children ??= []).push({
+        id: child.id,
+        name: child.name,
+        publicationStatus: child.publicationStatus,
+        deleted: child.deletedAt !== null,
+        destination: mapping.gameVersion
+          ? "GAME_VERSION"
+          : mapping.gameEdition
+            ? "GAME_EDITION"
+            : "GAME_ADD_ON",
       });
+    }
+    exact.set(title.id, match);
   }
   const names = importNames(input),
     bounded = names.slice(0, 100);

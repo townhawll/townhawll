@@ -19,10 +19,15 @@ import {
   catalogueStatus,
   canGenerateCandidate,
   releaseLabel,
+  gameCategoryLabel,
   type RequestState,
 } from "./presentation";
 import { PreviewImage } from "./preview-image";
 import { deletedTitleCatalogueHref } from "@/lib/catalogue-links";
+import {
+  destinationLabels,
+  gameChildHref,
+} from "../game-content/game-content-client";
 
 export function QuickPreviewPanel({
   selected,
@@ -131,7 +136,7 @@ export function QuickPreviewPanel({
           </p>
           {summary.gameCategory && (
             <Badge className="mt-2">
-              {summary.gameCategory.replaceAll("_", " ")}
+              {gameCategoryLabel(summary.gameCategory)}
             </Badge>
           )}
           <p className="mt-3 break-all text-xs text-foreground-muted">
@@ -146,7 +151,12 @@ export function QuickPreviewPanel({
         </p>
       )}
       <div className="mt-5 border-t border-border-subtle pt-4">
-        {deleted ? (
+        {summary.gameCategory === "BUNDLE" ? (
+          <p className="text-sm text-foreground-secondary">
+            Commercial bundles cannot be imported. Search for the base game or a
+            supported edition.
+          </p>
+        ) : deleted ? (
           <>
             <p className="text-sm text-foreground-secondary">
               This title is in Deleted titles. Restore it from the Catalogue
@@ -245,15 +255,32 @@ export function QuickPreviewPanel({
             >
               Review Matches
             </Button>
-            {result.exact.map((match) => (
-              <Link
-                className="ml-3 text-sm underline underline-offset-2"
-                key={match.titleId}
-                href={`/content/catalogue/${match.titleId}`}
-              >
-                Open {match.title}
-              </Link>
-            ))}
+            {result.exact.flatMap((match) =>
+              match.children?.length
+                ? match.children.map((child) => (
+                    <Link
+                      key={child.id}
+                      className="ml-3 text-sm underline underline-offset-2"
+                      href={gameChildHref(match.titleId, child)}
+                    >
+                      Open {child.name} · {destinationLabels[child.destination]}{" "}
+                      (
+                      {child.deleted
+                        ? "Deleted"
+                        : child.publicationStatus.toLowerCase()}
+                      )
+                    </Link>
+                  ))
+                : [
+                    <Link
+                      className="ml-3 text-sm underline underline-offset-2"
+                      key={match.titleId}
+                      href={`/content/catalogue/${match.titleId}`}
+                    >
+                      Open {match.title}
+                    </Link>,
+                  ],
+            )}
           </>
         ) : (
           <p className="text-sm text-foreground-muted">
@@ -266,7 +293,7 @@ export function QuickPreviewPanel({
           </p>
         )}
       </div>
-      {result && !allowed && (
+      {result && !allowed && summary.gameCategory !== "BUNDLE" && (
         <details
           className="mt-4 rounded-md bg-surface-2 p-3"
           ref={matchesRef}

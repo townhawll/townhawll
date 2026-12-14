@@ -34,6 +34,7 @@ import {
 } from "./contracts.ts";
 import { editorialRequirements } from "./document.ts";
 import {
+  canonicalGameClassificationReady,
   matchesGameClassificationEvidence,
   gameImportSuggestion,
   resolveGameParent,
@@ -284,17 +285,40 @@ export function createGameDraftOperations(
     async plan(staff: StaffContext, id: string) {
       requireImportCreation(staff);
       const { row, document } = await load(db, staff, id);
+      const defaults = await providerDefaults(db, document);
+      const platformIds = [
+        ...new Set([
+          ...defaults.platforms.map(({ platformId }) => platformId),
+          ...(document.gameChild?.destination === "GAME_VERSION"
+            ? (document.gameChild.platforms ?? []).map(
+                ({ platformId }) => platformId,
+              )
+            : []),
+        ]),
+      ];
+      const platforms = platformIds.length
+        ? await db.platform.findMany({
+            where: { id: { in: platformIds } },
+            select: { id: true, name: true },
+          })
+        : [];
       return {
         id,
         revision: row.revision,
         status: row.status,
         destination: row.destination,
+        canonicalReady: canonicalGameClassificationReady(document),
+        canonicalClassification: document.gameClassification ?? null,
+        importedTitleId: row.importedTitleId,
         parentTitleId: row.parentTitleId,
         edits: document.gameChild ?? null,
         result: importedChild(row),
         suggestion: gameImportSuggestion(document),
         parent: await resolveGameParent(db, document),
-        defaults: await providerDefaults(db, document),
+        defaults,
+        platformNames: Object.fromEntries(
+          platforms.map(({ id: platformId, name }) => [platformId, name]),
+        ),
         steam: document.gameSupplement
           ? {
               identity: document.gameSupplement.identity,

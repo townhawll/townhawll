@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadDbEnvironment } from "@townhawll/config/server-env";
 import {
   parseWorkerDevMode,
   requireLocalDevelopmentDatabase,
@@ -7,7 +8,7 @@ import {
 
 const local = "postgresql://local:local@127.0.0.1:5433/local_test";
 const shared =
-  "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=require";
+  "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=verify-full&sslrootcert=%2Fpath%2Fto%2Fsupabase-ca.crt";
 
 const localEnv = {
   DATABASE_URL: local,
@@ -90,9 +91,26 @@ describe("worker development modes", () => {
     });
   });
 
+  it("requires verified TLS for remote application database URLs but preserves local Docker URLs", () => {
+    expect(loadDbEnvironment({ DATABASE_URL: local }).DATABASE_URL).toBe(local);
+    expect(loadDbEnvironment({ DATABASE_URL: shared }).DATABASE_URL).toBe(
+      shared,
+    );
+    expect(() =>
+      loadDbEnvironment({
+        DATABASE_URL:
+          "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=require",
+      }),
+    ).toThrow(
+      "Remote DATABASE_URL must use sslmode=verify-full and sslrootcert",
+    );
+  });
+
   it("rejects missing, insecure, mismatched, localhost, and production configurations in shared mode without leaking secrets", () => {
     const insecureShared =
       "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev";
+    const incompleteSsl =
+      "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=require";
     const cases: Array<[Record<string, string | undefined>, string]> = [
       [{ ...sharedEnv, NODE_ENV: "production" }, "NODE_ENV=production"],
       [
@@ -126,11 +144,30 @@ describe("worker development modes", () => {
       [
         {
           ...sharedEnv,
+          DATABASE_URL: incompleteSsl,
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE:
+            incompleteSsl,
+        },
+        "requires full TLS certificate verification",
+      ],
+      [
+        {
+          ...sharedEnv,
           DATABASE_URL: insecureShared,
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE:
             insecureShared,
         },
-        "requires TLS",
+        "requires full TLS certificate verification",
+      ],
+      [
+        {
+          ...sharedEnv,
+          DATABASE_URL:
+            "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=verify-full",
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE:
+            "postgresql://shared_user:secret_pass@shared-db.example.test:5432/townhawll_dev?sslmode=verify-full",
+        },
+        "requires full TLS certificate verification",
       ],
       [
         {

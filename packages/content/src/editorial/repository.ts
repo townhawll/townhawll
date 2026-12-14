@@ -745,7 +745,6 @@ export function createEditorialRepository(database: Database) {
       select: { id: true, creatorId: true, status: true, destination: true },
     });
     if (!row) return null;
-    if (row.destination !== "TITLE") throw new EditorialDraftError("IN_USE");
     try {
       mayEdit(staff, row);
     } catch {
@@ -1227,16 +1226,18 @@ export function createEditorialRepository(database: Database) {
         updatedAt: Date;
         savedSlug: string;
         release: unknown;
+        destination: Row["destination"];
       }[]
-    >`SELECT id, COALESCE(NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title,
+    >`SELECT id, COALESCE(data->'gameChild'->>'name', NULLIF(data->'edits'->'canonical'->>'title',''), data->'source'->'title'->>'title') AS title,
              title_type AS type, status, revision, current_step AS "currentStep", updated_at AS "updatedAt",
+             destination,
              data #>> '{edits,canonical,slug}' AS "savedSlug",
              COALESCE(data #> '{edits,changes,title,primaryReleaseDate}',data #> '{source,title,primaryReleaseDate}') AS release
       FROM editorial_import_drafts
-      WHERE status <> 'DISCARDED' AND imported_title_id IS NULL AND destination = 'TITLE'
+      WHERE status <> 'DISCARDED' AND num_nonnulls(imported_title_id, imported_game_version_id, imported_game_edition_id, imported_game_add_on_id) = 0
         AND (creator_id=${staff.userId} OR ${all})
       ORDER BY updated_at DESC, id DESC LIMIT 20`;
-    return rows.map(({ savedSlug, release, ...row }) => {
+    return rows.map(({ savedSlug, release, destination, ...row }) => {
       const parsed = candidateFieldSchema(releaseDateSchema).safeParse(release);
       const current = parsed.success
         ? titleSlug(row.title, originalReleaseYear(parsed.data))
@@ -1244,7 +1245,9 @@ export function createEditorialRepository(database: Database) {
       return {
         ...row,
         status:
-          row.status === "READY" && (!current || current !== savedSlug)
+          destination === "TITLE" &&
+          row.status === "READY" &&
+          (!current || current !== savedSlug)
             ? "WORKING"
             : row.status,
         updatedAt: row.updatedAt.toISOString(),

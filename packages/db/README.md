@@ -95,6 +95,19 @@ prove these rules survive. Database integration tests exercise them directly.
 
 ## Verification
 
+### Hosted PostgreSQL TLS
+
+For a shared Supabase database, download its server CA certificate from the
+project's **Dashboard → Database Settings**. Add
+`sslmode=verify-full&sslrootcert=<path-to-downloaded-ca>` to `DATABASE_URL`;
+URL-encode the certificate path. The shared Prisma adapter and Prisma CLI use
+this URL, as do the web, admin and media-processor processes. The same URL must
+be supplied to the local Worker's Hyperdrive connection setting in shared mode.
+Use `verify-full` so both the CA chain and database hostname are verified.
+
+Local Docker PostgreSQL continues to use its existing loopback URL without TLS
+parameters.
+
 Normal schema/client checks:
 
 ```bash

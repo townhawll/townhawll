@@ -108,6 +108,8 @@ export async function resolveGameParent(
     db,
     evidence.map(({ targetIdentity }) => targetIdentity),
     {
+      provider: true,
+      providerId: true,
       title: {
         select: {
           id: true,
@@ -119,8 +121,25 @@ export async function resolveGameParent(
       },
     },
   );
+  const priority = new Map<string, number>();
+  for (const { targetIdentity, sourceField } of evidence) {
+    const key = providerIdentityKey(targetIdentity);
+    const rank = ["parent_game", "version_parent"].includes(sourceField)
+      ? 0
+      : 1;
+    priority.set(key, Math.min(priority.get(key) ?? 2, rank));
+  }
+  const orderedRows = rows
+    .map((row, index) => ({ row, index }))
+    .sort(
+      (left, right) =>
+        (priority.get(`${left.row.provider}:${left.row.providerId}`) ?? 2) -
+          (priority.get(`${right.row.provider}:${right.row.providerId}`) ??
+            2) || left.index - right.index,
+    )
+    .map(({ row }) => row);
   const matches = new Map<string, { id: string; name: string }>();
-  for (const { title } of rows)
+  for (const { title } of orderedRows)
     if (
       title?.game &&
       !title.deletedAt &&

@@ -207,6 +207,45 @@ describe.skipIf(!enabled)(
       }
     });
 
+    it("requires an authorized override and reason for a conflicting parent", async () => {
+      const { staff, repository, parent } = await fixture();
+      const [providerParent, manualParent] = await Promise.all([
+        parent(),
+        parent(),
+      ]);
+      const source = game("EDITION", [providerParent.externalId]);
+      const { draft } = await repository.create(staff, source, randomUUID());
+      const input = {
+        id: draft.id,
+        revision: draft.revision,
+        classification: {
+          destination: "GAME_EDITION",
+          name: "Deluxe",
+          parentTitleId: manualParent.id,
+        },
+      } as const;
+      await expect(
+        repository.gameImport.classify(
+          staffFixture(staff.userId, ["CONTENT_EDITOR"]),
+          input,
+          randomUUID(),
+        ),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        repository.gameImport.classify(staff, input, randomUUID()),
+      ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+      await expect(
+        repository.gameImport.classify(
+          staff,
+          {
+            ...input,
+            reason: "Provider relationship points to a different game.",
+          },
+          randomUUID(),
+        ),
+      ).resolves.toMatchObject({ parentTitleId: manualParent.id });
+    });
+
     it("allows only authorized editorial overrides and blocks an identity claimed after review", async () => {
       const { staff, repository, parent } = await fixture();
       const base = await parent();
@@ -450,6 +489,66 @@ describe.skipIf(!enabled)(
           },
         }),
       ).toBe(2);
+    });
+    it("returns only eligible same-parent options for edition selectors", async () => {
+      const { staff, admin, parent } = await fixture();
+      const [base, other] = await Promise.all([parent(), parent()]);
+      const first = await admin.create(
+        staff,
+        base.id,
+        {
+          destination: "GAME_VERSION",
+          name: "Technical release",
+          kind: "TECHNICAL",
+        },
+        randomUUID(),
+      );
+      await admin.create(
+        staff,
+        other.id,
+        {
+          destination: "GAME_VERSION",
+          name: "Technical release",
+          kind: "TECHNICAL",
+        },
+        randomUUID(),
+      );
+      const expansion = await db.title.create({
+        data: {
+          type: "GAME",
+          title: "Mountain expansion",
+          slug: randomUUID(),
+          game: { create: { gameType: "EXPANSION" } },
+        },
+      });
+      await db.titleRelation.create({
+        data: {
+          sourceTitleId: expansion.id,
+          targetTitleId: base.id,
+          type: "EXPANSION",
+        },
+      });
+      expect(
+        await admin.lookup(staff, {
+          kind: "version",
+          parentTitleId: base.id,
+          query: "technical",
+        }),
+      ).toEqual([{ id: first?.id, name: "Technical release" }]);
+      expect(
+        await admin.lookup(staff, {
+          kind: "expansion",
+          parentTitleId: base.id,
+          query: "mountain",
+        }),
+      ).toEqual([{ id: expansion.id, name: "Mountain expansion" }]);
+      expect(
+        await admin.lookup(staff, {
+          kind: "expansion",
+          parentTitleId: other.id,
+          query: "mountain",
+        }),
+      ).toEqual([]);
     });
   },
 );

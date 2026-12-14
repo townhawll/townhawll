@@ -265,6 +265,12 @@ export function createEditorialService(dependencies: Dependencies) {
     }
   }
   return {
+    gameImportPlan: (id: string, requestId: string) =>
+      run("gameImport", requestId, (staff, repository) => {
+        if (!draftIdSchema.safeParse(id).success)
+          throw new EditorialDraftError("NOT_FOUND");
+        return repository.gameImport.plan(staff, id);
+      }),
     gameImport: (input: unknown, requestId: string) =>
       run("gameImport", requestId, async (staff, repository) => {
         const parsed = editorialRequestSchema.safeParse(input);

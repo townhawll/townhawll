@@ -15,8 +15,9 @@ import {
   Save,
   ArrowLeft,
   Trash2,
+  Tags,
 } from "lucide-react";
-import { Spinner, cn } from "@townhawll/ui";
+import { Spinner, buttonVariants, cn } from "@townhawll/ui";
 import { EditorButton as Button } from "./fields";
 import styles from "./editorial.module.css";
 import {
@@ -106,11 +107,13 @@ function mutate<T>(body: object) {
 export function EditorialWizard({
   initial,
   canPublish = false,
+  classificationHref,
   initialTaxonomy = EMPTY_TAXONOMY,
   watchProviderOptions = [],
 }: Readonly<{
   initial: EditorialDraft;
   canPublish?: boolean;
+  classificationHref?: string | undefined;
   initialTaxonomy?: TaxonomySnapshot;
   watchProviderOptions?: readonly WatchProviderOption[];
 }>) {
@@ -742,6 +745,18 @@ export function EditorialWizard({
                 watchProviders: watchProviderOptions,
               }}
             />
+            {classificationHref && (
+              <Link
+                href={classificationHref}
+                className={cn(
+                  buttonVariants({ variant: "secondary", size: "sm" }),
+                  "gap-1.5 text-[13px] font-medium max-sm:min-h-10",
+                )}
+              >
+                <Tags className="size-3.5" aria-hidden="true" />
+                Change classification
+              </Link>
+            )}
             <Button
               variant="ghost"
               disabled={pending}

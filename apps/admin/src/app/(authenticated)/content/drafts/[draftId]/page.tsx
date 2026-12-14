@@ -8,18 +8,50 @@ import { requireCurrentPermission } from "@/lib/current-staff";
 import { editorialDrafts } from "@/lib/editorial-drafts";
 import { EditorialWizard } from "@/components/editorial/editorial-wizard";
 import { deletedTitleCatalogueHref } from "@/lib/catalogue-links";
+import { GameImportEditor } from "@/components/game-content/game-import-editor";
+import { gameChildHref } from "@/components/game-content/game-content-client";
 
 export const metadata = { title: "Editorial Review | TownHawll Admin" };
 export default async function EditorialDraftPage({
   params,
-}: Readonly<{ params: Promise<{ draftId: string }> }>) {
+  searchParams,
+}: Readonly<{
+  params: Promise<{ draftId: string }>;
+  searchParams: Promise<{ classify?: string }>;
+}>) {
   const { draftId } = await params;
   const staff = await requireCurrentPermission(
     PERMISSION.CONTENT_CREATE,
     `/content/drafts/${draftId}`,
   );
+  const requestId = getOrCreateRequestId(await headers());
+  const { classify } = await searchParams;
+  const plan = await editorialDrafts
+    .gameImportPlan(draftId, requestId)
+    .catch((error: unknown) => {
+      if (error instanceof EditorialDraftError && error.code === "NOT_FOUND")
+        return null;
+      throw error;
+    });
+  if (plan?.result)
+    redirect(gameChildHref(plan.result.parentTitleId, plan.result));
+  if (
+    plan &&
+    !plan.importedTitleId &&
+    plan.status !== "DISCARDED" &&
+    (classify === "1" || plan.destination !== "TITLE" || !plan.canonicalReady)
+  )
+    return (
+      <GameImportEditor
+        plan={plan}
+        canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
+        backHref={
+          classify === "1" ? `/content/drafts/${draftId}` : "/content/new"
+        }
+      />
+    );
   const draft = await editorialDrafts
-    .get(draftId, getOrCreateRequestId(await headers()))
+    .get(draftId, requestId)
     .catch((error: unknown) => {
       if (
         error instanceof EditorialDraftError &&
@@ -36,6 +68,14 @@ export default async function EditorialDraftPage({
   return (
     <EditorialWizard
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
+      classificationHref={
+        plan &&
+        !draft.importedTitle &&
+        !plan.importedTitleId &&
+        plan.status !== "DISCARDED"
+          ? `/content/drafts/${draftId}?classify=1`
+          : undefined
+      }
       initialTaxonomy={await taxonomyManagement.vocabulary()}
       initial={draft}
       watchProviderOptions={watchProviderOptions}

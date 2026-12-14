@@ -105,6 +105,16 @@ the same value configured on the processor. Loopback HTTP is available for local
 testing. Both the Worker and processor must use the same database as the admin
 app.
 
+For shared development against Supabase, download the project's server CA
+certificate from **Dashboard → Database Settings**. Set both `DATABASE_URL` and
+`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to the same
+PostgreSQL URL with `sslmode=verify-full` and
+`sslrootcert=<path-to-downloaded-ca>`. URL-encode the certificate path. Shared
+Worker startup rejects URLs without full hostname verification and a root CA.
+The same URL configures Prisma CLI and the Node.js Prisma adapter used by web,
+admin and media-processor; no TLS verification is disabled. Local Docker URLs
+remain unchanged and need no certificate.
+
 Locally, apply the committed migrations to the local development database. In a
 second shell, start the processor from the repository root.
 

@@ -12,6 +12,8 @@ import {
 } from "./game-child-contracts.ts";
 import { readCatalogueRelease } from "./public-catalogue-policy.ts";
 import {
+  availableGameContent,
+  expansionMembership,
   GameChildError,
   lockGameParent,
   readGameChild,
@@ -151,6 +153,66 @@ async function record(
 
 export function createGameChildAdmin(db: Database) {
   return {
+    async lookup(staff: StaffContext, raw: unknown) {
+      requirePermission(staff, PERMISSION.CONTENT_READ);
+      const { kind, parentTitleId, query, ids } = parse(
+        z.strictObject({
+          kind: z.enum(["parent", "version", "expansion", "addOn", "platform"]),
+          parentTitleId: canonicalIdSchema.optional(),
+          query: z.string().trim().max(120).default(""),
+          ids: z.array(canonicalIdSchema).max(100).optional(),
+        }),
+        raw,
+      );
+      const resolved = ids !== undefined;
+      const base = {
+        ...(resolved && { id: { in: ids } }),
+      };
+      const name = { contains: query, mode: "insensitive" as const };
+      const take = resolved ? 100 : 20;
+      if (kind === "parent" || kind === "expansion") {
+        if (kind === "expansion" && !parentTitleId)
+          throw new GameChildError("INVALID_INPUT");
+        const rows = await db.title.findMany({
+          where: {
+            ...base,
+            title: name,
+            ...(!resolved && availableGameContent),
+            ...(kind === "parent"
+              ? { type: "GAME", game: { isNot: null } }
+              : expansionMembership(parentTitleId!)),
+          },
+          select: { id: true, title: true },
+          orderBy: [{ title: "asc" }, { id: "asc" }],
+          take,
+        });
+        return rows.map(({ id, title }) => ({ id, name: title }));
+      }
+      const orderBy = [{ name: "asc" as const }, { id: "asc" as const }];
+      const select = { id: true, name: true };
+      if (kind === "platform")
+        return db.platform.findMany({
+          where: { ...base, name },
+          select,
+          orderBy,
+          take,
+        });
+      if (!parentTitleId) throw new GameChildError("INVALID_INPUT");
+      const args = {
+        where: {
+          ...base,
+          parentTitleId,
+          name,
+          ...(!resolved && availableGameContent),
+        },
+        select,
+        orderBy,
+        take,
+      };
+      return kind === "version"
+        ? db.gameVersion.findMany(args)
+        : db.gameAddOn.findMany(args);
+    },
     async list(staff: StaffContext, parent: string, input: unknown) {
       requirePermission(staff, PERMISSION.CONTENT_READ);
       const parentTitleId = parse(canonicalIdSchema, parent);
@@ -313,6 +375,53 @@ export function createGameChildAdmin(db: Database) {
       });
     },
   };
+}
+
+export function gameChildView(row: Child | null) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    destination: row.destination,
+    revision: row.updatedAt.toISOString(),
+    publicationStatus: row.publicationStatus,
+    reviewStatus: row.reviewStatus,
+    deleted: row.deletedAt !== null,
+    edits: currentInput(row),
+    mappings: row.providerMappings.map(({ provider, providerId }) => ({
+      provider,
+      providerId,
+    })),
+  };
+}
+
+const adminCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("lookup"), input: z.unknown() }),
+  z.strictObject({
+    action: z.enum(["list", "get", "create", "edit", "transition"]),
+    parentTitleId: canonicalIdSchema,
+    input: z.unknown(),
+  }),
+]);
+
+export async function runGameChildAdminCommand(
+  staff: StaffContext,
+  raw: unknown,
+  requestId: string,
+) {
+  const value = parse(adminCommand, raw);
+  const { db } = await import("@townhawll/db");
+  const admin = createGameChildAdmin(db);
+  if (value.action === "lookup") return admin.lookup(staff, value.input);
+  if (value.action === "list")
+    return admin.list(staff, value.parentTitleId, value.input);
+  const { parentTitleId, input, action } = value;
+  const row =
+    action === "get"
+      ? await admin.get(staff, parentTitleId, input)
+      : await admin[action](staff, parentTitleId, input, requestId);
+  if (!row) throw new GameChildError("NOT_FOUND");
+  return gameChildView(row);
 }
 
 export { GameChildError };

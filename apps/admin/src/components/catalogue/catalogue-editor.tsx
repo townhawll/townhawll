@@ -7,6 +7,10 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge, Button } from "@townhawll/ui";
 import type { CatalogueEditor as Title } from "@townhawll/content/catalogue-editor";
 import type { TaxonomyTerm } from "@townhawll/content/taxonomy";
+import type { GameChildReference } from "@townhawll/content/game-child-contracts";
+import { GameChildManager } from "../game-content/game-child-manager";
+import { useGameContentLeaveGuard } from "../game-content/use-game-content-leave-guard";
+import { gameContentTab } from "../game-content/game-content-client";
 import { MediaProcessingStatus } from "../editorial/media-processing-status";
 import { TaxonomySelector } from "../editorial/taxonomy-selector";
 import { PreviewImage } from "../content-import/preview-image";
@@ -107,6 +111,9 @@ export function CanonicalCatalogueEditor({
   canPublish,
   canDelete,
   publicUrl,
+  canCreateChildren = false,
+  showGameContent = false,
+  initialGameChild,
 }: {
   initial: Title;
   taxonomy: readonly TaxonomyTerm[];
@@ -116,10 +123,25 @@ export function CanonicalCatalogueEditor({
   canPublish: boolean;
   canDelete: boolean;
   publicUrl: string;
+  canCreateChildren?: boolean;
+  showGameContent?: boolean;
+  initialGameChild?: GameChildReference | undefined;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initial);
-  const [tab, setTab] = useState<Tab>("Overview");
+  const [tab, setTab] = useState<Tab>(
+    initial.type === "GAME" && showGameContent ? gameContentTab : "Overview",
+  );
+  const [childDirty, setChildDirty] = useState(false);
+  useGameContentLeaveGuard(childDirty);
+  function navigateTab(name: Tab) {
+    if (
+      name === tab ||
+      (childDirty && !window.confirm("Discard unsaved game content changes?"))
+    )
+      return;
+    setTab(name);
+  }
   const [taxonomyKind, setTaxonomyKind] = useState<"genres" | "keywords">(
     "genres",
   );
@@ -170,14 +192,14 @@ export function CanonicalCatalogueEditor({
       : title.blockers;
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || childDirty) return;
     function confirmNavigation(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = "";
     }
     window.addEventListener("beforeunload", confirmNavigation);
     return () => window.removeEventListener("beforeunload", confirmNavigation);
-  }, [dirty]);
+  }, [dirty, childDirty]);
 
   const request = useCallback(
     async <T,>(body: object): Promise<T> => {
@@ -454,6 +476,7 @@ export function CanonicalCatalogueEditor({
         onClick={(event) => {
           if (
             dirty &&
+            !childDirty &&
             !window.confirm("Discard your unsaved catalogue changes?")
           )
             event.preventDefault();
@@ -467,7 +490,7 @@ export function CanonicalCatalogueEditor({
           type="button"
           aria-label="Open artwork and media"
           className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-          onClick={() => setTab("Media")}
+          onClick={() => navigateTab("Media")}
         >
           <PreviewImage
             src={title.posterUrl}
@@ -542,7 +565,7 @@ export function CanonicalCatalogueEditor({
                         <button
                           type="button"
                           className="ml-2 font-medium text-foreground underline underline-offset-2"
-                          onClick={() => setTab(destination)}
+                          onClick={() => navigateTab(destination)}
                         >
                           Open {destination}
                         </button>
@@ -692,31 +715,47 @@ export function CanonicalCatalogueEditor({
         aria-label="Catalogue editor sections"
         className="flex gap-1 overflow-auto border-b border-border-default"
       >
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-current={tab === name ? "true" : undefined}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === name ? "border-accent font-medium" : "border-transparent text-foreground-secondary hover:text-foreground"}`}
-            onClick={() => setTab(name)}
-          >
-            {name}
-            {(sections[name].some((section) =>
-              dirtySections.includes(section),
-            ) ||
-              (name === "People" && personBiographies.length > 0)) && (
-              <span
-                aria-hidden="true"
-                title="Unsaved changes"
-                className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle"
-              />
-            )}
-          </button>
-        ))}
+        {tabs
+          .filter((name) => name !== gameContentTab || title.type === "GAME")
+          .map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={tab === name ? "true" : undefined}
+              className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === name ? "border-accent font-medium" : "border-transparent text-foreground-secondary hover:text-foreground"}`}
+              onClick={() => navigateTab(name)}
+            >
+              {name}
+              {(sections[name].some((section) =>
+                dirtySections.includes(section),
+              ) ||
+                (name === "People" && personBiographies.length > 0)) && (
+                <span
+                  aria-hidden="true"
+                  title="Unsaved changes"
+                  className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle"
+                />
+              )}
+            </button>
+          ))}
       </nav>
       <p className="text-sm text-foreground-secondary">
         {tabDescriptions[tab]}
       </p>
+      {tab === gameContentTab && (
+        <GameChildManager
+          parentTitleId={title.id}
+          initialChild={initialGameChild}
+          canCreate={
+            canCreateChildren &&
+            ["DRAFT", "PUBLISHED"].includes(title.publicationStatus)
+          }
+          canEdit={canEdit}
+          canPublish={canPublish}
+          canDelete={canDelete}
+          onDirtyChange={setChildDirty}
+        />
+      )}
       {error && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-border-default p-3 text-sm">
           <p role="alert">{error}</p>
@@ -773,7 +812,11 @@ export function CanonicalCatalogueEditor({
           </ul>
         </section>
       )}
-      <form onSubmit={save} className="space-y-4">
+      <form
+        onSubmit={save}
+        className="space-y-4"
+        hidden={tab === gameContentTab}
+      >
         {tab === "Classification" && (
           <div
             className="flex gap-1 border-b border-border-subtle pb-2"

@@ -11,6 +11,24 @@ const runtimeEnvironmentSchema = z.object({
     .default("development"),
 });
 
+const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function hasVerifiedRemoteDatabaseTls(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return true;
+  }
+
+  if (LOCAL_DATABASE_HOSTS.has(url.hostname.toLowerCase())) return true;
+
+  return (
+    url.searchParams.get("sslmode")?.trim().toLowerCase() === "verify-full" &&
+    Boolean(url.searchParams.get("sslrootcert")?.trim())
+  );
+}
+
 const dbEnvironmentSchema = runtimeEnvironmentSchema.extend({
   DATABASE_URL: z
     .string()
@@ -19,6 +37,10 @@ const dbEnvironmentSchema = runtimeEnvironmentSchema.extend({
       (value) =>
         value.startsWith("postgresql://") || value.startsWith("postgres://"),
       "DATABASE_URL must use the postgresql:// or postgres:// protocol.",
+    )
+    .refine(
+      hasVerifiedRemoteDatabaseTls,
+      "Remote DATABASE_URL must use sslmode=verify-full and sslrootcert.",
     ),
 });
 

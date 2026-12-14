@@ -50,6 +50,13 @@ export interface DuplicateMatch {
   deleted: boolean;
   publicationStatus: "DRAFT" | "PUBLISHED" | "HIDDEN" | "ARCHIVED";
   evidence: DuplicateEvidence[];
+  children?: {
+    id: string;
+    name: string;
+    destination: "GAME_VERSION" | "GAME_EDITION" | "GAME_ADD_ON";
+    publicationStatus: DuplicateMatch["publicationStatus"];
+    deleted: boolean;
+  }[];
 }
 export interface DuplicateCheckResult {
   exact: DuplicateMatch[];

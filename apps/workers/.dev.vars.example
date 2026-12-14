@@ -10,4 +10,6 @@ MEDIA_PROCESSOR_INVOCATION_SECRET=
 # Set TOWNHAWLL_WORKER_DEV_MODE (local|shared) and
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in the root .env
 # (and TOWNHAWLL_WORKER_SHARED_DB_* when using shared mode). Wrangler reads them
-# before loading these Worker secrets.
+# before loading these Worker secrets. Shared mode requires sslmode=verify-full
+# and sslrootcert in the matching database URLs; download the CA from Supabase
+# Dashboard > Database Settings.

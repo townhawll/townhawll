@@ -63,6 +63,50 @@ function result(
     ],
   };
 }
+
+it("links a provider match for a game edition to the child editor", () => {
+  const duplicates = result("PUBLISHED");
+  duplicates.exact[0]!.children = [
+    {
+      id: "edition-id",
+      name: "Deluxe Edition",
+      destination: "GAME_EDITION",
+      deleted: false,
+      publicationStatus: "DRAFT",
+    },
+  ];
+  const html = panel(duplicates);
+  expect(html).toContain("Deluxe Edition");
+  expect(html).toContain("destination=GAME_EDITION&amp;child=edition-id");
+  expect(catalogueStatus(duplicates)).toBe("Existing Game Content");
+});
+
+it("marks commercial bundles as unsupported in preview", () => {
+  const bundle = {
+    ...selected,
+    summary: {
+      ...selected.summary,
+      type: "GAME" as const,
+      gameCategory: "BUNDLE",
+    },
+  };
+  const html = renderToStaticMarkup(
+    <QuickPreviewPanel
+      {...base}
+      selected={bundle}
+      state={{
+        status: "ready",
+        data: {
+          summary: bundle.summary,
+          duplicates: clear,
+          checkedAt: "2026-10-23T00:00:00Z",
+        },
+      }}
+    />,
+  );
+  expect(html).toContain("Commercial bundles cannot be imported");
+  expect(html).not.toContain("Generate Draft");
+});
 function panel(duplicates: DuplicateCheckResult) {
   return renderToStaticMarkup(
     <QuickPreviewPanel

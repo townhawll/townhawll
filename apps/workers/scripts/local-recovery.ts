@@ -1,7 +1,6 @@
 export type WorkerDevMode = "local" | "shared";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const SECURE_SSL_MODES = new Set(["require", "verify-ca", "verify-full"]);
 
 export function parseWorkerDevMode(raw?: string): WorkerDevMode {
   const normalized = raw?.trim().toLowerCase();
@@ -16,10 +15,10 @@ function isLocalHost(hostname: string): boolean {
   return LOCAL_HOSTS.has(hostname.toLowerCase());
 }
 
-function hasSecureSsl(url: URL): boolean {
+function hasVerifiedSsl(url: URL): boolean {
   const sslMode = url.searchParams.get("sslmode")?.trim().toLowerCase();
-  const ssl = url.searchParams.get("ssl")?.trim().toLowerCase();
-  return Boolean((sslMode && SECURE_SSL_MODES.has(sslMode)) || ssl === "true");
+  const sslRootCert = url.searchParams.get("sslrootcert")?.trim();
+  return sslMode === "verify-full" && Boolean(sslRootCert);
 }
 
 /** Automatic local Cron emulation must never dispatch work from a production database. */
@@ -92,9 +91,9 @@ export function requireLocalDevelopmentDatabase(
     );
   }
 
-  if (!hasSecureSsl(workerUrl)) {
+  if (!hasVerifiedSsl(workerUrl)) {
     throw new Error(
-      "Shared Worker development database requires TLS (for example, ?sslmode=require).",
+      "Shared Worker development database requires full TLS certificate verification with sslmode=verify-full and sslrootcert.",
     );
   }
 

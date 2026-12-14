@@ -26,6 +26,7 @@ import {
   catalogueStatus,
   canGenerateCandidate,
   releaseLabel,
+  gameCategoryLabel,
   type RequestState,
 } from "./presentation";
 import { QuickPreviewPanel } from "./quick-preview";
@@ -196,6 +197,7 @@ export function ContentImport({
       !selected ||
       generating ||
       generated ||
+      selected.summary.gameCategory === "BUNDLE" ||
       quick.status !== "ready" ||
       (!canGenerateCandidate(quick.data.duplicates) &&
         (!distinctTitle ||
@@ -440,7 +442,7 @@ export function ContentImport({
                       </span>
                       {summary.gameCategory && (
                         <span className="mt-1 block text-[11px] text-foreground-muted">
-                          {summary.gameCategory.replaceAll("_", " ")}
+                          {gameCategoryLabel(summary.gameCategory)}
                         </span>
                       )}
                       {checked[resultKey] && (
