@@ -76,7 +76,10 @@ export function createDiscoveryHandler(service: Service) {
                   ? 403
                   : error.code === "NOT_FOUND"
                     ? 404
-                    : error.code === "GAME_BUNDLE_UNSUPPORTED"
+                    : [
+                          "GAME_BUNDLE_UNSUPPORTED",
+                          "GAME_MOD_UNSUPPORTED",
+                        ].includes(error.code)
                       ? 400
                       : error.code === "IN_USE" || error.code === "CONFLICT"
                         ? 409

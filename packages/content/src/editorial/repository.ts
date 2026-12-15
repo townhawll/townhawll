@@ -795,13 +795,15 @@ export function createEditorialRepository(
       revision: row.revision,
       status: row.status,
       selected: document.edits.gameChildren ?? [],
-      candidates,
-      matches: await resolveRelatedGameIdentities(
-        database,
-        candidates.flatMap(({ claims }) =>
+      candidates: candidates.filter((candidate) => !candidate.reviewOnly),
+      reviewCandidates: candidates.filter((candidate) => candidate.reviewOnly),
+      needsReview: document.relatedGameReview ?? [],
+      matches: await resolveRelatedGameIdentities(database, [
+        ...candidates.flatMap(({ claims }) =>
           claims.map(({ identity }) => identity),
         ),
-      ),
+        ...(document.relatedGameReview ?? []).map(({ identity }) => identity),
+      ]),
       eligibleExpansions: await eligibleDraftExpansions(database, document),
     };
   }
@@ -816,9 +818,15 @@ export function createEditorialRepository(
     const discovery = await discoverRelated(source.title.identity);
     const candidates = mergeRelatedGameCandidates(
       document.relatedGameCandidates ?? [],
-      discovery.candidates,
+      [...discovery.candidates, ...discovery.reviewCandidates],
       document.edits.gameChildren ?? [],
-      new Set(discovery.independent.map(({ identity }) => identity.id)),
+      new Set([
+        ...discovery.excludedIds,
+        ...discovery.independent.map(({ identity }) => identity.id),
+        ...discovery.needsReview
+          .filter(({ candidateId }) => !candidateId)
+          .map(({ identity }) => identity.id),
+      ]),
     );
     const eligibleExpansions = await eligibleDraftExpansions(
       database,
@@ -848,7 +856,11 @@ export function createEditorialRepository(
         },
         data: {
           data: json(
-            { ...document, relatedGameCandidates: candidates },
+            {
+              ...document,
+              relatedGameCandidates: candidates,
+              relatedGameReview: discovery.needsReview,
+            },
             row.data,
           ),
           status: "WORKING",
@@ -876,7 +888,8 @@ export function createEditorialRepository(
       id,
       ...updated,
       ...discovery,
-      candidates,
+      candidates: candidates.filter((candidate) => !candidate.reviewOnly),
+      reviewCandidates: candidates.filter((candidate) => candidate.reviewOnly),
       matches,
       selected: document.edits.gameChildren ?? [],
       eligibleExpansions,

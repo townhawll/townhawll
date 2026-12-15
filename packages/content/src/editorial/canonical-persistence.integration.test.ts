@@ -33,7 +33,10 @@ import {
   values,
 } from "./document.ts";
 import { createRelatedGameDiscovery } from "./related-game-discovery.ts";
-import { persistDraftGameChildren } from "./draft-game-children.ts";
+import {
+  persistDraftGameChildren,
+  validateDraftGameChildren,
+} from "./draft-game-children.ts";
 
 const enabled = process.env.TOWNHAWLL_DB_INTEGRATION === "1";
 if (enabled) {
@@ -73,7 +76,13 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
 
   it("discovers a bounded first hop, preserves provider links and reports archived identity matches", async () => {
     function source(
-      type: "MAIN_GAME" | "OTHER" | "EDITION" | "REMAKE" | "BUNDLE",
+      type:
+        | "MAIN_GAME"
+        | "OTHER"
+        | "EDITION"
+        | "REMAKE"
+        | "DLC"
+        | "STANDALONE_EXPANSION",
     ) {
       const { candidate } = handoff("GAME", externalId());
       if (!("game" in candidate) || candidate.title.type !== "GAME")
@@ -82,18 +91,39 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       return candidate;
     }
     const base = source("MAIN_GAME"),
-      port = source("OTHER"),
+      port = source("EDITION"),
       edition = source("EDITION"),
+      special = source("EDITION"),
+      bonus = source("DLC"),
+      standalone = source("STANDALONE_EXPANSION"),
+      conflicted = source("REMAKE"),
+      online = source("MAIN_GAME"),
+      mod = source("OTHER"),
       remake = source("REMAKE"),
-      bundle = source("BUNDLE");
+      bundle = source("MAIN_GAME");
     const provenance = base.title.mappings[0]!;
-    port.game.sourceGameType = editorialField("Port", port.title.mappings[0]!);
+    port.game.sourceGameType = editorialField(
+      "Expanded Game",
+      port.title.mappings[0]!,
+    );
+    mod.game.sourceGameType = editorialField("Mod", mod.title.mappings[0]!);
     const missingId = externalId();
     base.game.relationships = editorialField(
       (
         [
           { title: port.title, type: "RELATED", field: "ports" },
+          { title: port.title, type: "EDITION", field: "expanded_games" },
+          { title: special.title, type: "EDITION", field: "expanded_games" },
+          { title: bonus.title, type: "DLC", field: "dlcs" },
+          { title: conflicted.title, type: "DLC", field: "dlcs" },
+          {
+            title: standalone.title,
+            type: "STANDALONE_EXPANSION",
+            field: "standalone_expansions",
+          },
           { title: remake.title, type: "REMAKE", field: "remakes" },
+          { title: online.title, type: "SPIN_OFF", field: "provider" },
+          { title: mod.title, type: "RELATED", field: "forks" },
           { title: bundle.title, type: "RELATED", field: "bundles" },
           {
             title: {
@@ -105,8 +135,14 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
           },
         ] as const
       ).map(({ title, type, field }) => ({
-        sourceIdentity: title.identity,
-        targetIdentity: base.title.identity,
+        sourceIdentity:
+          field === "bundles" || field === "dlcs"
+            ? base.title.identity
+            : title.identity,
+        targetIdentity:
+          field === "bundles" || field === "dlcs"
+            ? title.identity
+            : base.title.identity,
         type,
         sourceField: field,
         relatedName: editorialField(title.title, provenance),
@@ -159,14 +195,25 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       children: () => Promise.resolve({ games: [edition], truncated: false }),
       games: (ids) => {
         calls.push([...ids]);
-        return Promise.resolve([port, remake]);
+        return Promise.resolve([
+          port,
+          special,
+          bonus,
+          conflicted,
+          standalone,
+          remake,
+          online,
+          mod,
+        ]);
       },
       supplement: () =>
         Promise.reject(new Error("Steam must not be fetched without evidence")),
     });
     const result = await discovery.fromSource(base);
     expect(calls).toEqual([
-      [port.title.identity.id, remake.title.identity.id, missingId],
+      [port, special, bonus, conflicted, standalone, remake, online, mod]
+        .map(({ title }) => title.identity.id)
+        .concat(missingId),
     ]);
     expect(result.candidates).toMatchObject([
       {
@@ -178,10 +225,78 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
         id: port.title.identity.id,
         proposed: { destination: "GAME_VERSION", requirements: [] },
       },
+      {
+        id: special.title.identity.id,
+        proposed: { destination: "GAME_EDITION" },
+        relationshipEvidence: [
+          {
+            sourceIdentity: special.title.identity,
+            targetIdentity: base.title.identity,
+            sourceField: "expanded_games",
+            provenance: { identity: base.title.identity },
+          },
+        ],
+      },
+      {
+        id: bonus.title.identity.id,
+        proposed: { destination: "GAME_ADD_ON" },
+        relationshipEvidence: [
+          {
+            sourceIdentity: base.title.identity,
+            targetIdentity: bonus.title.identity,
+            sourceField: "dlcs",
+          },
+        ],
+      },
     ]);
     expect(result.independent).toMatchObject([
+      { identity: standalone.title.identity },
       { identity: remake.title.identity },
+      { identity: online.title.identity },
     ]);
+    expect(result.needsReview).toMatchObject([
+      {
+        identity: conflicted.title.identity,
+        candidateId: conflicted.title.identity.id,
+        reason: "CONFLICTING_EVIDENCE",
+      },
+    ]);
+    expect(result.reviewCandidates).toMatchObject([
+      {
+        id: conflicted.title.identity.id,
+        requiresClassification: true,
+        destinations: ["GAME_ADD_ON", "GAME_VERSION", "GAME_EDITION"],
+      },
+    ]);
+    expect(result.excludedIds).toEqual([
+      bundle.title.identity.id,
+      mod.title.identity.id,
+    ]);
+    const reviewCandidate = result.reviewCandidates[0]!;
+    const draft = initialEditorialDocument(handoff("GAME", externalId()));
+    draft.relatedGameCandidates = [reviewCandidate];
+    const correction: DraftGameChild = {
+      localId: randomUUID(),
+      candidateId: reviewCandidate.id,
+      classificationReason: "Editorial confirmed this is a commercial edition.",
+      content: {
+        destination: "GAME_EDITION",
+        name: reviewCandidate.proposed.name,
+      },
+      addOnLocalIds: [],
+    };
+    draft.edits.gameChildren = [correction];
+    const userId = randomUUID();
+    await expect(
+      validateDraftGameChildren(
+        db,
+        staffFixture(userId, ["CONTENT_EDITOR"]),
+        draft,
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      validateDraftGameChildren(db, staffFixture(userId, ["ADMIN"]), draft),
+    ).resolves.toBeUndefined();
     expect(result.unavailableIds).toEqual([missingId]);
     expect(result.matches).toMatchObject([
       {
@@ -315,6 +430,9 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     const gameRepository = createEditorialRepository(db, async () => ({
       candidates: await Promise.resolve(structuredClone(candidates)),
       independent: [],
+      needsReview: [],
+      reviewCandidates: [],
+      excludedIds: [],
       matches: [],
       truncated: false,
       unavailableIds: [],
@@ -364,9 +482,13 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
     ];
     async function prepare(checkReferences: boolean) {
       const source = handoff("GAME", externalId());
-      if (!("game" in source.candidate))
+      if (
+        !("game" in source.candidate) ||
+        source.candidate.title.type !== "GAME"
+      )
         throw new Error("Game fixture required.");
       const title = source.candidate.title;
+      title.metadata.gameType = "MAIN_GAME";
       const provenance = title.mappings[0]!;
       source.candidate.game.relationships = editorialField(
         [
@@ -375,6 +497,14 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
             targetIdentity: title.identity,
             type: "EXPANSION",
             sourceField: "expansions",
+            relatedName: editorialField(expansion.title, provenance),
+            provenance,
+          },
+          {
+            sourceIdentity: expansionIdentity,
+            targetIdentity: title.identity,
+            type: "DLC",
+            sourceField: "dlcs",
             relatedName: editorialField(expansion.title, provenance),
             provenance,
           },
@@ -478,6 +608,12 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       }),
     ).toBeNull();
     const resultTitleId = success.value.id;
+    expect(
+      await db.titleRelation.findMany({
+        where: { sourceTitleId: expansion.id, targetTitleId: resultTitleId },
+        select: { type: true },
+      }),
+    ).toEqual([{ type: "EXPANSION" }]);
     const imported = await db.gameVersion.findFirstOrThrow({
       where: { parentTitleId: resultTitleId },
     });

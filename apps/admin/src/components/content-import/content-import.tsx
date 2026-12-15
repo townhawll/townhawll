@@ -64,7 +64,8 @@ const message = (error: unknown) =>
 
 export function ContentImport({
   children,
-}: Readonly<{ children?: ReactNode }>) {
+  initialGameId,
+}: Readonly<{ children?: ReactNode; initialGameId?: string | undefined }>) {
   const router = useRouter();
   const [type, setType] = useState<DiscoveryType>("GAME");
   const [query, setQuery] = useState("");
@@ -89,6 +90,7 @@ export function ContentImport({
   const [generateLane] = useState(createLatestRequest);
   const lastSearch = useRef<DiscoverySearch | null>(null);
   const pendingSearchKey = useRef<string | null>(null);
+  const initialSearchStarted = useRef(false);
   useEffect(
     () => () => {
       searchLane.cancel();
@@ -241,6 +243,13 @@ export function ContentImport({
     event.preventDefault();
     void search({ mode: "id", type, id: providerId.trim() });
   }
+  useEffect(() => {
+    if (!initialGameId || initialSearchStarted.current) return;
+    initialSearchStarted.current = true;
+    setType("GAME");
+    setProviderId(initialGameId);
+    void search({ mode: "id", type: "GAME", id: initialGameId });
+  }, [initialGameId, search]);
   const provider = type === "GAME" ? "IGDB" : "TMDB";
   return (
     <div className="mx-auto w-full max-w-7xl">

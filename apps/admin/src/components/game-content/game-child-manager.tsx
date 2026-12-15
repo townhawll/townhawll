@@ -2,10 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Spinner } from "@townhawll/ui";
+import Link from "next/link";
+import { RefreshCw } from "lucide-react";
 import type {
   GameChildDestination,
   GameChildReference,
 } from "@townhawll/content/game-child-contracts";
+import type { RelatedGameDiscoveryResult } from "@townhawll/content/game-child-admin";
+import { providerIdentityKey } from "@townhawll/integrations/identity";
 import type { gameChildView } from "@townhawll/content/game-child-admin";
 import { readable } from "../catalogue/catalogue-fields";
 import {
@@ -17,6 +21,7 @@ import {
 import {
   destinationLabels,
   gameChildrenEndpoint,
+  gameChildHref,
   gameContentRequest,
 } from "./game-content-client";
 
@@ -49,6 +54,7 @@ export function GameChildManager({
   canPublish,
   canDelete,
   onDirtyChange,
+  onNavigateToRelationships,
 }: {
   parentTitleId: string;
   initialChild?: GameChildReference | undefined;
@@ -57,6 +63,7 @@ export function GameChildManager({
   canPublish: boolean;
   canDelete: boolean;
   onDirtyChange: (dirty: boolean) => void;
+  onNavigateToRelationships?: (() => void) | undefined;
 }) {
   const [destination, setDestination] = useState(
     initialChild?.destination ?? "GAME_VERSION",
@@ -74,6 +81,15 @@ export function GameChildManager({
   const [listError, setListError] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [discovery, setDiscovery] = useState<RelatedGameDiscoveryResult>();
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState<string>();
+  const [providerForms, setProviderForms] = useState<
+    Record<string, GameChildForm>
+  >({});
+  const [selectedProviderCandidates, setSelectedProviderCandidates] = useState<
+    Set<string>
+  >(new Set());
   const lock = useRef(false);
   const loaded = useRef<string | undefined>(undefined);
   const dirty = Boolean(form && JSON.stringify(form) !== baseline);
@@ -81,6 +97,38 @@ export function GameChildManager({
   const mayEdit = editing
     ? canEdit && !child?.deleted && child?.publicationStatus !== "ARCHIVED"
     : canCreate;
+
+  async function discoverRelated() {
+    if (discovering) return;
+    setDiscovering(true);
+    setDiscoveryError(undefined);
+    try {
+      const result = await gameContentRequest<RelatedGameDiscoveryResult>(
+        gameChildrenEndpoint,
+        { action: "discoverRelated", parentTitleId },
+      );
+      setDiscovery(result);
+    } catch (cause) {
+      setDiscoveryError(
+        cause instanceof Error
+          ? cause.message
+          : "Related provider content could not be loaded.",
+      );
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  function candidateMatches(candidateId: string) {
+    const candidate = discovery?.candidates.find(
+      ({ id }) => id === candidateId,
+    );
+    if (!candidate) return [];
+    const keys = new Set(
+      candidate.claims.map(({ identity }) => providerIdentityKey(identity)),
+    );
+    return (discovery?.matches ?? []).filter(({ key }) => keys.has(key));
+  }
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -274,7 +322,292 @@ export function GameChildManager({
             Add {destinationLabels[destination].toLowerCase()}
           </Button>
         )}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={busy || discovering}
+          onClick={() => void discoverRelated()}
+        >
+          {discovering ? (
+            <Spinner className="size-3.5" />
+          ) : (
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+          )}
+          {discovering
+            ? "Discovering…"
+            : discovery
+              ? "Refresh provider"
+              : "Import from provider"}
+        </Button>
       </div>
+      {discoveryError && (
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <p className="text-sm text-danger">{discoveryError}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy || discovering}
+            onClick={() => void discoverRelated()}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      {discovery && (
+        <section
+          className="space-y-3 border-t border-border-subtle pt-3"
+          aria-label="Related provider content"
+        >
+          <h3 className="text-sm font-semibold">Related provider content</h3>
+          {selectedProviderCandidates.size > 0 && (
+            <p className="text-xs text-warning" role="status">
+              {selectedProviderCandidates.size} candidate
+              {selectedProviderCandidates.size === 1 ? "" : "s"} selected for
+              review. They cannot be created here because the existing child
+              create action does not attach provider identities.
+            </p>
+          )}
+          {discovery.candidates.filter((candidate) =>
+            candidate.destinations.includes(destination),
+          ).length ? (
+            <ul className="divide-y divide-border-subtle">
+              {discovery.candidates
+                .filter((candidate) =>
+                  candidate.destinations.includes(destination),
+                )
+                .map((candidate) => {
+                  const matches = candidateMatches(candidate.id);
+                  const form =
+                    providerForms[candidate.id] ??
+                    gameChildForm(
+                      candidate.proposed.destination,
+                      candidate.proposed,
+                    );
+                  return (
+                    <li key={candidate.id} className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-start gap-3">
+                        <label className="flex min-w-0 flex-1 items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className="mt-1 size-4 accent-accent"
+                            checked={selectedProviderCandidates.has(
+                              candidate.id,
+                            )}
+                            disabled={busy || matches.length > 0}
+                            onChange={(event) =>
+                              setSelectedProviderCandidates((current) => {
+                                const next = new Set(current);
+                                if (event.target.checked)
+                                  next.add(candidate.id);
+                                else next.delete(candidate.id);
+                                return next;
+                              })
+                            }
+                            aria-label={`Select ${candidate.proposed.name}`}
+                          />
+                          <span className="min-w-0">
+                            <span className="block break-words text-sm font-medium">
+                              {candidate.proposed.name}
+                            </span>
+                            <span className="block text-xs text-foreground-secondary">
+                              {candidate.providerCategory ??
+                                readable(candidate.proposed.destination)}
+                              {candidate.requiresClassification
+                                ? " · classification needs review"
+                                : ""}
+                            </span>
+                          </span>
+                        </label>
+                        <span className="text-xs text-foreground-muted">
+                          {matches.length
+                            ? "Already imported or identity conflict"
+                            : "Provider candidate"}
+                        </span>
+                      </div>
+                      {matches.map((match) => {
+                        const href =
+                          match.destination === "TITLE"
+                            ? `/content/catalogue/${encodeURIComponent(match.id)}`
+                            : match.parentTitleId &&
+                                (match.destination === "GAME_VERSION" ||
+                                  match.destination === "GAME_EDITION" ||
+                                  match.destination === "GAME_ADD_ON")
+                              ? gameChildHref(match.parentTitleId, {
+                                  destination: match.destination,
+                                  id: match.id,
+                                })
+                              : undefined;
+                        return (
+                          <p
+                            key={match.key}
+                            className="ml-6 text-xs text-warning"
+                          >
+                            {match.deleted
+                              ? "Provider identity is mapped to a deleted record."
+                              : `Identity is already mapped to ${readable(match.destination)} ${match.name}.`}
+                            {href && (
+                              <>
+                                {" "}
+                                <Link className="underline" href={href}>
+                                  View record
+                                </Link>
+                              </>
+                            )}
+                          </p>
+                        );
+                      })}
+                      <details className="ml-6">
+                        <summary className="cursor-pointer text-xs text-accent-hover">
+                          Review suggested metadata
+                        </summary>
+                        <div className="mt-3 space-y-3">
+                          <GameChildFields
+                            form={form}
+                            parentTitleId={parentTitleId}
+                            disabled={busy}
+                            onChange={(next) =>
+                              setProviderForms((current) => ({
+                                ...current,
+                                [candidate.id]: next,
+                              }))
+                            }
+                          />
+                          {candidate.requiresClassification && (
+                            <p className="text-xs text-warning">
+                              This provider classification is ambiguous and
+                              requires an editorial reason before import.
+                            </p>
+                          )}
+                          {matches.length === 0 && (
+                            <div className="space-y-2">
+                              <p className="text-xs text-warning">
+                                This editor cannot add provider-backed records
+                                safely: the child create action accepts metadata
+                                only and cannot claim this provider identity.
+                              </p>
+                              <Link
+                                className="text-xs text-accent-hover underline"
+                                href={`/content/new?type=GAME&id=${encodeURIComponent(candidate.id)}`}
+                              >
+                                Continue in provider editorial import
+                              </Link>
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    </li>
+                  );
+                })}
+            </ul>
+          ) : (
+            <p className="text-sm text-foreground-secondary">
+              No provider candidates for{" "}
+              {groups
+                .find((group) => group.destination === destination)
+                ?.label.toLowerCase()}
+              .
+            </p>
+          )}
+          {discovery.independent.length > 0 && (
+            <div className="space-y-2 border-t border-border-subtle pt-3">
+              <h4 className="text-sm font-medium">
+                Related independent titles
+              </h4>
+              <ul className="space-y-2">
+                {discovery.independent.map((item) => {
+                  const key = providerIdentityKey(item.identity);
+                  const match = discovery.matches.find(
+                    (row) => row.key === key,
+                  );
+                  const href = match
+                    ? match.destination === "TITLE"
+                      ? `/content/catalogue/${encodeURIComponent(match.id)}`
+                      : match.parentTitleId &&
+                          (match.destination === "GAME_VERSION" ||
+                            match.destination === "GAME_EDITION" ||
+                            match.destination === "GAME_ADD_ON")
+                        ? gameChildHref(match.parentTitleId, {
+                            destination: match.destination,
+                            id: match.id,
+                          })
+                        : undefined
+                    : undefined;
+                  return (
+                    <li
+                      key={key}
+                      className="flex flex-wrap items-baseline gap-2 text-sm"
+                    >
+                      <span className="font-medium">{item.name}</span>
+                      {match ? (
+                        <>
+                          <span className="text-xs text-warning">
+                            Already mapped to {readable(match.destination)}.
+                          </span>
+                          {href && (
+                            <Link className="text-xs underline" href={href}>
+                              View record
+                            </Link>
+                          )}
+                          {match.destination === "TITLE" &&
+                            onNavigateToRelationships && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={onNavigateToRelationships}
+                              >
+                                Review relationship
+                              </Button>
+                            )}
+                        </>
+                      ) : (
+                        <Link
+                          className="text-xs text-accent-hover underline"
+                          href={`/content/new?type=GAME&id=${encodeURIComponent(item.identity.id)}`}
+                        >
+                          Start separate game import
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {(discovery.truncated ||
+            discovery.reverseUnavailable ||
+            discovery.unavailableIds.length > 0 ||
+            discovery.steamUnavailable.length > 0 ||
+            discovery.steamDeferred.length > 0) && (
+            <div className="space-y-1 text-xs text-foreground-muted">
+              {discovery.truncated && <p>Some related results were omitted.</p>}
+              {discovery.reverseUnavailable && (
+                <p>Reverse provider relationships were unavailable.</p>
+              )}
+              {discovery.unavailableIds.length > 0 && (
+                <p>
+                  {discovery.unavailableIds.length} provider records could not
+                  be loaded.
+                </p>
+              )}
+              {discovery.steamUnavailable.length > 0 && (
+                <p>
+                  Steam metadata is unavailable for{" "}
+                  {discovery.steamUnavailable.length} candidates.
+                </p>
+              )}
+              {discovery.steamDeferred.length > 0 && (
+                <p>
+                  Steam lookup was deferred for {discovery.steamDeferred.length}{" "}
+                  candidates.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {canDelete && (
         <label className="inline-flex items-center gap-2 text-sm text-foreground-secondary">
           <input

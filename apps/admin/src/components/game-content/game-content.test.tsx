@@ -65,6 +65,9 @@ const base = (): Plan => ({
     providerLabel: "edition",
     supported: true,
     choices: ["GAME_EDITION"],
+    state: "CLASSIFIED",
+    preferredDestination: "GAME_EDITION",
+    reason: null,
   },
   parent: {
     status: "RESOLVED",
@@ -282,6 +285,9 @@ describe("game child admin flows", () => {
       providerLabel: "remaster",
       supported: true,
       choices: ["GAME_VERSION"],
+      state: "CLASSIFIED",
+      preferredDestination: "GAME_VERSION",
+      reason: null,
     };
     plan.platformNames = { "windows-platform": "Windows" };
     plan.defaults.platforms = [
@@ -531,5 +537,119 @@ describe("game child admin flows", () => {
       },
     ]);
     expect(container.textContent).toContain("Published");
+  });
+
+  it("discovers related provider candidates in the catalogue editor without allowing unsafe manual saves", async () => {
+    mockRequests((command) => {
+      if (command.action === "list") return ok({ items: [], hasMore: false });
+      if (command.action === "discoverRelated")
+        return ok({
+          candidates: [
+            {
+              id: "9001",
+              providerCategory: "Remaster",
+              destinations: ["GAME_VERSION"],
+              requiresClassification: false,
+              evidence: ["remasters"],
+              claims: [
+                {
+                  identity: { provider: "IGDB", entity: "game", id: "9001" },
+                  relation: "CANONICAL_PRIMARY",
+                },
+              ],
+              proposed: {
+                destination: "GAME_VERSION",
+                name: "Remastered Version",
+                description: null,
+                release: { precision: "YEAR", year: 2025 },
+                kind: "REMASTER",
+                platforms: [],
+                requirements: [],
+              },
+            },
+            {
+              id: "9002",
+              providerCategory: "Enhanced",
+              destinations: ["GAME_VERSION"],
+              requiresClassification: true,
+              evidence: ["ports"],
+              claims: [
+                {
+                  identity: { provider: "IGDB", entity: "game", id: "9002" },
+                  relation: "CANONICAL_PRIMARY",
+                },
+              ],
+              proposed: {
+                destination: "GAME_VERSION",
+                name: "Already Imported Version",
+                description: null,
+                release: null,
+                kind: "ENHANCED",
+                platforms: [],
+                requirements: [],
+              },
+            },
+          ],
+          matches: [
+            {
+              key: "IGDB:game:9002",
+              destination: "GAME_VERSION",
+              id: "existing-version-1",
+              parentTitleId: parent,
+              name: "Already Imported Version",
+              deleted: false,
+            },
+          ],
+          independent: [
+            {
+              identity: { provider: "IGDB", entity: "game", id: "9003" },
+              name: "Sequel Game",
+              providerCategory: "Main game",
+              description: null,
+              release: null,
+              evidence: ["sequels"],
+            },
+          ],
+          eligibleExpansions: [],
+          truncated: false,
+          reverseUnavailable: false,
+          unavailableIds: [],
+          steamUnavailable: [],
+          steamDeferred: [],
+        });
+      return ok([]);
+    });
+
+    await act(async () => {
+      root.render(
+        <GameChildManager
+          parentTitleId={parent}
+          canCreate
+          canEdit
+          canPublish
+          canDelete
+          onDirtyChange={() => undefined}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    await click("Import from provider");
+
+    expect(container.textContent).toContain("Related provider content");
+    expect(container.textContent).toContain("Remastered Version");
+    expect(container.textContent).toContain(
+      "This editor cannot add provider-backed records safely",
+    );
+    expect(container.innerHTML).toContain("/content/new?type=GAME&amp;id=9001");
+    expect(container.textContent).toContain(
+      "Identity is already mapped to Game version Already Imported Version.",
+    );
+    const importedCheckbox = container.querySelector(
+      'input[aria-label="Select Already Imported Version"]',
+    ) as HTMLInputElement;
+    expect(importedCheckbox.disabled).toBe(true);
+    expect(container.textContent).toContain("Sequel Game");
+    expect(container.innerHTML).toContain("/content/new?type=GAME&amp;id=9003");
   });
 });

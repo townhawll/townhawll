@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   gameChildInputSchema,
   type GameChildDestination,
@@ -19,7 +20,12 @@ import {
   serializeFields,
 } from "../catalogue/catalogue-sections";
 import { Group, SectionHeading } from "../editorial/fields";
+import { Button, Input } from "@townhawll/ui";
 import { GameContentPicker } from "./game-content-picker";
+import {
+  gameChildrenEndpoint,
+  gameContentRequest,
+} from "./game-content-client";
 
 const basics: Field[] = [
   { key: "name", label: "Name", required: true },
@@ -97,6 +103,124 @@ export type GameChildForm = {
   expansionIds: string[];
   addOnIds: string[];
 };
+export type DraftMembership = {
+  versions: readonly { id: string; name: string }[];
+  addOns: readonly { id: string; name: string }[];
+  expansions: readonly { id: string; name: string }[];
+  versionLocalId?: string | undefined;
+  addOnLocalIds: readonly string[];
+  expansionIds: readonly string[];
+  onVersionChange: (id: string | undefined) => void;
+  onAddOnsChange: (ids: string[]) => void;
+  onExpansionsChange: (ids: string[]) => void;
+};
+
+function DraftMembershipPicker({
+  label,
+  options,
+  selected,
+  single = false,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  options: readonly { id: string; name: string }[];
+  selected: readonly string[];
+  single?: boolean;
+  disabled: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const normalized = query.trim().toLocaleLowerCase();
+  const byId = new Map(options.map((option) => [option.id, option]));
+  const choices = options.filter(
+    ({ id, name }) =>
+      !selected.includes(id) &&
+      (!normalized || name.toLocaleLowerCase().includes(normalized)),
+  );
+  return (
+    <div className="min-w-0 space-y-2">
+      <label className="grid gap-1.5 text-sm text-foreground-secondary">
+        {label}
+        <Input
+          value={query}
+          maxLength={120}
+          placeholder={`Search ${label.toLowerCase()}`}
+          disabled={disabled || !options.length}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+      {selected.length > 0 && (
+        <ul className="flex flex-wrap gap-1">
+          {selected.map((id) => (
+            <li
+              key={id}
+              className="flex max-w-full items-center gap-1 rounded-md bg-surface-2 px-2 text-sm"
+            >
+              <span className="truncate">
+                {byId.get(id)?.name ?? "Unavailable content"}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                aria-label={`Remove ${byId.get(id)?.name ?? "unavailable content"}`}
+                onClick={() =>
+                  onChange(selected.filter((saved) => saved !== id))
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {query.trim() && !disabled && (
+        <ul className="max-h-40 overflow-auto rounded-md border border-border-subtle p-1">
+          {choices.length ? (
+            choices.map(({ id, name }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+                  onClick={() => {
+                    onChange(single ? [id] : [...selected, id]);
+                    setQuery("");
+                  }}
+                >
+                  {name}
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="px-2 py-1.5 text-xs text-foreground-muted">
+              No matching content.
+            </li>
+          )}
+        </ul>
+      )}
+      {!options.length && (
+        <p className="text-xs text-foreground-muted">
+          No eligible content is available.
+        </p>
+      )}
+    </div>
+  );
+}
+
+async function searchDraftPlatforms(
+  kind: string,
+  query: string,
+  signal: AbortSignal,
+) {
+  if (kind !== "platform") return [];
+  return gameContentRequest<{ id: string; name: string }[]>(
+    gameChildrenEndpoint,
+    { action: "lookup", input: { kind, query } },
+    signal,
+  );
+}
 export function gameChildForm(
   destination: GameChildDestination,
   input?: GameChildInput,
@@ -162,6 +286,8 @@ export function parseGameChildForm(form: GameChildForm) {
 export function GameChildFields({
   form,
   parentTitleId,
+  draftMode = false,
+  draftMembership,
   platformNames = {},
   hasSteamRequirements = false,
   disabled,
@@ -169,12 +295,16 @@ export function GameChildFields({
 }: {
   form: GameChildForm;
   parentTitleId: string | null;
+  draftMode?: boolean;
+  draftMembership?: DraftMembership | undefined;
   platformNames?: Record<string, string> | undefined;
   hasSteamRequirements?: boolean | undefined;
   disabled: boolean;
   onChange: (form: GameChildForm) => void;
 }) {
-  const endpoint = `/api/content/catalogue/${parentTitleId ?? ""}`;
+  const endpoint = parentTitleId
+    ? `/api/content/catalogue/${parentTitleId}`
+    : "";
   const providerDetail = (values: Values) =>
     values.importOrigin === "PROVIDER"
       ? "Suggested from the imported record"
@@ -200,7 +330,7 @@ export function GameChildFields({
               onChange={(values) => onChange({ ...form, values })}
             />
           </Group>
-          {parentTitleId && (
+          {(parentTitleId || draftMode) && (
             <Group title="Platform availability">
               <p className="text-xs leading-5 text-foreground-muted">
                 Platform suggestions come from the imported record. Confirm
@@ -210,6 +340,7 @@ export function GameChildFields({
                 rows={form.platforms}
                 fields={platformSection.fields}
                 endpoint={endpoint}
+                {...(draftMode && { searchEntities: searchDraftPlatforms })}
                 disabled={disabled}
                 addLabel="Add platform"
                 rowSummary={(values) => {
@@ -231,7 +362,7 @@ export function GameChildFields({
               />
             </Group>
           )}
-          {parentTitleId && (
+          {(parentTitleId || draftMode) && (
             <Group title="System requirements">
               {hasSteamRequirements && (
                 <p className="text-xs leading-5 text-foreground-muted">
@@ -275,24 +406,41 @@ export function GameChildFields({
               onChange={(values) => onChange({ ...form, values })}
             />
           </Group>
-          {parentTitleId && (
+          {(parentTitleId || draftMode) && (
             <Group title="Included content">
               <p className="text-xs leading-5 text-foreground-muted">
                 The base game is included. Leave optional content blank when it
                 is not specified.
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
-                <GameContentPicker
-                  kind="version"
-                  label="Associated version"
-                  single
-                  parentTitleId={parentTitleId}
-                  disabled={disabled}
-                  ids={form.versionId ? [form.versionId] : []}
-                  onChange={([versionId]) =>
-                    onChange({ ...form, versionId: versionId ?? null })
-                  }
-                />
+                {draftMembership ? (
+                  <DraftMembershipPicker
+                    label="Associated version"
+                    options={draftMembership.versions}
+                    selected={
+                      draftMembership.versionLocalId
+                        ? [draftMembership.versionLocalId]
+                        : []
+                    }
+                    single
+                    disabled={disabled}
+                    onChange={([versionLocalId]) =>
+                      draftMembership.onVersionChange(versionLocalId)
+                    }
+                  />
+                ) : (
+                  <GameContentPicker
+                    kind="version"
+                    label="Associated version"
+                    single
+                    parentTitleId={parentTitleId ?? undefined}
+                    disabled={disabled}
+                    ids={form.versionId ? [form.versionId] : []}
+                    onChange={([versionId]) =>
+                      onChange({ ...form, versionId: versionId ?? null })
+                    }
+                  />
+                )}
                 <GameContentPicker
                   kind="platform"
                   label="Supported platforms"
@@ -300,24 +448,45 @@ export function GameChildFields({
                   ids={form.platformIds}
                   onChange={(platformIds) => onChange({ ...form, platformIds })}
                 />
-                <GameContentPicker
-                  kind="expansion"
-                  label="Included expansions"
-                  parentTitleId={parentTitleId}
-                  disabled={disabled}
-                  ids={form.expansionIds}
-                  onChange={(expansionIds) =>
-                    onChange({ ...form, expansionIds })
-                  }
-                />
-                <GameContentPicker
-                  kind="addOn"
-                  label="Included add-ons"
-                  parentTitleId={parentTitleId}
-                  disabled={disabled}
-                  ids={form.addOnIds}
-                  onChange={(addOnIds) => onChange({ ...form, addOnIds })}
-                />
+                {draftMembership ? (
+                  <>
+                    <DraftMembershipPicker
+                      label="Included expansions"
+                      options={draftMembership.expansions}
+                      selected={draftMembership.expansionIds}
+                      disabled={disabled}
+                      onChange={draftMembership.onExpansionsChange}
+                    />
+                    <DraftMembershipPicker
+                      label="Included add-ons"
+                      options={draftMembership.addOns}
+                      selected={draftMembership.addOnLocalIds}
+                      disabled={disabled}
+                      onChange={draftMembership.onAddOnsChange}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <GameContentPicker
+                      kind="expansion"
+                      label="Included expansions"
+                      parentTitleId={parentTitleId ?? undefined}
+                      disabled={disabled}
+                      ids={form.expansionIds}
+                      onChange={(expansionIds) =>
+                        onChange({ ...form, expansionIds })
+                      }
+                    />
+                    <GameContentPicker
+                      kind="addOn"
+                      label="Included add-ons"
+                      parentTitleId={parentTitleId ?? undefined}
+                      disabled={disabled}
+                      ids={form.addOnIds}
+                      onChange={(addOnIds) => onChange({ ...form, addOnIds })}
+                    />
+                  </>
+                )}
               </div>
             </Group>
           )}

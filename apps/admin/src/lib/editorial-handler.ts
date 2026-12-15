@@ -171,6 +171,7 @@ export function createEditorialHandler(
                         "IMPORT_RELATION_CONFLICT",
                         "GAME_CLASSIFICATION_REQUIRED",
                         "GAME_BUNDLE_UNSUPPORTED",
+                        "GAME_MOD_UNSUPPORTED",
                         "GAME_PARENT_REQUIRED",
                         "GAME_CHILD_INVALID",
                         "GAME_CHILD_REFERENCE_INVALID",

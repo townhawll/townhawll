@@ -51,7 +51,7 @@ it.each([
   ["EXPANSION", ["TITLE", "GAME_ADD_ON"], false],
   ["REMASTER", ["GAME_VERSION", "TITLE"], false],
   ["EDITION", ["GAME_EDITION"], false],
-  ["DLC", ["GAME_ADD_ON", "TITLE"], false],
+  ["DLC", ["GAME_ADD_ON"], false],
   ["BUNDLE", [], false],
 ] as const)("suggests a destination for %s", (type, choices, ready) => {
   const document = initialEditorialDocument(game(type));
@@ -61,6 +61,41 @@ it.each([
   });
   expect(canonicalGameClassificationReady(document)).toBe(ready);
 });
+
+it.each([
+  ["Online", "MAIN_GAME", "Main Game", "CLASSIFIED", "TITLE"],
+  ["Enhanced", "OTHER", "Enhanced", "CLASSIFIED", "GAME_VERSION"],
+  ["Deluxe", "EDITION", "Edition", "CLASSIFIED", "GAME_EDITION"],
+  [
+    "Premium Edition & Whale Shark Card Bundle",
+    "MAIN_GAME",
+    "Main Game",
+    "NEEDS_REVIEW",
+    "TITLE",
+  ],
+  ["Shark Cash Card", "MAIN_GAME", "Main Game", "NEEDS_REVIEW", "TITLE"],
+  ["Community multiplayer", "OTHER", "Mod", "UNSUPPORTED", null],
+] as const)(
+  "routes %s using provider evidence",
+  (name, type, label, state, preferredDestination) => {
+    const source = game(type);
+    const candidate = source.candidate;
+    if (!("game" in candidate)) throw new Error("Game fixture required.");
+    candidate.title.title = name;
+    candidate.game.sourceGameType = editorialField(
+      label,
+      candidate.title.mappings[0]!,
+    );
+    const document = initialEditorialDocument(source);
+    expect(gameImportSuggestion(document)).toMatchObject({
+      state,
+      preferredDestination,
+    });
+    expect(canonicalGameClassificationReady(document)).toBe(
+      state === "CLASSIFIED" && preferredDestination === "TITLE",
+    );
+  },
+);
 
 let db: typeof import("@townhawll/db").db;
 async function fixture() {

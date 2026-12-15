@@ -17,6 +17,7 @@ import { AdditionalSection } from "./additional-section";
 import { MediaSection } from "./media-section";
 import { EditorialWizard } from "./editorial-wizard";
 import { ReviewSection } from "./review-section";
+import { SavedDrafts } from "./saved-drafts";
 import { RelationshipsSection } from "./relationships-section";
 import { TaxonomySection } from "./taxonomy-section";
 import { VideoEditor } from "./video-editor";
@@ -492,5 +493,105 @@ describe("editorial review UI", () => {
     expect(html).not.toContain("CANONICAL_TITLE_REQUIRED");
     expect(html).not.toContain("canonical.title");
     expect(html).not.toContain("candidate.title.originalTitle");
+  });
+  it("shows the Versions & Additional Content step only for GAME drafts", () => {
+    const gameHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("GAME").draft} />,
+    );
+    const movieHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("MOVIE").draft} />,
+    );
+    const seriesHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("SERIES").draft} />,
+    );
+    expect(gameHtml).toContain("Versions &amp; Additional Content");
+    expect(movieHtml).not.toContain("Versions &amp; Additional Content");
+    expect(seriesHtml).not.toContain("Versions &amp; Additional Content");
+  });
+  it("summarizes selected game versions, editions, add-ons and expansions in final review", () => {
+    const data = fixture("GAME");
+    data.props.edits = {
+      ...data.props.edits,
+      gameChildren: [
+        {
+          localId: "ver-1",
+          content: {
+            destination: "GAME_VERSION",
+            name: "Next-Gen Upgrade",
+            kind: "ENHANCED",
+            platforms: [],
+            requirements: [],
+          },
+          addOnLocalIds: [],
+        },
+        {
+          localId: "addon-1",
+          content: {
+            destination: "GAME_ADD_ON",
+            name: "Soundtrack Pack",
+            kind: "DLC",
+          },
+          addOnLocalIds: [],
+        },
+        {
+          localId: "ed-1",
+          content: {
+            destination: "GAME_EDITION",
+            name: "Deluxe Edition",
+            platformIds: [],
+            expansionIds: ["exp-1"],
+          },
+          versionLocalId: "ver-1",
+          addOnLocalIds: ["addon-1"],
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <ReviewSection
+        {...data.props}
+        onStep={vi.fn()}
+        review={null}
+        gameChildrenData={{
+          candidates: [],
+          matches: [],
+          eligibleExpansions: [{ id: "exp-1", name: "Story Expansion" }],
+        }}
+      />,
+    );
+    expect(html).toContain("Versions &amp; Additional Content");
+    expect(html).toContain("1 versions · 1 editions · 1 add-ons");
+    expect(html).toContain("Deluxe Edition");
+    expect(html).toContain(
+      "Includes base game, Next-Gen Upgrade, Soundtrack Pack, Story Expansion",
+    );
+    expect(html).toContain("Review related game content");
+  });
+  it("renders GAME draft progress out of 8 steps in SavedDrafts", () => {
+    const html = renderToStaticMarkup(
+      <SavedDrafts
+        drafts={[
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            title: "Example Game",
+            type: "GAME",
+            revision: 1,
+            currentStep: 8,
+            status: "WORKING",
+            updatedAt: "2026-12-14T10:00:00.000Z",
+          },
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            title: "Example Movie",
+            type: "MOVIE",
+            revision: 1,
+            currentStep: 7,
+            status: "READY",
+            updatedAt: "2026-12-14T10:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain("GAME · 7/8");
+    expect(html).toContain("MOVIE · 7/7");
   });
 });

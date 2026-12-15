@@ -29,6 +29,7 @@ import {
   EditorButton as Button,
   type SectionProps,
 } from "./fields";
+import type { DraftGameChildrenData } from "./game-children-section";
 
 function findingLabel(code: string) {
   const labels: Record<string, string> = {
@@ -96,10 +97,12 @@ export function ReviewSection({
   review,
   onStep,
   watchProviderOptions = [],
+  gameChildrenData,
 }: SectionProps & {
   review: EditorialReview | null;
   onStep: (step: number) => void;
   watchProviderOptions?: readonly WatchProviderOption[];
+  gameChildrenData?: DraftGameChildrenData | undefined;
 }) {
   const accepted = acceptedEditorialSubmission({ ...document, edits });
   const media = editorialMediaOptions(document.source).filter((option) =>
@@ -126,6 +129,12 @@ export function ReviewSection({
     title.type === "GAME"
       ? title.metadata.releaseStatus
       : title.metadata.status;
+  const gameChildren = edits.gameChildren ?? [];
+  const gameChildrenByLocalId = new Map(
+    gameChildren.map((child) => [child.localId, child]),
+  );
+  const gameChildIssues =
+    review?.errors.filter((issue) => issue.path.includes("gameChildren")) ?? [];
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -182,6 +191,62 @@ export function ReviewSection({
           Edit basics
         </Button>
       </Group>
+      {candidate.title.type === "GAME" && (
+        <Group title="Versions & Additional Content">
+          <p className="text-sm text-foreground-secondary">
+            {gameChildren.length
+              ? `${gameChildren.filter(({ content }) => content.destination === "GAME_VERSION").length} versions · ${gameChildren.filter(({ content }) => content.destination === "GAME_EDITION").length} editions · ${gameChildren.filter(({ content }) => content.destination === "GAME_ADD_ON").length} add-ons`
+              : "No related content selected. Nothing will be created for this game."}
+          </p>
+          {gameChildren.length > 0 && (
+            <ul className="space-y-2 text-sm">
+              {gameChildren.map((child) => (
+                <li key={child.localId}>
+                  <p className="font-medium">
+                    {child.content.name || "Unnamed content"}{" "}
+                    <span className="text-xs font-normal text-foreground-muted">
+                      ·{" "}
+                      {child.content.destination
+                        .replace("GAME_", "")
+                        .replaceAll("_", " ")}
+                    </span>
+                  </p>
+                  {child.content.destination === "GAME_EDITION" && (
+                    <p className="text-xs text-foreground-secondary">
+                      Includes base game
+                      {child.versionLocalId &&
+                        `, ${gameChildrenByLocalId.get(child.versionLocalId)?.content.name ?? "unresolved version"}`}
+                      {child.addOnLocalIds.map(
+                        (id) =>
+                          `, ${gameChildrenByLocalId.get(id)?.content.name ?? "unresolved add-on"}`,
+                      )}
+                      {(child.content.expansionIds ?? []).map(
+                        (id) =>
+                          `, ${gameChildrenData?.eligibleExpansions.find((item) => item.id === id)?.name ?? "unresolved expansion"}`,
+                      )}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {gameChildIssues.length > 0 && (
+            <ul
+              className="space-y-1 text-xs text-danger"
+              aria-label="Game content review issues"
+            >
+              {gameChildIssues.map((issue, index) => (
+                <li key={`${issue.path}:${index}`}>
+                  {issue.path}: {issue.code}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => onStep(8)}>
+            Review related game content
+          </Button>
+        </Group>
+      )}
       {candidate.title.type !== "GAME" &&
         (["cast", "crew"] as const).map((kind) => {
           const selected =

@@ -1316,6 +1316,7 @@ export function editorialRequirements(
 }
 export function editorialIssueStep(path: string): number {
   if (path === "duplicates") return 7;
+  if (path.includes("gameChildren")) return 8;
   if (path.startsWith("canonicalTaxonomy")) return 3;
   if (/aliases|isAnime/.test(path)) return 1;
   if (

@@ -848,6 +848,8 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
           },
         }),
       async (data) => {
+        if (["DLC", "EDITION"].includes(data.type))
+          invalid("Use game content management to add DLC or editions.");
         if (
           !(await tx.title.count({
             where: { id: data.targetTitleId, deletedAt: null },

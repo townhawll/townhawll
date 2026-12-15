@@ -29,6 +29,7 @@ import { createDiscoverySource } from "./discovery-source.ts";
 import { validateReviewCandidate } from "./validation.ts";
 import { EditorialDraftError } from "./editorial/contracts.ts";
 import { duplicateFingerprint } from "./editorial/fingerprint.ts";
+import { gameImportSuggestion } from "./editorial/game-import-classification.ts";
 
 interface Dependencies {
   findWorkingDraft?: (
@@ -255,11 +256,23 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           candidate.title.type !== summary.type
         )
           throw new CatalogueDiscoveryError("PROVIDER_UNAVAILABLE");
-        if (
-          candidate.title.type === "GAME" &&
-          candidate.title.metadata.gameType === "BUNDLE"
-        )
-          throw new EditorialDraftError("GAME_BUNDLE_UNSUPPORTED");
+        const checkGameSupport = (
+          gameSupplement?: Awaited<
+            ReturnType<DiscoveryProviders["supplement"]>
+          >,
+        ) => {
+          const suggestion = gameImportSuggestion({
+            source: candidate,
+            ...(gameSupplement && { gameSupplement }),
+          });
+          if (suggestion && !suggestion.supported)
+            throw new EditorialDraftError(
+              suggestion.reason === "UNOFFICIAL_MOD"
+                ? "GAME_MOD_UNSUPPORTED"
+                : "GAME_BUNDLE_UNSUPPORTED",
+            );
+        };
+        checkGameSupport();
         const steamIdentities = new Set(
           [
             ...candidate.title.mappings.map((mapping) => mapping.identity),
@@ -277,6 +290,7 @@ export function createCatalogueDiscoveryService(dependencies: Dependencies) {
           "game" in candidate && steamIdentities.size === 1
             ? await providers.supplement(candidate, signal)
             : undefined;
+        if (gameSupplement) checkGameSupport(gameSupplement);
         const final = await duplicates(
           {
             canonical: {

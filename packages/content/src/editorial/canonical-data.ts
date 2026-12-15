@@ -516,7 +516,18 @@ async function persistGame(
       })),
     });
 
-  const relations = values(candidate.game.relationships);
+  const relations = values(candidate.game.relationships).filter(
+    ({ type, sourceField }) =>
+      !["DLC", "EDITION"].includes(type) &&
+      ![
+        "dlcs",
+        "expanded_games",
+        "ports",
+        "bundles",
+        "version_parent",
+        "forks",
+      ].includes(sourceField),
+  );
   const identities = new Map<string, string>(
     candidate.title.mappings.map((mapping) => [
       providerIdentityKey(mapping.identity),
@@ -541,7 +552,11 @@ async function persistGame(
     const targets = await tx.titleProviderMapping.findMany({
       where: {
         OR: [...otherKeys.values()],
-        title: { deletedAt: null, type: "GAME" },
+        title: {
+          deletedAt: null,
+          type: "GAME",
+          game: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } },
+        },
       },
       select: { provider: true, providerId: true, titleId: true },
     });

@@ -754,6 +754,7 @@ export function CanonicalCatalogueEditor({
           canPublish={canPublish}
           canDelete={canDelete}
           onDirtyChange={setChildDirty}
+          onNavigateToRelationships={() => navigateTab("Relationships")}
         />
       )}
       {error && (

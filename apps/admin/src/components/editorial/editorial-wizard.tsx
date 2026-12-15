@@ -29,6 +29,7 @@ import {
   type EditorialDocument,
   type WatchProviderOption,
 } from "@townhawll/content/editorial-contracts";
+import type { DraftGameChild } from "@townhawll/content/game-child-contracts";
 import {
   editorialContentChanged,
   editorialIssueStep,
@@ -44,6 +45,10 @@ import { AvailabilitySection } from "./availability-section";
 import { RelationshipsSection } from "./relationships-section";
 import { AdditionalSection } from "./additional-section";
 import { ReviewSection } from "./review-section";
+import {
+  GameChildrenSection,
+  type DraftGameChildrenData,
+} from "./game-children-section";
 import { ResearchPrompts } from "./research-prompts";
 import {
   genreReviewBlockReason,
@@ -64,6 +69,19 @@ const stepLabels = [
   "Additional details",
   "Review",
 ];
+const gameStepLabels = [
+  ...stepLabels.slice(0, 6),
+  "Versions & Additional Content",
+  stepLabels[6]!,
+] as const;
+const gameStepValues = [1, 2, 3, 4, 5, 6, 8, 7] as const;
+
+type GameChildrenReceipt = DraftGameChildrenData & {
+  id: string;
+  revision: number;
+  status: EditorialDraft["status"];
+  selected: DraftGameChild[];
+};
 
 type Receipt = Pick<
   EditorialDraft,
@@ -107,12 +125,14 @@ function mutate<T>(body: object) {
 export function EditorialWizard({
   initial,
   canPublish = false,
+  canOverride = false,
   classificationHref,
   initialTaxonomy = EMPTY_TAXONOMY,
   watchProviderOptions = [],
 }: Readonly<{
   initial: EditorialDraft;
   canPublish?: boolean;
+  canOverride?: boolean;
   classificationHref?: string | undefined;
   initialTaxonomy?: TaxonomySnapshot;
   watchProviderOptions?: readonly WatchProviderOption[];
@@ -150,12 +170,19 @@ export function EditorialWizard({
       | "biographies"
       | "biography"
       | "genre"
+      | "gameChildren"
+      | "refreshGameChildren"
       | null
     >(null),
     [error, setError] = useState<string | null>(null),
     [conflict, setConflict] = useState(false),
     [notice, setNotice] = useState<string | null>(null),
     [review, setReview] = useState<EditorialReview | null>(null),
+    [gameChildrenData, setGameChildrenData] = useState<DraftGameChildrenData>(),
+    [gameChildrenLoading, setGameChildrenLoading] = useState(false),
+    [gameChildrenRefreshing, setGameChildrenRefreshing] = useState(false),
+    [gameChildrenError, setGameChildrenError] = useState<string>(),
+    [gameChildrenLocalDirty, setGameChildrenLocalDirty] = useState(false),
     [invalid, setInvalid] = useState<{ path: string; message: string }[]>([]),
     discardDialog = useRef<HTMLDialogElement>(null),
     leaveDialog = useRef<HTMLDialogElement>(null),
@@ -167,7 +194,8 @@ export function EditorialWizard({
   const genreBlockReason = genreReviewBlockReason(draft.document.edits, edits);
   const dirty =
     JSON.stringify(edits) !== JSON.stringify(draft.document.edits) ||
-    step !== draft.currentStep;
+    step !== draft.currentStep ||
+    gameChildrenLocalDirty;
   const document = useMemo(
     () => ({ ...draft.document, edits }),
     [draft.document, edits],
@@ -291,13 +319,18 @@ export function EditorialWizard({
     heading.current?.focus();
   }
   function next() {
+    const steps =
+      candidate.title.type === "GAME" ? gameStepValues : [1, 2, 3, 4, 5, 6, 7];
+    const index = steps.indexOf(step as never);
+    const nextStep = steps[index + 1];
+    if (nextStep === undefined) return;
     allowLeave.current = false;
     setEdits((previous) => ({
       ...previous,
       completedSteps: [...new Set([...previous.completedSteps, step])],
-      visitedSteps: [...new Set([...previous.visitedSteps, step + 1])],
+      visitedSteps: [...new Set([...previous.visitedSteps, nextStep])],
     }));
-    setStep(step + 1);
+    setStep(nextStep);
     heading.current?.focus();
   }
   function failure(cause: unknown) {
@@ -313,6 +346,93 @@ export function EditorialWizard({
       cause.code === "CONFLICT"
     )
       setConflict(true);
+  }
+  const gameChildrenLoadStarted = useRef(false);
+  function applyGameChildrenResponse(response: GameChildrenReceipt) {
+    setGameChildrenData(response);
+    setGameChildrenError(undefined);
+    setDraft((current) => ({
+      ...current,
+      revision: response.revision,
+      status: response.status,
+      document: {
+        ...current.document,
+        relatedGameCandidates: response.candidates,
+      },
+    }));
+  }
+  useEffect(() => {
+    if (
+      candidate.title.type !== "GAME" ||
+      draft.importedTitle ||
+      gameChildrenLoadStarted.current ||
+      requestInFlight.current
+    )
+      return;
+    gameChildrenLoadStarted.current = true;
+    requestInFlight.current = true;
+    setPending(true);
+    setPendingAction("gameChildren");
+    setGameChildrenLoading(true);
+    void (async () => {
+      try {
+        const saved = await mutate<GameChildrenReceipt>({
+          action: "draftGameChildren",
+          id: draft.id,
+        });
+        applyGameChildrenResponse(saved);
+        const refreshed = await mutate<GameChildrenReceipt>({
+          action: "refreshDraftGameChildren",
+          id: draft.id,
+          revision: saved.revision,
+        });
+        applyGameChildrenResponse(refreshed);
+      } catch (cause) {
+        setGameChildrenError(
+          cause instanceof Error
+            ? cause.message
+            : "Related game content could not be loaded.",
+        );
+        if (
+          cause &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          cause.code === "CONFLICT"
+        )
+          failure(cause);
+      } finally {
+        requestInFlight.current = false;
+        setPending(false);
+        setPendingAction(null);
+        setGameChildrenLoading(false);
+      }
+    })();
+  }, [candidate.title.type, draft.id, draft.importedTitle]);
+  async function refreshGameChildren() {
+    if (conflict || !beginRequest()) return;
+    setPendingAction("refreshGameChildren");
+    setGameChildrenRefreshing(true);
+    setGameChildrenError(undefined);
+    try {
+      const refreshed = await mutate<GameChildrenReceipt>({
+        action: "refreshDraftGameChildren",
+        id: draft.id,
+        revision: draft.revision,
+      });
+      applyGameChildrenResponse(refreshed);
+      setNotice("Related game content refreshed.");
+    } catch (cause) {
+      setGameChildrenError(
+        cause instanceof Error
+          ? cause.message
+          : "Related game content could not be refreshed.",
+      );
+      failure(cause);
+    } finally {
+      finishRequest();
+      setPendingAction(null);
+      setGameChildrenRefreshing(false);
+    }
   }
   async function runBiography(
     action: "biographies" | "biography",
@@ -361,6 +481,12 @@ export function EditorialWizard({
     }
   }
   async function save(nextEdits = edits): Promise<Receipt | null> {
+    if (gameChildrenLocalDirty) {
+      setError(
+        "Finish or correct the current game content fields before saving the draft.",
+      );
+      return null;
+    }
     const parsed = editorialEditsSchema.safeParse(nextEdits);
     if (!parsed.success) {
       setInvalid(
@@ -654,6 +780,13 @@ export function EditorialWizard({
     ...(review?.errors.map((i) => editorialIssueStep(i.path)) ?? []),
   ]);
   const importedTitle = draft.importedTitle;
+  const isGame = candidate.title.type === "GAME";
+  const visibleStepLabels = isGame ? gameStepLabels : stepLabels;
+  const stepValues: readonly number[] = isGame
+    ? gameStepValues
+    : [1, 2, 3, 4, 5, 6, 7];
+  const stepIndex = stepValues.indexOf(step);
+  const finalStep = stepValues[stepValues.length - 1];
   if (importedTitle) {
     async function publishTitle(
       title: NonNullable<EditorialDraft["importedTitle"]>,
@@ -774,8 +907,8 @@ export function EditorialWizard({
           className="self-start lg:sticky lg:top-20 lg:border-r lg:border-border-subtle lg:pr-5"
         >
           <ol className="grid grid-cols-2 gap-0.5 sm:grid-cols-3 lg:grid-cols-1">
-            {EDITORIAL_STEPS.map((label, index) => {
-              const number = index + 1,
+            {visibleStepLabels.map((label, index) => {
+              const number = stepValues[index]!,
                 problem = problems.has(number),
                 done =
                   (edits.completedSteps.includes(number) ||
@@ -788,7 +921,7 @@ export function EditorialWizard({
                     disabled={pending}
                     onClick={() => navigate(number)}
                     aria-current={step === number ? "step" : undefined}
-                    aria-label={`${number}. ${label}`}
+                    aria-label={`${index + 1}. ${number === 8 ? label : (EDITORIAL_STEPS[number - 1] ?? label)}`}
                     className={cn(
                       "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] leading-4 transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 max-sm:min-h-10",
                       step === number
@@ -816,10 +949,10 @@ export function EditorialWizard({
                       ) : done ? (
                         <Check aria-label="Reviewed" className="size-3.5" />
                       ) : (
-                        String(number).padStart(2, "0")
+                        String(index + 1).padStart(2, "0")
                       )}
                     </span>
-                    {stepLabels[index]}
+                    {label}
                   </button>
                 </li>
               );
@@ -872,6 +1005,25 @@ export function EditorialWizard({
             </ul>
           )}
           <fieldset disabled={pending || conflict} className="min-w-0">
+            {isGame && (
+              <div hidden={step !== 8}>
+                <GameChildrenSection
+                  selected={edits.gameChildren ?? []}
+                  data={gameChildrenData}
+                  loading={gameChildrenLoading}
+                  refreshing={gameChildrenRefreshing}
+                  error={gameChildrenError}
+                  canOverride={canOverride}
+                  disabled={pending || conflict}
+                  onRefresh={() => void refreshGameChildren()}
+                  onChange={(gameChildren) =>
+                    change({ ...edits, gameChildren })
+                  }
+                  onLocalDirtyChange={setGameChildrenLocalDirty}
+                  onNavigateToRelationships={() => navigate(5)}
+                />
+              </div>
+            )}
             {step === 1 ? (
               <BasicSection {...section} />
             ) : step === 2 ? (
@@ -899,12 +1051,13 @@ export function EditorialWizard({
               <RelationshipsSection {...section} />
             ) : step === 6 ? (
               <AdditionalSection {...section} />
-            ) : (
+            ) : step === 8 ? null : (
               <ReviewSection
                 {...section}
                 review={review}
                 onStep={navigate}
                 watchProviderOptions={watchProviderOptions}
+                gameChildrenData={gameChildrenData}
               />
             )}
           </fieldset>
@@ -939,7 +1092,11 @@ export function EditorialWizard({
                             ? "Discarding…"
                             : pendingAction === "genre"
                               ? "Saving genre decision…"
-                              : "Saving…"
+                              : pendingAction === "gameChildren"
+                                ? "Loading related content…"
+                                : pendingAction === "refreshGameChildren"
+                                  ? "Refreshing related content…"
+                                  : "Saving…"
                   : dirty
                     ? "Unsaved changes"
                     : notice === "Draft saved."
@@ -952,13 +1109,13 @@ export function EditorialWizard({
             <div className="flex gap-2">
               <Button
                 variant="ghost"
-                disabled={step === 1 || pending}
-                onClick={() => navigate(step - 1)}
+                disabled={stepIndex <= 0 || pending}
+                onClick={() => navigate(stepValues[stepIndex - 1]!)}
               >
                 <ChevronLeft aria-hidden="true" className="size-4" />
                 Back
               </Button>
-              {step < 7 ? (
+              {step !== finalStep ? (
                 <Button disabled={pending} onClick={next}>
                   Continue
                   <ChevronRight aria-hidden="true" className="size-4" />

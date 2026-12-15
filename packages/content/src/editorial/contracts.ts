@@ -38,6 +38,7 @@ import {
   canonicalGameClassificationSchema,
   draftGameChildrenSchema,
   relatedGameCandidateSchema,
+  relatedGameReviewSchema,
   gameChildInputSchema,
   gameImportClassificationSchema,
 } from "../game-child-contracts.ts";
@@ -306,8 +307,8 @@ export const editorialEditsSchema = z.strictObject({
       reason: z.string().trim().max(500),
     })
     .nullable(),
-  visitedSteps: z.array(z.number().int().min(1).max(7)).max(7),
-  completedSteps: z.array(z.number().int().min(1).max(7)).max(7).default([]),
+  visitedSteps: z.array(z.number().int().min(1).max(8)).max(8),
+  completedSteps: z.array(z.number().int().min(1).max(8)).max(8).default([]),
 });
 export const editorialDocumentSchema = z.strictObject({
   biographies: z.array(biographyProposalSchema).max(1000).optional(),
@@ -339,6 +340,7 @@ export const editorialDocumentSchema = z.strictObject({
   gameClassification: canonicalGameClassificationSchema.optional(),
   gameChild: gameChildInputSchema.optional(),
   relatedGameCandidates: z.array(relatedGameCandidateSchema).max(48).optional(),
+  relatedGameReview: z.array(relatedGameReviewSchema).max(24).optional(),
   edits: editorialEditsSchema,
 });
 export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
@@ -423,7 +425,7 @@ export const draftIdSchema = z.uuid();
 export const draftSaveSchema = z.strictObject({
   id: draftIdSchema,
   revision: z.number().int().nonnegative().max(2_147_483_646),
-  currentStep: z.number().int().min(1).max(7),
+  currentStep: z.number().int().min(1).max(8),
   edits: editorialEditsSchema,
 });
 const catalogueId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
@@ -550,6 +552,7 @@ export const EDITORIAL_ERRORS = {
   GAME_CLASSIFICATION_REQUIRED:
     "Review the game's import classification before submitting.",
   GAME_BUNDLE_UNSUPPORTED: "Commercial bundles cannot be imported.",
+  GAME_MOD_UNSUPPORTED: "Unofficial mods cannot be imported.",
   GAME_PARENT_REQUIRED:
     "Select an eligible canonical parent game before continuing.",
   GAME_CHILD_INVALID:

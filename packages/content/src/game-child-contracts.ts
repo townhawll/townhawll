@@ -3,6 +3,8 @@ import {
   provenanceSchema,
   releaseDateSchema,
 } from "@townhawll/integrations/contracts";
+import { gameRelationshipCandidateSchema } from "@townhawll/integrations/game-candidates";
+import { providerIdentitySchema } from "@townhawll/integrations/identity";
 import {
   catalogueEdit,
   catalogueRevision,
@@ -90,6 +92,33 @@ export const draftGameChildSchema = z.strictObject({
 export const draftGameChildrenSchema = z.array(draftGameChildSchema).max(24);
 export type DraftGameChild = z.infer<typeof draftGameChildSchema>;
 
+const relatedEvidence = z.array(gameRelationshipCandidateSchema).max(20);
+const classificationDestination = z.enum([
+  "TITLE",
+  "GAME_VERSION",
+  "GAME_EDITION",
+  "GAME_ADD_ON",
+]);
+const relatedGameReviewReason = z.enum([
+  "POSSIBLE_COMMERCIAL_PRODUCT",
+  "CONFLICTING_PARENT",
+  "CONFLICTING_EVIDENCE",
+  "EXPANSION_SCOPE",
+  "INSUFFICIENT_EVIDENCE",
+  "PARENT_EVIDENCE_REQUIRED",
+]);
+export type RelatedGameReviewReason = z.infer<typeof relatedGameReviewReason>;
+export const relatedGameReviewSchema = z.strictObject({
+  identity: providerIdentitySchema,
+  name: z.string(),
+  providerCategory: z.string(),
+  reason: relatedGameReviewReason,
+  destinations: z.array(classificationDestination),
+  evidence: relatedEvidence,
+  candidateId: canonicalIdSchema.optional(),
+});
+export type RelatedGameReview = z.infer<typeof relatedGameReviewSchema>;
+
 export const relatedGameCandidateSchema = z.strictObject({
   id: canonicalIdSchema,
   proposed: gameChildInputSchema,
@@ -101,6 +130,8 @@ export const relatedGameCandidateSchema = z.strictObject({
   requiresClassification: z.boolean(),
   providerCategory: z.string().nullable(),
   evidence: z.array(z.string()).max(20),
+  relationshipEvidence: relatedEvidence.optional(),
+  reviewOnly: z.boolean().optional(),
   versionCandidateId: canonicalIdSchema.optional(),
 });
 export type RelatedGameCandidate = z.infer<typeof relatedGameCandidateSchema>;

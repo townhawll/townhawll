@@ -68,6 +68,7 @@ export default async function EditorialDraftPage({
   return (
     <EditorialWizard
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
+      canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
       classificationHref={
         plan &&
         !draft.importedTitle &&

@@ -7,19 +7,29 @@ import { PERMISSION, hasPermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import { takeRateLimit } from "@townhawll/cache";
 import { createIgdbAdapter } from "@townhawll/integrations/igdb";
-import type { GameDetailsCandidate } from "@townhawll/integrations/game-candidates";
-import type { ProviderIdentity } from "@townhawll/integrations/identity";
+import type {
+  GameDetailsCandidate,
+  GameRelationshipCandidate,
+} from "@townhawll/integrations/game-candidates";
+import {
+  providerIdentityKey,
+  type ProviderIdentity,
+} from "@townhawll/integrations/identity";
 import { providerDiscovery } from "../discovery-providers.ts";
 import { lookupCatalogueProviderMappings } from "../provider-identity-repository.ts";
 import {
   relatedGameCandidateSchema,
   type GameChildInput,
   type RelatedGameCandidate,
+  type RelatedGameReview,
 } from "../game-child-contracts.ts";
 import { canonicalIdSchema } from "../contracts.ts";
 import { EditorialDraftError } from "./contracts.ts";
 import { initialEditorialDocument } from "./document.ts";
-import { gameImportSuggestion } from "./game-import-classification.ts";
+import {
+  gameImportSuggestion,
+  isRelatedGameChildLink,
+} from "./game-import-classification.ts";
 import {
   gameProviderProvenance,
   providerDefaults,
@@ -117,13 +127,10 @@ function normalizedDocument(
   });
 }
 
-function relationProposal(
-  source: GameDetailsCandidate,
-  linkedAsChild: boolean,
-) {
-  const suggestion = gameImportSuggestion(normalizedDocument(source));
-  const destination = suggestion?.choices.find((choice) => choice !== "TITLE");
-  return suggestion && linkedAsChild ? destination : undefined;
+function relationships(source: GameDetailsCandidate) {
+  return source.game.relationships.state === "known"
+    ? source.game.relationships.value
+    : [];
 }
 
 export function createRelatedGameDiscovery(
@@ -135,11 +142,8 @@ export function createRelatedGameDiscovery(
     signal?: AbortSignal,
   ) {
     const parentId = source.title.identity.id;
-    const links =
-      source.game.relationships.state === "known"
-        ? source.game.relationships.value
-        : [];
-    const adjacent = new Map<string, { child: boolean; fields: Set<string> }>();
+    const parentKey = providerIdentityKey(source.title.identity);
+    const adjacent = new Map<string, GameRelationshipCandidate[]>();
     const reverse = await providers.children?.(parentId, signal).catch(() => {
       signal?.throwIfAborted();
       return null;
@@ -147,29 +151,12 @@ export function createRelatedGameDiscovery(
     const cached = new Map(
       reverse?.games.map((game) => [game.title.identity.id, game]),
     );
-    for (const [id, game] of cached) {
-      const evidence =
-        game.game.relationships.state === "known"
-          ? game.game.relationships.value
-          : [];
-      adjacent.set(id, {
-        child: true,
-        fields: new Set(
-          evidence
-            .filter(
-              ({ sourceField, targetIdentity }) =>
-                ["parent_game", "version_parent"].includes(sourceField) &&
-                targetIdentity.id === parentId,
-            )
-            .map(({ sourceField }) => sourceField),
-        ),
-      });
-    }
-    for (const link of links) {
-      if (link.sourceField === "bundles") continue;
-      const incoming =
-        link.targetIdentity.id === parentId &&
-        link.targetIdentity.provider === "IGDB";
+    for (const id of cached.keys()) adjacent.set(id, []);
+    const excludedIds = new Set<string>();
+    for (const link of relationships(source)) {
+      const incoming = providerIdentityKey(link.targetIdentity) === parentKey;
+      if (!incoming && providerIdentityKey(link.sourceIdentity) !== parentKey)
+        continue;
       const target = incoming ? link.sourceIdentity : link.targetIdentity;
       if (
         target.provider !== "IGDB" ||
@@ -177,14 +164,15 @@ export function createRelatedGameDiscovery(
         target.id === parentId
       )
         continue;
-      const row = adjacent.get(target.id) ?? {
-        child: false,
-        fields: new Set<string>(),
-      };
-      row.child ||= incoming;
-      row.fields.add(link.sourceField);
+      if (!incoming && link.sourceField === "bundles") {
+        excludedIds.add(target.id);
+        continue;
+      }
+      const row = adjacent.get(target.id) ?? [];
+      row.push(link);
       adjacent.set(target.id, row);
     }
+    for (const id of excludedIds) adjacent.delete(id);
     const ids = [...adjacent.keys()].slice(0, 24);
     const missingIds = ids.filter((id) => !cached.has(id));
     const loaded = new Map(
@@ -198,12 +186,13 @@ export function createRelatedGameDiscovery(
     });
     const versions = games.filter(
       (game) =>
-        relationProposal(
-          game,
-          adjacent.get(game.title.identity.id)?.child === true,
-        ) === "GAME_VERSION" &&
         game.game.confirmedSteamIdentities.state === "known" &&
-        game.game.confirmedSteamIdentities.value.length === 1,
+        game.game.confirmedSteamIdentities.value.length === 1 &&
+        gameImportSuggestion(
+          { source: game },
+          adjacent.get(game.title.identity.id),
+          parentKey,
+        )?.preferredDestination === "GAME_VERSION",
     );
     const steam = new Map<
       string,
@@ -225,18 +214,70 @@ export function createRelatedGameDiscovery(
     }
     const candidates: RelatedGameCandidate[] = [];
     const independent = [];
+    const needsReview: RelatedGameReview[] = [];
+    const reviewCandidates: RelatedGameCandidate[] = [];
     for (const game of games) {
       const id = game.title.identity.id;
       const document = normalizedDocument(game, steam.get(id));
-      const suggestion = gameImportSuggestion(document);
-      if (!suggestion?.supported) continue;
-      const evidence = [...(adjacent.get(id)?.fields ?? [])].slice(0, 20);
-      const destination = relationProposal(
-        game,
-        adjacent.get(id)?.child === true,
+      const parentLinks = adjacent.get(id) ?? [];
+      const suggestion = gameImportSuggestion(document, parentLinks, parentKey);
+      if (!suggestion?.supported) {
+        excludedIds.add(id);
+        continue;
+      }
+      const sourceKey = providerIdentityKey(game.title.identity);
+      const ownLinks = relationships(game).filter(
+        (link) =>
+          providerIdentityKey(link.sourceIdentity) === sourceKey &&
+          ["parent_game", "version_parent"].includes(link.sourceField),
       );
+      const relationshipEvidence = [...parentLinks, ...ownLinks].slice(0, 20);
+      const evidence = [
+        ...new Set(relationshipEvidence.map(({ sourceField }) => sourceField)),
+      ];
+      const hasParentEvidence = relationshipEvidence.some(
+        (link) =>
+          isRelatedGameChildLink(link, sourceKey, parentKey) &&
+          [
+            "parent_game",
+            "version_parent",
+            "expanded_games",
+            "ports",
+            "remasters",
+            "dlcs",
+            "expansions",
+          ].includes(link.sourceField),
+      );
+      const destinations = suggestion.choices.filter(
+        (choice) => choice !== "TITLE",
+      );
+      const preferred = suggestion.preferredDestination;
+      const destination = hasParentEvidence
+        ? preferred && preferred !== "TITLE"
+          ? preferred
+          : destinations[0]
+        : undefined;
       const claims = gameProviderProvenance(document);
-      if (!destination) {
+      const requiresClassification =
+        suggestion.state === "NEEDS_REVIEW" ||
+        (!hasParentEvidence && preferred !== "TITLE");
+      if (requiresClassification) {
+        needsReview.push({
+          identity: game.title.identity,
+          name: game.title.title,
+          providerCategory: suggestion.providerLabel ?? suggestion.type,
+          reason:
+            suggestion.reason &&
+            suggestion.reason !== "COMMERCIAL_PRODUCT" &&
+            suggestion.reason !== "UNOFFICIAL_MOD"
+              ? suggestion.reason
+              : "PARENT_EVIDENCE_REQUIRED",
+          destinations: destination ? suggestion.choices : ["TITLE"],
+          evidence: relationshipEvidence,
+          ...(destination && { candidateId: id }),
+        });
+      }
+      if (!destination && !requiresClassification) {
         const title = game.title;
         independent.push({
           identity: title.identity,
@@ -249,9 +290,10 @@ export function createRelatedGameDiscovery(
               ? title.primaryReleaseDate.value
               : null,
           evidence,
+          relationshipEvidence,
         });
-        continue;
       }
+      if (!destination) continue;
       const { name, description, release, platforms, requirements } =
         await providerDefaults(db, document);
       const base = {
@@ -293,17 +335,17 @@ export function createRelatedGameDiscovery(
                 link.sourceIdentity.id === id,
             )
           : undefined;
-      candidates.push(
+      (requiresClassification ? reviewCandidates : candidates).push(
         relatedGameCandidateSchema.parse({
           id,
           proposed,
           claims,
           evidence,
-          destinations: suggestion.choices.filter(
-            (choice) => choice !== "TITLE",
-          ),
+          relationshipEvidence,
+          destinations,
           providerCategory: suggestion.providerLabel ?? suggestion.type,
-          requiresClassification: suggestion.choices.length > 1,
+          requiresClassification,
+          ...(requiresClassification && { reviewOnly: true }),
           ...(destination === "GAME_EDITION" &&
           parentLink &&
           parentLink.targetIdentity.id !== parentId
@@ -312,26 +354,31 @@ export function createRelatedGameDiscovery(
         }),
       );
     }
+    const childCandidates = [...candidates, ...reviewCandidates];
     const versionIds = new Set(
-      candidates
+      childCandidates
         .filter(({ proposed }) => proposed.destination === "GAME_VERSION")
         .map(({ id }) => id),
     );
-    for (const candidate of candidates)
+    for (const candidate of childCandidates)
       if (
         candidate.versionCandidateId &&
         !versionIds.has(candidate.versionCandidateId)
       )
         delete candidate.versionCandidateId;
     const matches = await resolveRelatedGameIdentities(db, [
-      ...candidates.flatMap(({ claims }) =>
+      ...childCandidates.flatMap(({ claims }) =>
         claims.map(({ identity }) => identity),
       ),
       ...independent.map(({ identity }) => identity),
+      ...needsReview.map(({ identity }) => identity),
     ]);
     return {
       candidates,
       independent,
+      needsReview,
+      reviewCandidates,
+      excludedIds: [...excludedIds],
       matches,
       truncated: adjacent.size > ids.length || reverse?.truncated === true,
       reverseUnavailable: reverse === null,

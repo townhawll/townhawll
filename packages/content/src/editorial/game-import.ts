@@ -244,7 +244,16 @@ export function createGameDraftOperations(
         const { classification, reason } = input;
         const suggestion = gameImportSuggestion(document);
         if (!suggestion?.supported)
-          throw new EditorialDraftError("GAME_BUNDLE_UNSUPPORTED");
+          throw new EditorialDraftError(
+            suggestion?.reason === "UNOFFICIAL_MOD"
+              ? "GAME_MOD_UNSUPPORTED"
+              : "GAME_BUNDLE_UNSUPPORTED",
+          );
+        if (
+          classification.destination === "TITLE" &&
+          !suggestion.choices.includes("TITLE")
+        )
+          throw new EditorialDraftError("GAME_CLASSIFICATION_REQUIRED");
         const parent =
           classification.destination === "TITLE"
             ? null
@@ -259,9 +268,8 @@ export function createGameDraftOperations(
         if (parent && !parentTitleId)
           throw new EditorialDraftError("GAME_PARENT_REQUIRED");
         if (
-          suggestion.choices.length > 1 ||
+          suggestion.state === "NEEDS_REVIEW" ||
           !matchesGameClassificationEvidence(document, classification) ||
-          (suggestion.type === "OTHER" && suggestion.choices[0] === "TITLE") ||
           (parent && parentTitleId !== suggestedId)
         ) {
           if (!hasPermission(staff.roles, PERMISSION.CONTENT_OVERRIDE))
@@ -341,8 +349,13 @@ export function createGameDraftOperations(
         if (existing) return existing;
         if (row.status !== "READY") throw new EditorialDraftError("NOT_READY");
         const { parentTitleId, edits } = childData(row, document);
-        if (!gameImportSuggestion(document)?.supported)
-          throw new EditorialDraftError("GAME_BUNDLE_UNSUPPORTED");
+        const suggestion = gameImportSuggestion(document);
+        if (!suggestion?.supported)
+          throw new EditorialDraftError(
+            suggestion?.reason === "UNOFFICIAL_MOD"
+              ? "GAME_MOD_UNSUPPORTED"
+              : "GAME_BUNDLE_UNSUPPORTED",
+          );
         await lockGameParent(tx, parentTitleId);
         await checkIdentities(tx, document);
         const { destination } = edits;
