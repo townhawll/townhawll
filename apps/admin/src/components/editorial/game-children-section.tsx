@@ -5,10 +5,12 @@ import type {
   GameChildDestination,
   GameChildInput,
   RelatedGameCandidate,
+  RelatedGameReview,
+  RelatedGameReviewReason,
 } from "@townhawll/content/game-child-contracts";
 import type { RelatedGameDiscoveryResult } from "@townhawll/content/game-child-admin";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
-import { Button, Select, Spinner } from "@townhawll/ui";
+import { Button, Select, Spinner, cn } from "@townhawll/ui";
 import {
   AlertCircle,
   ChevronDown,
@@ -33,12 +35,14 @@ import {
 import { readable } from "../catalogue/catalogue-fields";
 
 type Match = RelatedGameDiscoveryResult["matches"][number];
-type Independent = RelatedGameDiscoveryResult["independent"][number];
+type TabKey = GameChildDestination | "REVIEW";
+
 export type DraftGameChildrenData = {
   candidates: RelatedGameCandidate[];
+  reviewCandidates?: RelatedGameCandidate[];
+  needsReview?: RelatedGameReview[];
   matches: Match[];
   eligibleExpansions: { id: string; name: string }[];
-  independent?: Independent[];
   truncated?: boolean;
   reverseUnavailable?: boolean;
   unavailableIds?: string[];
@@ -46,36 +50,59 @@ export type DraftGameChildrenData = {
   steamDeferred?: string[];
 };
 
-const groups: {
-  destination: GameChildDestination;
+const tabs: {
+  key: TabKey;
   label: string;
+  singular: string;
   empty: string;
 }[] = [
   {
-    destination: "GAME_VERSION",
+    key: "GAME_VERSION",
     label: "Versions",
-    empty: "No version candidates.",
+    singular: "version",
+    empty: "No version candidates found.",
   },
   {
-    destination: "GAME_EDITION",
+    key: "GAME_EDITION",
     label: "Editions",
-    empty: "No edition candidates.",
+    singular: "edition",
+    empty: "No edition candidates found.",
   },
   {
-    destination: "GAME_ADD_ON",
-    label: "Add-ons",
-    empty: "No add-on candidates.",
+    key: "GAME_ADD_ON",
+    label: "DLC",
+    singular: "DLC",
+    empty: "No DLC candidates found.",
+  },
+  {
+    key: "REVIEW",
+    label: "Needs review",
+    singular: "item",
+    empty: "No items require classification review.",
   },
 ];
 
 const destinationLabels: Record<GameChildDestination, string> = {
   GAME_VERSION: "Version",
   GAME_EDITION: "Edition",
-  GAME_ADD_ON: "Add-on",
+  GAME_ADD_ON: "DLC",
+};
+
+const reviewReasons: Record<RelatedGameReviewReason, string> = {
+  PARENT_EVIDENCE_REQUIRED:
+    "Provider did not confirm a direct parent relationship for this entry.",
+  POSSIBLE_COMMERCIAL_PRODUCT:
+    "Provider name or metadata suggests a commercial bundle or currency pack.",
+  CONFLICTING_PARENT: "Provider links point to more than one parent game.",
+  CONFLICTING_EVIDENCE: "Provider metadata and relationship links conflict.",
+  EXPANSION_SCOPE:
+    "Provider did not distinguish between a minor DLC and an independent expansion.",
+  INSUFFICIENT_EVIDENCE:
+    "Provider metadata is insufficient to classify automatically.",
 };
 
 function releaseLabel(value: GameChildInput["release"]) {
-  if (!value) return "Not provided";
+  if (!value) return null;
   if (value.precision === "DAY") return value.date;
   if (value.precision === "MONTH")
     return `${value.year}-${String(value.month).padStart(2, "0")}`;
@@ -125,6 +152,13 @@ function membershipIds(child: DraftGameChild) {
     : [];
 }
 
+function platformIdsForContent(content: GameChildInput): string[] {
+  if (content.destination === "GAME_VERSION")
+    return (content.platforms ?? []).map(({ platformId }) => platformId);
+  if (content.destination === "GAME_EDITION") return content.platformIds ?? [];
+  return [];
+}
+
 export function GameChildrenSection({
   selected,
   data,
@@ -136,7 +170,6 @@ export function GameChildrenSection({
   onRefresh,
   onChange,
   onLocalDirtyChange,
-  onNavigateToRelationships,
 }: {
   selected: DraftGameChild[];
   data?: DraftGameChildrenData | undefined;
@@ -148,17 +181,48 @@ export function GameChildrenSection({
   onRefresh: () => void;
   onChange: (children: DraftGameChild[]) => void;
   onLocalDirtyChange: (dirty: boolean) => void;
-  onNavigateToRelationships: () => void;
 }) {
+  const [activeTab, setActiveTab] = useState<TabKey>("GAME_VERSION");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [forms, setForms] = useState<Record<string, GameChildForm>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [blockedRemoval, setBlockedRemoval] = useState<string>();
   const [platformNames, setPlatformNames] = useState<Record<string, string>>(
     {},
   );
   const [platformLookupError, setPlatformLookupError] = useState(false);
+  const [reviewTargets, setReviewTargets] = useState<
+    Record<string, GameChildDestination>
+  >({});
+  const [resolvedReviewDestinations, setResolvedReviewDestinations] = useState<
+    Record<string, GameChildDestination>
+  >({});
+  const [reviewError, setReviewError] = useState<string>();
+  const [ignoredReviewKeys, setIgnoredReviewKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
 
+  function plural(count: number, singular: string, pluralWord: string) {
+    return `${count} ${count === 1 ? singular : pluralWord}`;
+  }
+
+  const allCandidates = useMemo(
+    () => [...(data?.candidates ?? []), ...(data?.reviewCandidates ?? [])],
+    [data?.candidates, data?.reviewCandidates],
+  );
+  const selectedByCandidate = useMemo(
+    () =>
+      new Map(
+        selected
+          .filter((child) => child.candidateId)
+          .map((child) => [child.candidateId!, child]),
+      ),
+    [selected],
+  );
+  const candidateIds = useMemo(
+    () => new Set(allCandidates.map((candidate) => candidate.id)),
+    [allCandidates],
+  );
   const versionIds = useMemo(
     () =>
       new Set(
@@ -177,10 +241,7 @@ export function GameChildrenSection({
       ),
     [selected],
   );
-  const candidateIds = useMemo(
-    () => new Set((data?.candidates ?? []).map((candidate) => candidate.id)),
-    [data?.candidates],
-  );
+
   const localDirty = Object.keys(formErrors).length > 0;
   useEffect(
     () => onLocalDirtyChange(localDirty),
@@ -191,23 +252,13 @@ export function GameChildrenSection({
     () =>
       [
         ...new Set([
-          ...selected.flatMap(({ content }) =>
-            content.destination === "GAME_VERSION"
-              ? (content.platforms ?? []).map(({ platformId }) => platformId)
-              : content.destination === "GAME_EDITION"
-                ? (content.platformIds ?? [])
-                : [],
-          ),
-          ...(data?.candidates ?? []).flatMap(({ proposed }) =>
-            proposed.destination === "GAME_VERSION"
-              ? (proposed.platforms ?? []).map(({ platformId }) => platformId)
-              : proposed.destination === "GAME_EDITION"
-                ? (proposed.platformIds ?? [])
-                : [],
+          ...selected.flatMap(({ content }) => platformIdsForContent(content)),
+          ...allCandidates.flatMap(({ proposed }) =>
+            platformIdsForContent(proposed),
           ),
         ]),
       ].filter(Boolean),
-    [data?.candidates, selected],
+    [allCandidates, selected],
   );
   const platformKey = platformIds.join(",");
   useEffect(() => {
@@ -222,12 +273,13 @@ export function GameChildrenSection({
       abort.signal,
     )
       .then((rows) => {
-        if (!abort.signal.aborted)
+        if (!abort.signal.aborted) {
           setPlatformNames((current) => ({
             ...current,
             ...Object.fromEntries(rows.map(({ id, name }) => [id, name])),
           }));
-        setPlatformLookupError(false);
+          setPlatformLookupError(false);
+        }
       })
       .catch(() => {
         if (!abort.signal.aborted) setPlatformLookupError(true);
@@ -242,8 +294,13 @@ export function GameChildrenSection({
     return (data?.matches ?? []).filter(({ key }) => keys.has(key));
   }
 
+  function identityMatches(identity: RelatedGameReview["identity"]) {
+    const key = providerIdentityKey(identity);
+    return (data?.matches ?? []).filter((match) => match.key === key);
+  }
+
   function childFor(candidateId: string) {
-    return selected.find((child) => child.candidateId === candidateId);
+    return selectedByCandidate.get(candidateId);
   }
 
   function updateChild(localId: string, update: Partial<DraftGameChild>) {
@@ -267,13 +324,12 @@ export function GameChildrenSection({
           .map(({ content }) => content.name || "an unnamed edition")
           .join(", ")}. Remove it from each edition before deselecting it.`,
       );
-      setExpanded((current) => new Set(current).add(dependents[0]!.localId));
+      setActiveTab("GAME_EDITION");
+      setExpandedId(dependents[0]!.candidateId ?? dependents[0]!.localId);
       return;
     }
     setBlockedRemoval(undefined);
-    onChange(
-      selected.filter((candidate) => candidate.localId !== child.localId),
-    );
+    onChange(selected.filter((item) => item.localId !== child.localId));
     setForms((current) => {
       const { [child.localId]: _removed, ...remaining } = current;
       return remaining;
@@ -282,6 +338,8 @@ export function GameChildrenSection({
       const { [child.localId]: _removed, ...remaining } = current;
       return remaining;
     });
+    if (expandedId === child.localId || expandedId === child.candidateId)
+      setExpandedId(null);
   }
 
   function updateForm(child: DraftGameChild, form: GameChildForm) {
@@ -311,38 +369,23 @@ export function GameChildrenSection({
     updateChild(child.localId, { content });
   }
 
-  function changeClassification(
-    child: DraftGameChild,
+  function convertContent(
+    proposed: GameChildInput,
     destination: GameChildDestination,
-  ) {
-    const candidate = data?.candidates.find(
-      (item) => item.id === child.candidateId,
-    );
-    if (!candidate || !candidate.destinations.includes(destination)) return;
-    const form = gameChildForm(destination, child.content);
+  ): GameChildInput | null {
+    if (proposed.destination === destination) return proposed;
+    const form = gameChildForm(destination, proposed);
     const parsed = parseGameChildForm(form);
-    if (!parsed.success) return;
-    let content = parsed.data;
-    if (content.destination === "GAME_EDITION") {
+    if (!parsed.success) return null;
+    if (parsed.data.destination === "GAME_EDITION") {
       const {
         versionId: _versionId,
         addOnIds: _addOnIds,
         ...draftContent
-      } = content;
-      content = draftContent;
+      } = parsed.data;
+      return draftContent;
     }
-    setForms((current) => ({ ...current, [child.localId]: form }));
-    setFormErrors((current) => {
-      const { [child.localId]: _removed, ...remaining } = current;
-      return remaining;
-    });
-    updateChild(child.localId, {
-      content,
-      ...(destination !== "GAME_EDITION" && {
-        versionLocalId: undefined,
-        addOnLocalIds: [],
-      }),
-    });
+    return parsed.data;
   }
 
   function selectCandidate(candidate: RelatedGameCandidate) {
@@ -353,20 +396,75 @@ export function GameChildrenSection({
     }
     if (candidateMatches(candidate).length) return;
     if (candidate.requiresClassification && !canOverride) return;
+    const resolvedDestination = resolvedReviewDestinations[candidate.id];
+    const content = resolvedDestination
+      ? (convertContent(candidate.proposed, resolvedDestination) ??
+        candidate.proposed)
+      : candidate.proposed;
     onChange([
       ...selected,
       {
         localId: crypto.randomUUID(),
         candidateId: candidate.id,
-        content: candidate.proposed,
+        content,
+        ...(resolvedDestination && {
+          classificationReason: `Editorial classified as ${destinationLabels[resolvedDestination]}`,
+        }),
         addOnLocalIds: [],
       },
     ]);
     setBlockedRemoval(undefined);
   }
 
+  function resolveReviewCandidate(
+    item: RelatedGameReview,
+    candidate: RelatedGameCandidate,
+    destination: GameChildDestination,
+  ) {
+    setReviewError(undefined);
+    if (!canOverride) {
+      setReviewError("Catalogue override permission is required to resolve.");
+      return;
+    }
+    const reason = `Editorial classified as ${destinationLabels[destination]}`;
+    const content = convertContent(candidate.proposed, destination);
+    if (!content) {
+      setReviewError(
+        `Could not prepare ${item.name} as ${destinationLabels[destination]}.`,
+      );
+      return;
+    }
+    const existing = childFor(candidate.id);
+    if (existing) {
+      updateChild(existing.localId, {
+        content,
+        classificationReason: reason,
+        ...(destination !== "GAME_EDITION" && {
+          versionLocalId: undefined,
+          addOnLocalIds: [],
+        }),
+      });
+    } else {
+      onChange([
+        ...selected,
+        {
+          localId: crypto.randomUUID(),
+          candidateId: candidate.id,
+          content,
+          classificationReason: reason,
+          addOnLocalIds: [],
+        },
+      ]);
+    }
+    setResolvedReviewDestinations((current) => ({
+      ...current,
+      [candidate.id]: destination,
+    }));
+    setActiveTab(destination);
+    setExpandedId(candidate.id);
+  }
+
   function membershipFor(child: DraftGameChild): DraftMembership {
-    const editions = data?.eligibleExpansions ?? [];
     return {
       versions: selected
         .filter(
@@ -382,7 +480,7 @@ export function GameChildrenSection({
             item.localId !== child.localId,
         )
         .map(({ localId, content }) => ({ id: localId, name: content.name })),
-      expansions: editions,
+      expansions: data?.eligibleExpansions ?? [],
       ...(child.versionLocalId && { versionLocalId: child.versionLocalId }),
       addOnLocalIds: child.addOnLocalIds,
       expansionIds:
@@ -402,10 +500,85 @@ export function GameChildrenSection({
     };
   }
 
-  function matchesForIndependent(item: Independent) {
-    const key = providerIdentityKey(item.identity);
-    return (data?.matches ?? []).filter((match) => match.key === key);
+  function formatPlatforms(content: GameChildInput): string | null {
+    const ids = platformIdsForContent(content);
+    if (!ids.length) return null;
+    const names = ids.map((id) => platformNames[id]).filter(Boolean);
+    return names.length ? names.join(", ") : `${ids.length} platform(s)`;
   }
+
+  const pendingReviewItems = useMemo(
+    () =>
+      (data?.needsReview ?? []).filter(
+        (item) =>
+          (!item.candidateId ||
+            (!selectedByCandidate.has(item.candidateId) &&
+              !resolvedReviewDestinations[item.candidateId])) &&
+          !ignoredReviewKeys.has(providerIdentityKey(item.identity)),
+      ),
+    [
+      data?.needsReview,
+      ignoredReviewKeys,
+      resolvedReviewDestinations,
+      selectedByCandidate,
+    ],
+  );
+
+  function candidatesForTab(destination: GameChildDestination) {
+    const base = data?.candidates ?? [];
+    const resolvedFromReview = (data?.reviewCandidates ?? []).filter(
+      (item) =>
+        selectedByCandidate.has(item.id) ||
+        resolvedReviewDestinations[item.id] !== undefined,
+    );
+    return [...base, ...resolvedFromReview].filter((candidate) => {
+      const selectedChild = childFor(candidate.id);
+      const effectiveDestination =
+        selectedChild?.content.destination ??
+        resolvedReviewDestinations[candidate.id] ??
+        candidate.proposed.destination;
+      return effectiveDestination === destination;
+    });
+  }
+
+  function manualForTab(destination: GameChildDestination) {
+    return selected.filter(
+      (child) =>
+        child.content.destination === destination &&
+        (!child.candidateId || !candidateIds.has(child.candidateId)),
+    );
+  }
+
+  const countsByTab = {
+    GAME_VERSION: {
+      total:
+        candidatesForTab("GAME_VERSION").length +
+        manualForTab("GAME_VERSION").length,
+      selected: selected.filter(
+        ({ content }) => content.destination === "GAME_VERSION",
+      ).length,
+    },
+    GAME_EDITION: {
+      total:
+        candidatesForTab("GAME_EDITION").length +
+        manualForTab("GAME_EDITION").length,
+      selected: selected.filter(
+        ({ content }) => content.destination === "GAME_EDITION",
+      ).length,
+    },
+    GAME_ADD_ON: {
+      total:
+        candidatesForTab("GAME_ADD_ON").length +
+        manualForTab("GAME_ADD_ON").length,
+      selected: selected.filter(
+        ({ content }) => content.destination === "GAME_ADD_ON",
+      ).length,
+    },
+    REVIEW: {
+      total: pendingReviewItems.length,
+      selected: 0,
+    },
+  };
 
   const errorPaths = selected.flatMap((child) => {
     const errors = [
@@ -430,16 +603,18 @@ export function GameChildrenSection({
     );
   });
 
+  const activeTabMeta = tabs.find((tab) => tab.key === activeTab)!;
+
   return (
-    <section className="space-y-5" aria-labelledby="game-children-heading">
+    <section className="space-y-4" aria-labelledby="game-children-heading">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="game-children-heading" className="text-lg font-semibold">
-            Versions &amp; Additional Content
+            Versions, Editions &amp; DLC
           </h2>
-          <p className="mt-1 max-w-3xl text-sm leading-5 text-foreground-secondary">
-            Select only the related content you want created with this game.
-            Review every suggested value before submission.
+          <p className="mt-1 text-sm text-foreground-secondary">
+            Select or add versions, editions, and DLC to create when this game
+            is submitted.
           </p>
         </div>
         <Button
@@ -458,12 +633,24 @@ export function GameChildrenSection({
         </Button>
       </header>
 
+      <p
+        className="rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-xs text-foreground-secondary"
+        aria-live="polite"
+      >
+        Selected to create:{" "}
+        <span className="font-medium text-foreground">
+          {plural(countsByTab.GAME_VERSION.selected, "version", "versions")} ·{" "}
+          {plural(countsByTab.GAME_EDITION.selected, "edition", "editions")} ·{" "}
+          {countsByTab.GAME_ADD_ON.selected} DLC
+        </span>
+      </p>
+
       {loading && (
         <p
           role="status"
           className="inline-flex items-center gap-2 text-sm text-foreground-secondary"
         >
-          <Spinner className="size-4" /> Discovering related game content…
+          <Spinner className="size-4" /> Loading related game content…
         </p>
       )}
       {error && (
@@ -480,55 +667,82 @@ export function GameChildrenSection({
           </Button>
         </div>
       )}
-
       {platformLookupError && platformIds.length > 0 && (
         <p className="text-xs text-warning" role="status">
-          Some platform names could not be resolved; provider identifiers remain
-          unchanged.
+          Some platform names could not be resolved right now.
         </p>
       )}
 
-      {groups.map(({ destination, label, empty }) => {
-        const items = (data?.candidates ?? []).filter((candidate) => {
-          const selectedChild = childFor(candidate.id);
+      <div
+        role="tablist"
+        aria-label="Game content categories"
+        className="flex flex-wrap gap-1 border-b border-border-subtle pb-2"
+      >
+        {tabs.map((tab) => {
+          const active = activeTab === tab.key;
+          const counts = countsByTab[tab.key];
           return (
-            (selectedChild?.content.destination ??
-              candidate.proposed.destination) === destination
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setActiveTab(tab.key);
+                setExpandedId(null);
+              }}
+              className={cn(
+                "cursor-pointer rounded-sm px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent",
+                active
+                  ? "bg-accent text-accent-foreground font-medium"
+                  : "text-foreground-secondary hover:bg-surface-2 hover:text-foreground",
+              )}
+            >
+              {tab.label}{" "}
+              <span className="ml-1 text-xs opacity-80">
+                {tab.key === "REVIEW"
+                  ? `(${counts.total})`
+                  : counts.selected > 0
+                    ? `(${counts.selected}/${counts.total})`
+                    : `(${counts.total})`}
+              </span>
+            </button>
           );
-        });
-        const manual = selected.filter(
-          (child) =>
-            child.content.destination === destination &&
-            (!child.candidateId || !candidateIds.has(child.candidateId)),
-        );
-        const count = selected.filter(
-          (child) => child.content.destination === destination,
-        ).length;
-        return (
-          <section key={destination} className="space-y-2" aria-label={label}>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="mr-auto text-sm font-semibold">
-                {label}{" "}
-                <span className="font-normal text-foreground-muted">
-                  ({count} selected)
-                </span>
-              </h3>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => onChange([...selected, makeChild(destination)])}
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                Add {destinationLabels[destination].toLowerCase()}
-              </Button>
-            </div>
-            {!items.length && !manual.length && (
-              <p className="text-sm text-foreground-muted">{empty}</p>
-            )}
-            <ul className="divide-y divide-border-subtle">
-              {items.map((candidate) => {
+        })}
+      </div>
+
+      {activeTab !== "REVIEW" ? (
+        <div
+          role="tabpanel"
+          aria-label={activeTabMeta.label}
+          className="space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{activeTabMeta.label}</h3>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={() => {
+                const created = makeChild(activeTab);
+                onChange([...selected, created]);
+                setExpandedId(created.localId);
+              }}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              Add {activeTabMeta.singular} manually
+            </Button>
+          </div>
+
+          {!candidatesForTab(activeTab).length &&
+          !manualForTab(activeTab).length ? (
+            <p className="text-sm text-foreground-muted">
+              {activeTabMeta.empty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle">
+              {candidatesForTab(activeTab).map((candidate) => {
                 const child = childFor(candidate.id);
                 const matches = candidateMatches(candidate);
                 const conflict = selected.some(
@@ -536,7 +750,7 @@ export function GameChildrenSection({
                     other.localId !== child?.localId &&
                     Boolean(
                       other.candidateId &&
-                      data?.candidates
+                      allCandidates
                         .find((item) => item.id === other.candidateId)
                         ?.claims.some(({ identity }) =>
                           candidate.claims.some(
@@ -547,21 +761,24 @@ export function GameChildrenSection({
                         ),
                     ),
                 );
-                const isOpen = expanded.has(candidate.id) || Boolean(child);
+                const isOpen = expandedId === candidate.id;
                 const form = child
                   ? (forms[child.localId] ??
                     gameChildForm(child.content.destination, child.content))
                   : undefined;
-                const selectedDestination = child?.content.destination;
                 const canSelect =
                   !disabled &&
                   (Boolean(child) ||
                     (!matches.length &&
                       !conflict &&
                       (!candidate.requiresClassification || canOverride)));
+                const displayContent = child?.content ?? candidate.proposed;
+                const platformsSummary = formatPlatforms(displayContent);
+                const release = releaseLabel(displayContent.release);
+
                 return (
-                  <li key={candidate.id} className="py-3">
-                    <div className="flex flex-wrap items-start gap-3">
+                  <li key={candidate.id} className="px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
                       <label className="flex min-w-0 flex-1 items-start gap-2.5">
                         <input
                           type="checkbox"
@@ -569,17 +786,21 @@ export function GameChildrenSection({
                           checked={Boolean(child)}
                           disabled={!canSelect}
                           onChange={() => selectCandidate(candidate)}
-                          aria-label={`Select ${candidate.proposed.name}`}
+                          aria-label={`Select ${displayContent.name || candidate.proposed.name}`}
                         />
                         <span className="min-w-0">
                           <span className="block break-words text-sm font-medium">
-                            {candidate.proposed.name}
+                            {displayContent.name || candidate.proposed.name}
                           </span>
                           <span className="mt-0.5 block text-xs text-foreground-secondary">
-                            {candidate.providerCategory ??
-                              readable(candidate.proposed.destination)}
-                            {" · "}
-                            {releaseLabel(candidate.proposed.release)}
+                            {[
+                              candidate.providerCategory ??
+                                destinationLabels[displayContent.destination],
+                              release,
+                              platformsSummary,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         </span>
                       </label>
@@ -590,27 +811,22 @@ export function GameChildrenSection({
                         disabled={disabled}
                         aria-expanded={isOpen}
                         onClick={() =>
-                          setExpanded((current) => {
-                            const next = new Set(current);
-                            if (next.has(candidate.id))
-                              next.delete(candidate.id);
-                            else next.add(candidate.id);
-                            return next;
-                          })
+                          setExpandedId(isOpen ? null : candidate.id)
                         }
                       >
                         <ChevronDown className="size-3.5" aria-hidden="true" />
-                        {isOpen ? "Close details" : "Review details"}
+                        {isOpen ? "Close" : child ? "Edit" : "Review details"}
                       </Button>
                     </div>
+
                     {matches.length > 0 && (
-                      <ul className="ml-7 mt-2 space-y-1 text-xs text-warning">
+                      <ul className="ml-6 mt-1.5 space-y-1 text-xs text-warning">
                         {matches.map((match) => {
                           const href = matchHref(match);
                           return (
                             <li key={match.key}>
                               {match.deleted
-                                ? "This provider identity belongs to a deleted record."
+                                ? "This provider entry belongs to a deleted record."
                                 : `Already imported as ${readable(match.destination)}: ${match.name}.`}
                               {href && (
                                 <>
@@ -626,155 +842,102 @@ export function GameChildrenSection({
                       </ul>
                     )}
                     {conflict && (
-                      <p className="ml-7 mt-2 text-xs text-danger" role="alert">
-                        This provider identity overlaps another selected item.
-                        Resolve the selection before submission.
+                      <p
+                        className="ml-6 mt-1.5 text-xs text-danger"
+                        role="alert"
+                      >
+                        Overlaps another selected item. Deselect one before
+                        submitting.
                       </p>
                     )}
-                    {candidate.requiresClassification && !canOverride && (
-                      <p className="ml-7 mt-2 text-xs text-warning">
-                        This classification needs the content override
-                        permission.
-                      </p>
-                    )}
+
                     {isOpen && (
-                      <div className="ml-7 mt-3 space-y-3">
-                        <dl className="grid gap-2 text-xs sm:grid-cols-3">
-                          <div>
-                            <dt className="text-foreground-muted">
-                              Description
-                            </dt>
-                            <dd className="mt-0.5 text-foreground-secondary">
-                              {candidate.proposed.description || "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-foreground-muted">Platforms</dt>
-                            <dd className="mt-0.5 text-foreground-secondary">
-                              {candidate.proposed.destination === "GAME_VERSION"
-                                ? candidate.proposed.platforms?.length
-                                  ? candidate.proposed.platforms
-                                      .map(
-                                        ({ platformId }) =>
-                                          platformNames[platformId] ??
-                                          platformId,
-                                      )
-                                      .join(", ")
-                                  : "Not provided"
-                                : candidate.proposed.destination ===
-                                    "GAME_EDITION"
-                                  ? candidate.proposed.platformIds?.length
-                                    ? candidate.proposed.platformIds
-                                        .map(
-                                          (platformId) =>
-                                            platformNames[platformId] ??
-                                            platformId,
-                                        )
-                                        .join(", ")
-                                    : "Not provided"
-                                  : "Not applicable"}
-                            </dd>
-                          </div>
-                          {candidate.proposed.destination === "GAME_VERSION" &&
-                            (candidate.proposed.requirements?.length ?? 0) >
-                              0 && (
-                              <div>
-                                <dt className="text-foreground-muted">
-                                  System requirements
-                                </dt>
-                                <dd className="mt-0.5 text-foreground-secondary">
-                                  {candidate.proposed
-                                    .requirements!.map(
-                                      (req) =>
-                                        `${readable(req.platform)} (${readable(req.tier)})`,
-                                    )
-                                    .join(", ")}
-                                </dd>
-                              </div>
-                            )}
-                          <div>
-                            <dt className="text-foreground-muted">Evidence</dt>
-                            <dd className="mt-0.5 text-foreground-secondary">
-                              {candidate.evidence.length
-                                ? candidate.evidence.join(" · ")
-                                : "Provider relationship"}
-                            </dd>
-                          </div>
-                        </dl>
-                        {child && (
+                      <div className="ml-6 mt-3 border-t border-border-subtle pt-3">
+                        {child ? (
                           <div className="space-y-3">
-                            {candidate.requiresClassification && (
-                              <label className="grid max-w-md gap-1.5 text-xs text-foreground-secondary">
-                                Classification
-                                <Select
-                                  value={
-                                    selectedDestination ??
-                                    candidate.proposed.destination
-                                  }
-                                  disabled={disabled}
-                                  options={candidate.destinations.map(
-                                    (value) => ({
-                                      value,
-                                      label: destinationLabels[value],
-                                    }),
-                                  )}
-                                  onValueChange={(value) =>
-                                    changeClassification(child, value)
-                                  }
-                                />
-                              </label>
-                            )}
-                            {selectedDestination && (
-                              <GameChildFields
-                                form={form!}
-                                parentTitleId={null}
-                                draftMode
-                                draftMembership={
-                                  selectedDestination === "GAME_EDITION"
-                                    ? membershipFor(child)
-                                    : undefined
-                                }
-                                platformNames={platformNames}
-                                disabled={disabled}
-                                onChange={(next) => updateForm(child, next)}
-                              />
-                            )}
+                            <GameChildFields
+                              form={form!}
+                              parentTitleId={null}
+                              draftMode
+                              draftMembership={
+                                child.content.destination === "GAME_EDITION"
+                                  ? membershipFor(child)
+                                  : undefined
+                              }
+                              platformNames={platformNames}
+                              disabled={disabled}
+                              onChange={(next) => updateForm(child, next)}
+                            />
                             {formErrors[child.localId] && (
                               <p className="text-xs text-danger" role="alert">
                                 {formErrors[child.localId]}
                               </p>
                             )}
                           </div>
-                        )}
-                        {!child && (
-                          <p className="text-xs text-foreground-muted">
-                            Provider details are suggestions. Select this item
-                            to edit its metadata before it is included.
-                          </p>
+                        ) : (
+                          <div className="space-y-2 text-xs text-foreground-secondary">
+                            <p>
+                              {candidate.proposed.description ||
+                                "No provider description available."}
+                            </p>
+                            {candidate.proposed.destination ===
+                              "GAME_VERSION" &&
+                              (candidate.proposed.requirements?.length ?? 0) >
+                                0 && (
+                                <p>
+                                  System requirements:{" "}
+                                  {candidate.proposed
+                                    .requirements!.map(
+                                      (req) =>
+                                        `${readable(req.platform)} (${readable(req.tier)})`,
+                                    )
+                                    .join(", ")}
+                                </p>
+                              )}
+                            {canSelect && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => selectCandidate(candidate)}
+                              >
+                                Select to include &amp; edit
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
                   </li>
                 );
               })}
-              {manual.map((child) => {
-                const isOpen = expanded.has(child.localId);
+
+              {manualForTab(activeTab).map((child) => {
+                const isOpen = expandedId === child.localId;
                 const form =
                   forms[child.localId] ??
                   gameChildForm(child.content.destination, child.content);
+                const platformsSummary = formatPlatforms(child.content);
+                const release = releaseLabel(child.content.release);
                 return (
-                  <li key={child.localId} className="py-3">
-                    <div className="flex flex-wrap items-center gap-3">
+                  <li key={child.localId} className="px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="break-words text-sm font-medium">
                           {child.content.name ||
-                            `New ${destinationLabels[destination].toLowerCase()}`}
+                            `New ${activeTabMeta.singular}`}
                         </p>
                         <p className="text-xs text-foreground-secondary">
-                          {child.content.destination === "GAME_VERSION" ||
-                          child.content.destination === "GAME_ADD_ON"
-                            ? readable(child.content.kind)
-                            : "Entered by administrator"}
+                          {[
+                            "Entered manually",
+                            child.content.destination !== "GAME_EDITION"
+                              ? readable(child.content.kind)
+                              : null,
+                            release,
+                            platformsSummary,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </p>
                       </div>
                       <Button
@@ -784,16 +947,10 @@ export function GameChildrenSection({
                         disabled={disabled}
                         aria-expanded={isOpen}
                         onClick={() =>
-                          setExpanded((current) => {
-                            const next = new Set(current);
-                            if (next.has(child.localId))
-                              next.delete(child.localId);
-                            else next.add(child.localId);
-                            return next;
-                          })
+                          setExpandedId(isOpen ? null : child.localId)
                         }
                       >
-                        {isOpen ? "Close editor" : "Edit"}
+                        {isOpen ? "Close" : "Edit"}
                       </Button>
                       <Button
                         type="button"
@@ -808,13 +965,14 @@ export function GameChildrenSection({
                       </Button>
                     </div>
                     {isOpen && (
-                      <div className="mt-3 space-y-3">
+                      <div className="mt-3 space-y-3 border-t border-border-subtle pt-3">
                         <GameChildFields
                           form={form}
                           parentTitleId={null}
                           draftMode
+                          isManual={!child.candidateId}
                           draftMembership={
-                            destination === "GAME_EDITION"
+                            child.content.destination === "GAME_EDITION"
                               ? membershipFor(child)
                               : undefined
                           }
@@ -833,9 +991,180 @@ export function GameChildrenSection({
                 );
               })}
             </ul>
-          </section>
-        );
-      })}
+          )}
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label="Needs review" className="space-y-3">
+          {!pendingReviewItems.length ? (
+            <p className="text-sm text-foreground-muted">
+              {activeTabMeta.empty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle">
+              {pendingReviewItems.map((item) => {
+                const key = providerIdentityKey(item.identity);
+                const matches = identityMatches(item.identity);
+                const reviewCandidate = item.candidateId
+                  ? (data?.reviewCandidates ?? []).find(
+                      (candidate) => candidate.id === item.candidateId,
+                    )
+                  : undefined;
+                const childChoices =
+                  reviewCandidate?.destinations ??
+                  item.destinations.filter(
+                    (d): d is GameChildDestination => d !== "TITLE",
+                  );
+                const reliableDefault =
+                  childChoices.length === 1
+                    ? childChoices[0]
+                    : item.reason === "PARENT_EVIDENCE_REQUIRED" &&
+                        reviewCandidate &&
+                        childChoices.includes(
+                          reviewCandidate.proposed.destination,
+                        )
+                      ? reviewCandidate.proposed.destination
+                      : undefined;
+                const selectedDestination =
+                  reviewTargets[item.identity.id] ?? reliableDefault;
+                const isCommercial =
+                  item.reason === "POSSIBLE_COMMERCIAL_PRODUCT";
+                const allowsTitle =
+                  !isCommercial && item.destinations.includes("TITLE");
+
+                return (
+                  <li key={key} className="space-y-2.5 px-3 py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium">
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-foreground-secondary">
+                          {item.providerCategory ?? "Related item"} ·{" "}
+                          {reviewReasons[item.reason]}
+                        </p>
+                      </div>
+                      {matches.length === 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={disabled}
+                          onClick={() =>
+                            setIgnoredReviewKeys((current) =>
+                              new Set(current).add(key),
+                            )
+                          }
+                        >
+                          Ignore
+                        </Button>
+                      )}
+                    </div>
+
+                    {matches.length > 0 ? (
+                      <p className="text-xs text-warning">
+                        Already imported as {readable(matches[0]!.destination)}:{" "}
+                        {matches[0]!.name}.
+                      </p>
+                    ) : reviewCandidate &&
+                      childChoices.length > 0 &&
+                      canOverride ? (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="grid gap-1 text-xs text-foreground-secondary">
+                          Resolve as
+                          <Select
+                            aria-label={`Resolve ${item.name} as`}
+                            value={selectedDestination ?? ""}
+                            disabled={disabled}
+                            options={[
+                              ...(selectedDestination
+                                ? []
+                                : [
+                                    {
+                                      value: "",
+                                      label: "Select content type…",
+                                    },
+                                  ]),
+                              ...childChoices.map((value) => ({
+                                value,
+                                label: destinationLabels[value],
+                              })),
+                            ]}
+                            onValueChange={(value) => {
+                              if (!value) return;
+                              setReviewTargets((current) => ({
+                                ...current,
+                                [item.identity.id]:
+                                  value as GameChildDestination,
+                              }));
+                            }}
+                          />
+                        </label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={disabled || !selectedDestination}
+                          onClick={() =>
+                            selectedDestination &&
+                            resolveReviewCandidate(
+                              item,
+                              reviewCandidate,
+                              selectedDestination,
+                            )
+                          }
+                        >
+                          Resolve &amp; include
+                        </Button>
+                      </div>
+                    ) : isCommercial ? (
+                      <p className="text-xs text-foreground-muted">
+                        Suspected commercial bundle or currency pack. Leave
+                        unselected or ignore if it should not be imported.
+                      </p>
+                    ) : allowsTitle ? (
+                      <p className="text-xs text-foreground-muted">
+                        May be an independent game rather than part of this
+                        title.{" "}
+                        <Link
+                          className="text-accent-hover underline"
+                          href={`/content/new?type=GAME&id=${encodeURIComponent(item.identity.id)}`}
+                        >
+                          Review in separate import
+                        </Link>
+                      </p>
+                    ) : (
+                      <p className="text-xs text-warning">
+                        Requires catalogue override permission to resolve.
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {ignoredReviewKeys.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-muted">
+              <span>
+                {plural(ignoredReviewKeys.size, "suggestion", "suggestions")}{" "}
+                ignored in this session.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setIgnoredReviewKeys(new Set())}
+              >
+                Show ignored
+              </Button>
+            </div>
+          )}
+          {reviewError && (
+            <p className="text-xs text-danger" role="alert">
+              {reviewError}
+            </p>
+          )}
+        </div>
+      )}
 
       {blockedRemoval && (
         <p className="text-sm text-warning" role="alert">
@@ -856,109 +1185,42 @@ export function GameChildrenSection({
         </div>
       )}
 
-      <section
-        className="space-y-2 border-t border-border-subtle pt-4"
-        aria-label="Related independent titles"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto text-sm font-semibold">
-            Related independent titles
-          </h3>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            onClick={onNavigateToRelationships}
-          >
-            Review title relationships
-          </Button>
-        </div>
-        {data?.independent?.length ? (
-          <ul className="divide-y divide-border-subtle">
-            {data.independent.map((item) => {
-              const matches = matchesForIndependent(item);
-              const match = matches[0];
-              const href = match ? matchHref(match) : undefined;
-              return (
-                <li
-                  key={providerIdentityKey(item.identity)}
-                  className="flex flex-wrap items-start gap-2 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium">
-                      {item.name}
-                    </p>
-                    <p className="text-xs text-foreground-secondary">
-                      {item.providerCategory} · {releaseLabel(item.release)}
-                    </p>
-                    {match ? (
-                      <p className="mt-1 text-xs text-warning">
-                        Already linked to {readable(match.destination)}{" "}
-                        {match.name}.{" "}
-                        {href && (
-                          <Link className="underline" href={href}>
-                            View record
-                          </Link>
-                        )}
-                      </p>
-                    ) : (
-                      <Link
-                        className="mt-1 inline-block text-xs text-accent-hover underline"
-                        href={`/content/new?type=GAME&id=${encodeURIComponent(item.identity.id)}`}
-                      >
-                        Start a separate game import
-                      </Link>
-                    )}
-                  </div>
-                  {item.description && (
-                    <p className="w-full text-xs leading-5 text-foreground-muted">
-                      {item.description}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-sm text-foreground-muted">
-            {loading
-              ? "Related independent titles will appear after discovery."
-              : "No related independent titles were found."}
-          </p>
+      {data &&
+        (data.truncated ||
+          data.reverseUnavailable ||
+          (data.unavailableIds?.length ?? 0) > 0 ||
+          (data.steamUnavailable?.length ?? 0) > 0 ||
+          (data.steamDeferred?.length ?? 0) > 0) && (
+          <div className="space-y-1 text-xs text-foreground-muted">
+            {data.truncated && (
+              <p>Some related results were omitted. Refresh to check again.</p>
+            )}
+            {data.reverseUnavailable && (
+              <p>
+                Provider reverse relationships were unavailable; results may be
+                incomplete.
+              </p>
+            )}
+            {data.unavailableIds?.length ? (
+              <p>
+                {data.unavailableIds.length} provider records could not be
+                loaded.
+              </p>
+            ) : null}
+            {data.steamUnavailable?.length ? (
+              <p>
+                Steam requirements unavailable for{" "}
+                {data.steamUnavailable.length} version(s).
+              </p>
+            ) : null}
+            {data.steamDeferred?.length ? (
+              <p>
+                Steam lookup deferred for {data.steamDeferred.length} additional
+                version(s).
+              </p>
+            ) : null}
+          </div>
         )}
-      </section>
-
-      {data && (
-        <div className="space-y-1 text-xs text-foreground-muted">
-          {data.truncated && (
-            <p>Some related results were omitted. Refresh to check again.</p>
-          )}
-          {data.reverseUnavailable && (
-            <p>
-              Reverse provider relationships were unavailable; results may be
-              incomplete.
-            </p>
-          )}
-          {data.unavailableIds?.length ? (
-            <p>
-              {data.unavailableIds.length} provider records could not be loaded.
-            </p>
-          ) : null}
-          {data.steamUnavailable?.length ? (
-            <p>
-              Steam metadata could not be loaded for{" "}
-              {data.steamUnavailable.length} version candidates.
-            </p>
-          ) : null}
-          {data.steamDeferred?.length ? (
-            <p>
-              Steam metadata lookup was deferred for {data.steamDeferred.length}{" "}
-              additional versions.
-            </p>
-          ) : null}
-        </div>
-      )}
     </section>
   );
 }

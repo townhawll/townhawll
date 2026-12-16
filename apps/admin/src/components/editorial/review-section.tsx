@@ -192,42 +192,58 @@ export function ReviewSection({
         </Button>
       </Group>
       {candidate.title.type === "GAME" && (
-        <Group title="Versions & Additional Content">
+        <Group title="Versions, Editions & DLC">
           <p className="text-sm text-foreground-secondary">
             {gameChildren.length
-              ? `${gameChildren.filter(({ content }) => content.destination === "GAME_VERSION").length} versions · ${gameChildren.filter(({ content }) => content.destination === "GAME_EDITION").length} editions · ${gameChildren.filter(({ content }) => content.destination === "GAME_ADD_ON").length} add-ons`
+              ? (() => {
+                  const versions = gameChildren.filter(
+                    ({ content }) => content.destination === "GAME_VERSION",
+                  ).length;
+                  const editions = gameChildren.filter(
+                    ({ content }) => content.destination === "GAME_EDITION",
+                  ).length;
+                  const dlc = gameChildren.filter(
+                    ({ content }) => content.destination === "GAME_ADD_ON",
+                  ).length;
+                  return `${versions} ${versions === 1 ? "version" : "versions"} · ${editions} ${editions === 1 ? "edition" : "editions"} · ${dlc} DLC`;
+                })()
               : "No related content selected. Nothing will be created for this game."}
           </p>
           {gameChildren.length > 0 && (
             <ul className="space-y-2 text-sm">
-              {gameChildren.map((child) => (
-                <li key={child.localId}>
-                  <p className="font-medium">
-                    {child.content.name || "Unnamed content"}{" "}
-                    <span className="text-xs font-normal text-foreground-muted">
-                      ·{" "}
-                      {child.content.destination
-                        .replace("GAME_", "")
-                        .replaceAll("_", " ")}
-                    </span>
-                  </p>
-                  {child.content.destination === "GAME_EDITION" && (
-                    <p className="text-xs text-foreground-secondary">
-                      Includes base game
-                      {child.versionLocalId &&
-                        `, ${gameChildrenByLocalId.get(child.versionLocalId)?.content.name ?? "unresolved version"}`}
-                      {child.addOnLocalIds.map(
-                        (id) =>
-                          `, ${gameChildrenByLocalId.get(id)?.content.name ?? "unresolved add-on"}`,
-                      )}
-                      {(child.content.expansionIds ?? []).map(
-                        (id) =>
-                          `, ${gameChildrenData?.eligibleExpansions.find((item) => item.id === id)?.name ?? "unresolved expansion"}`,
-                      )}
+              {gameChildren.map((child) => {
+                const typeLabel =
+                  child.content.destination === "GAME_VERSION"
+                    ? "Version"
+                    : child.content.destination === "GAME_EDITION"
+                      ? "Edition"
+                      : "DLC";
+                return (
+                  <li key={child.localId}>
+                    <p className="font-medium">
+                      {child.content.name || "Unnamed content"}{" "}
+                      <span className="text-xs font-normal text-foreground-muted">
+                        · {typeLabel}
+                      </span>
                     </p>
-                  )}
-                </li>
-              ))}
+                    {child.content.destination === "GAME_EDITION" && (
+                      <p className="text-xs text-foreground-secondary">
+                        Includes base game
+                        {child.versionLocalId &&
+                          `, ${gameChildrenByLocalId.get(child.versionLocalId)?.content.name ?? "unresolved version"}`}
+                        {child.addOnLocalIds.map(
+                          (id) =>
+                            `, ${gameChildrenByLocalId.get(id)?.content.name ?? "unresolved DLC"}`,
+                        )}
+                        {(child.content.expansionIds ?? []).map(
+                          (id) =>
+                            `, ${gameChildrenData?.eligibleExpansions.find((item) => item.id === id)?.name ?? "unresolved expansion"}`,
+                        )}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {gameChildIssues.length > 0 && (
@@ -243,7 +259,7 @@ export function ReviewSection({
             </ul>
           )}
           <Button size="sm" variant="ghost" onClick={() => onStep(8)}>
-            Review related game content
+            Edit related content
           </Button>
         </Group>
       )}

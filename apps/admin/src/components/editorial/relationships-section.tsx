@@ -17,6 +17,16 @@ import {
   type SectionProps,
 } from "./fields";
 
+const CHILD_RELATION_TYPES = new Set(["DLC", "EDITION"]);
+const CHILD_RELATION_FIELDS = new Set([
+  "dlcs",
+  "expanded_games",
+  "ports",
+  "bundles",
+  "version_parent",
+  "forks",
+]);
+
 export function RelationshipsSection({
   document,
   candidate,
@@ -164,89 +174,129 @@ export function RelationshipsSection({
           />
         </Group>
       )}
-      {"game" in candidate && view === "Relationships" && (
-        <Group title="Explicit related titles">
-          {values(candidate.game.relationships).map((relation, index) => (
-            <div
-              className="flex flex-wrap items-end gap-3 border-b border-border-subtle pb-3"
-              key={`${relation.targetIdentity.id}-${index}`}
-            >
-              <p className="min-w-0 flex-1 text-sm">
-                {fieldValue(relation.relatedName) ?? relation.targetIdentity.id}
-                <span className="block text-xs text-foreground-muted">
-                  Unresolved external title ·{" "}
-                  {providerIdentityKey(relation.targetIdentity)}
-                </span>
-              </p>
-              <SelectField
-                label="Relationship"
-                value={relation.type}
-                options={
-                  [
-                    "DLC",
-                    "EXPANSION",
-                    "STANDALONE_EXPANSION",
-                    "EDITION",
-                    "REMAKE",
-                    "REMASTER",
-                    "SEQUEL",
-                    "PREQUEL",
-                    "SPIN_OFF",
-                    "REBOOT",
-                    "ADAPTATION",
-                    "RELATED",
-                  ] as const
-                }
-                onChange={(type) =>
-                  onChange({
-                    ...edits,
-                    changes: {
-                      ...edits.changes,
-                      game: {
-                        ...edits.changes.game,
-                        relationships: editorialField(
-                          values(candidate.game.relationships).map((r, i) =>
-                            i === index ? { ...r, type } : r,
-                          ),
-                          source,
-                        ),
-                      },
-                    },
-                  })
-                }
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  onChange({
-                    ...edits,
-                    changes: {
-                      ...edits.changes,
-                      game: {
-                        ...edits.changes.game,
-                        relationships: editorialField(
-                          values(candidate.game.relationships).filter(
-                            (_, i) => i !== index,
-                          ),
-                          source,
-                        ),
-                      },
-                    },
-                  })
-                }
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-          {!values(candidate.game.relationships).length && (
-            <p className="text-sm text-foreground-muted">
-              No explicit relationships. No placeholder titles will be created.
-            </p>
-          )}
-        </Group>
-      )}
+      {"game" in candidate &&
+        view === "Relationships" &&
+        (() => {
+          const selfKey = providerIdentityKey(document.source.title.identity);
+          const selectedCandidateIds = new Set(
+            (edits.gameChildren ?? [])
+              .map((child) => child.candidateId)
+              .filter(Boolean),
+          );
+          const childIdentityKeys = new Set(
+            (document.relatedGameCandidates ?? [])
+              .filter((item) => selectedCandidateIds.has(item.id))
+              .flatMap((item) =>
+                item.claims.map(({ identity }) =>
+                  providerIdentityKey(identity),
+                ),
+              ),
+          );
+          const independent = values(candidate.game.relationships).filter(
+            (relation) => {
+              if (
+                CHILD_RELATION_TYPES.has(relation.type) ||
+                CHILD_RELATION_FIELDS.has(relation.sourceField)
+              )
+                return false;
+              const relatedIdentity =
+                providerIdentityKey(relation.targetIdentity) === selfKey
+                  ? relation.sourceIdentity
+                  : relation.targetIdentity;
+              return !childIdentityKeys.has(
+                providerIdentityKey(relatedIdentity),
+              );
+            },
+          );
+          return (
+            <Group title="Explicit related titles">
+              {independent.map((relation, index) => {
+                const relatedIdentity =
+                  providerIdentityKey(relation.targetIdentity) === selfKey
+                    ? relation.sourceIdentity
+                    : relation.targetIdentity;
+                return (
+                  <div
+                    className="flex flex-wrap items-end gap-3 border-b border-border-subtle pb-3"
+                    key={`${relatedIdentity.id}-${index}`}
+                  >
+                    <p className="min-w-0 flex-1 text-sm">
+                      {fieldValue(relation.relatedName) ?? relatedIdentity.id}
+                      <span className="block text-xs text-foreground-muted">
+                        Unresolved external title ·{" "}
+                        {providerIdentityKey(relatedIdentity)}
+                      </span>
+                    </p>
+                    <SelectField
+                      label="Relationship"
+                      value={relation.type}
+                      options={
+                        [
+                          "DLC",
+                          "EXPANSION",
+                          "STANDALONE_EXPANSION",
+                          "EDITION",
+                          "REMAKE",
+                          "REMASTER",
+                          "SEQUEL",
+                          "PREQUEL",
+                          "SPIN_OFF",
+                          "REBOOT",
+                          "ADAPTATION",
+                          "RELATED",
+                        ] as const
+                      }
+                      onChange={(type) =>
+                        onChange({
+                          ...edits,
+                          changes: {
+                            ...edits.changes,
+                            game: {
+                              ...edits.changes.game,
+                              relationships: editorialField(
+                                independent.map((r, i) =>
+                                  i === index ? { ...r, type } : r,
+                                ),
+                                source,
+                              ),
+                            },
+                          },
+                        })
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        onChange({
+                          ...edits,
+                          changes: {
+                            ...edits.changes,
+                            game: {
+                              ...edits.changes.game,
+                              relationships: editorialField(
+                                independent.filter((_, i) => i !== index),
+                                source,
+                              ),
+                            },
+                          },
+                        })
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                );
+              })}
+              {!independent.length && (
+                <p className="text-sm text-foreground-muted">
+                  No explicit relationships. No placeholder titles will be
+                  created.
+                </p>
+              )}
+            </Group>
+          );
+        })()}
       {candidate.title.type === "SERIES" && view === "Seasons" && (
         <Group title="Seasons">
           {values(candidate.seasons).map((season, index) => {

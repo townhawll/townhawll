@@ -44,6 +44,11 @@ import {
   createManualCatalogueFranchise,
   searchCatalogueFranchises,
 } from "./editorial/franchise-discovery.ts";
+import {
+  findUnifiedPublishGameChildren,
+  publishUnifiedGameChildren,
+} from "./game-child-admin.ts";
+import { GameChildError } from "./game-child-persistence.ts";
 
 type Tx = Prisma.TransactionClient;
 type Release = NonNullable<NonNullable<CatalogueEdit["details"]>["release"]>;
@@ -496,6 +501,15 @@ async function view(tx: Tx, row: RecordView, blockers: Blocker[]) {
       watchProviderName: watchProvider.name,
     })),
     videos: row.videos,
+    unifiedPublishCandidates:
+      type === "GAME"
+        ? await findUnifiedPublishGameChildren(
+            tx,
+            id,
+            reviewStatus,
+            publicationStatus,
+          )
+        : [],
   };
 }
 
@@ -1453,6 +1467,25 @@ export async function mutateCatalogueTitle(
           "Resolve the publication requirements first.",
           blockers,
         );
+      const unifiedChildren =
+        publish && row.type === "GAME"
+          ? await findUnifiedPublishGameChildren(
+              tx,
+              id,
+              row.reviewStatus,
+              row.publicationStatus,
+            )
+          : [];
+      if (publish && mutation.expectedImportedChildIds !== undefined) {
+        const actualIds = unifiedChildren.map((item) => item.id).sort();
+        const expectedIds = [...mutation.expectedImportedChildIds].sort();
+        if (!isDeepStrictEqual(actualIds, expectedIds)) {
+          throw new CatalogueEditError(
+            "STALE",
+            "The eligible additional content changed before publication. Reload to review the updated list.",
+          );
+        }
+      }
       const publicationStatus = publish ? "PUBLISHED" : "DRAFT";
       await tx.title.update({
         where: { id },
@@ -1470,6 +1503,31 @@ export async function mutateCatalogueTitle(
           },
         },
       });
+      if (publish && unifiedChildren.length) {
+        try {
+          await publishUnifiedGameChildren(
+            tx,
+            staff,
+            requestId,
+            id,
+            unifiedChildren,
+          );
+        } catch (error) {
+          if (error instanceof GameChildError) {
+            if (error.code === "CONFLICT") {
+              throw new CatalogueEditError(
+                "STALE",
+                "The eligible additional content changed before publication. Reload to review the updated list.",
+              );
+            }
+            throw new CatalogueEditError(
+              "NOT_READY",
+              "One or more reviewed children cannot be published because of invalid or unavailable references.",
+            );
+          }
+          throw error;
+        }
+      }
       return view(tx, await loadTitle(tx, id), blockers);
     });
   } catch (error) {

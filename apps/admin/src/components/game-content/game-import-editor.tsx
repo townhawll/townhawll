@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { useGameContentLeaveGuard } from "./use-game-content-leave-guard";
 import { useRouter } from "next/navigation";
@@ -44,24 +46,24 @@ const classificationOptions: readonly {
 }[] = [
   {
     destination: "TITLE",
-    title: "Independent title",
+    title: "Independent game",
     description:
       "A game or substantial expansion with its own page, ratings and Library tracking.",
   },
   {
     destination: "GAME_VERSION",
-    title: "Game version",
+    title: "Version or remaster",
     description:
       "A remaster or enhanced technical release of an existing game.",
   },
   {
     destination: "GAME_EDITION",
-    title: "Game edition",
+    title: "Commercial edition",
     description: "A commercial edition such as Deluxe or Ultimate.",
   },
   {
     destination: "GAME_ADD_ON",
-    title: "Add-on",
+    title: "DLC or small expansion",
     description: "Minor DLC, small expansions and bonus content.",
   },
 ];
@@ -175,18 +177,39 @@ function initialForm(
   };
 }
 
+export type GameImportPlan = Plan;
+
 export function GameImportEditor({
   plan,
   canOverride,
   backHref,
+  forceClassify = false,
 }: {
   plan: Plan;
   canOverride: boolean;
   backHref: string;
+  forceClassify?: boolean | undefined;
 }) {
   const router = useRouter();
   const [receipt, setReceipt] = useState<Receipt>(plan);
-  const [choosing, setChoosing] = useState(plan.destination === "TITLE");
+  const suggested =
+    plan.suggestion?.preferredDestination ??
+    plan.suggestion?.choices[0] ??
+    "TITLE";
+  const [destination, setDestination] = useState<Destination>(
+    plan.destination === "TITLE" && !plan.canonicalClassification
+      ? suggested
+      : plan.destination,
+  );
+  const needsClassificationDecision = Boolean(
+    forceClassify ||
+    !plan.suggestion?.supported ||
+    plan.suggestion.state !== "CLASSIFIED" ||
+    (destination !== "TITLE" && plan.parent.status !== "RESOLVED"),
+  );
+  const [choosing, setChoosing] = useState(
+    plan.destination === "TITLE" && needsClassificationDecision,
+  );
   const restoreEditor = useRef<{
     destination: Destination;
     kind: Kind;
@@ -194,12 +217,6 @@ export function GameImportEditor({
     reason: string;
     form: ReturnType<typeof gameChildForm>;
   } | null>(null);
-  const suggested = plan.suggestion?.choices[0] ?? "TITLE";
-  const [destination, setDestination] = useState<Destination>(
-    plan.destination === "TITLE" && !plan.canonicalClassification
-      ? suggested
-      : plan.destination,
-  );
   const initialKind = canonicalGameTypeSchema.safeParse(
     plan.suggestion?.type === "DLC" ? "EXPANSION" : plan.suggestion?.type,
   );
@@ -381,6 +398,33 @@ export function GameImportEditor({
     }
   }
 
+  async function ensureChildClassified(
+    edits: GameChildInput,
+  ): Promise<Receipt | null> {
+    if (receipt.destination !== "TITLE") return receipt;
+    if (!parentTitleId) {
+      setError("Select a parent game before saving.");
+      return null;
+    }
+    if (needsOverride && !canOverride) {
+      setError("A catalogue administrator must resolve this classification.");
+      return null;
+    }
+    if (needsOverride && reason.trim().length < 3) {
+      setError("Enter an editorial reason of at least 3 characters.");
+      return null;
+    }
+    const saved = await gameContentRequest<Receipt>(gameDraftEndpoint, {
+      action: "classifyGame",
+      id: plan.id,
+      revision: receipt.revision,
+      classification: { ...edits, parentTitleId },
+      ...(needsOverride && { reason: reason.trim() }),
+    });
+    setReceipt(saved);
+    return saved;
+  }
+
   async function saveDraft() {
     if (lock.current) return;
     setError(undefined);
@@ -390,12 +434,17 @@ export function GameImportEditor({
     lock.current = true;
     setBusy(true);
     try {
-      const saved = await gameContentRequest<Receipt>(gameDraftEndpoint, {
-        action: "saveGameChild",
-        id: plan.id,
-        revision: receipt.revision,
-        edits,
-      });
+      const classified = await ensureChildClassified(edits);
+      if (!classified) return;
+      const saved =
+        receipt.destination === "TITLE"
+          ? classified
+          : await gameContentRequest<Receipt>(gameDraftEndpoint, {
+              action: "saveGameChild",
+              id: plan.id,
+              revision: classified.revision,
+              edits,
+            });
       setReceipt(saved);
       setBaseline(state);
       setNotice("Draft saved.");
@@ -420,8 +469,10 @@ export function GameImportEditor({
     lock.current = true;
     setBusy(true);
     try {
-      let current = receipt;
-      if (dirty) {
+      const wasUnclassified = receipt.destination === "TITLE";
+      let current = await ensureChildClassified(edits);
+      if (!current) return;
+      if (!wasUnclassified && dirty) {
         current = await gameContentRequest<Receipt>(gameDraftEndpoint, {
           action: "saveGameChild",
           id: plan.id,
@@ -429,6 +480,8 @@ export function GameImportEditor({
           edits,
         });
         setReceipt(current);
+        setBaseline(state);
+      } else if (wasUnclassified) {
         setBaseline(state);
       }
       if (current.status !== "READY") {
@@ -501,16 +554,30 @@ export function GameImportEditor({
     classificationOptions.find(
       ({ destination: value }) => value === destination,
     )?.title ?? destinationLabels[destination];
+  const resolvedParentName =
+    plan.parent.candidates.find((candidate) => candidate.id === parentTitleId)
+      ?.name ?? null;
+  const canChangeType =
+    canOverride || (plan.suggestion?.choices.length ?? 0) > 1;
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5">
-      <header>
+    <div className="mx-auto max-w-5xl space-y-5">
+      <header className="space-y-1">
+        <Link
+          className="inline-flex items-center gap-1.5 rounded-sm text-xs text-foreground-muted hover:text-foreground"
+          href="/content/new"
+        >
+          <ArrowLeft aria-hidden="true" className="size-3" />
+          Import content
+        </Link>
         <h1 className="text-2xl font-semibold">{plan.defaults.name}</h1>
         <p className="text-sm text-foreground-secondary">
-          Imported game ·{" "}
-          {plan.suggestion?.providerLabel ??
-            readable(plan.suggestion?.type ?? "GAME")}{" "}
-          · Editorial draft
+          {choosing
+            ? `Imported game · ${
+                plan.suggestion?.providerLabel ??
+                readable(plan.suggestion?.type ?? "GAME")
+              } · Editorial draft`
+            : `${classificationLabel}${resolvedParentName ? ` for ${resolvedParentName}` : ""} · Editorial draft`}
         </p>
       </header>
       <fieldset
@@ -549,7 +616,7 @@ export function GameImportEditor({
                   </div>
                   <div className="min-w-0">
                     <dt className="text-xs text-foreground-muted">
-                      Recommended destination
+                      Recommended content type
                     </dt>
                     <dd className="mt-1 font-medium">
                       {classificationOptions.find(
@@ -560,7 +627,7 @@ export function GameImportEditor({
                 </dl>
                 <fieldset className="space-y-2">
                   <legend className="text-sm font-medium">
-                    Choose a destination
+                    Choose content type
                   </legend>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {classificationOptions.map((option) => {
@@ -611,14 +678,20 @@ export function GameImportEditor({
                   </div>
                 </fieldset>
                 {destination === "TITLE" ? (
-                  <Select
-                    aria-label="Independent title type"
-                    value={kind}
-                    options={canonicalGameTypeSchema.options
-                      .filter((value) => canOverride || value === suggestedKind)
-                      .map((value) => ({ value, label: readable(value) }))}
-                    onValueChange={setKind}
-                  />
+                  (canOverride ||
+                    kind !== suggestedKind ||
+                    plan.suggestion?.choices.includes("TITLE")) && (
+                    <Select
+                      aria-label="Game subtype"
+                      value={kind}
+                      options={canonicalGameTypeSchema.options
+                        .filter(
+                          (value) => canOverride || value === suggestedKind,
+                        )
+                        .map((value) => ({ value, label: readable(value) }))}
+                      onValueChange={setKind}
+                    />
+                  )
                 ) : (
                   <section className="space-y-3">
                     <div>
@@ -776,13 +849,25 @@ export function GameImportEditor({
             </div>
           </section>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-medium">{classificationLabel}</h2>
               <p className="mt-1 text-xs text-foreground-muted">
-                Editing {plan.defaults.name}
+                {resolvedParentName
+                  ? `Belongs to ${resolvedParentName} · Submits as draft for review before publishing`
+                  : `Editing ${plan.defaults.name}`}
               </p>
             </div>
+            {canChangeType && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={showClassification}
+              >
+                Change type
+              </Button>
+            )}
           </div>
         )}
         {!choosing && destination !== "TITLE" && plan.suggestion?.supported && (
@@ -802,21 +887,14 @@ export function GameImportEditor({
             <Button
               type="button"
               variant="secondary"
-              onClick={showClassification}
-            >
-              Back
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!dirty}
+              disabled={!dirty && receipt.destination !== "TITLE"}
               onClick={() => void saveDraft()}
             >
               Save draft
             </Button>
             <Button
               type="button"
-              disabled={!dirty && receipt.status === "READY"}
+              disabled={busy}
               onClick={() => void reviewAndSubmit()}
             >
               {receipt.status === "READY" && !dirty
@@ -850,6 +928,6 @@ export function GameImportEditor({
           {error}
         </p>
       )}
-    </main>
+    </div>
   );
 }

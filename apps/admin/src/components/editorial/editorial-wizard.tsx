@@ -15,9 +15,8 @@ import {
   Save,
   ArrowLeft,
   Trash2,
-  Tags,
 } from "lucide-react";
-import { Spinner, buttonVariants, cn } from "@townhawll/ui";
+import { Spinner, cn } from "@townhawll/ui";
 import { EditorButton as Button } from "./fields";
 import styles from "./editorial.module.css";
 import {
@@ -49,6 +48,8 @@ import {
   GameChildrenSection,
   type DraftGameChildrenData,
 } from "./game-children-section";
+import { ContentTypeDialog } from "./content-type-dialog";
+import type { GameImportPlan } from "../game-content/game-import-editor";
 import { ResearchPrompts } from "./research-prompts";
 import {
   genreReviewBlockReason,
@@ -70,9 +71,14 @@ const stepLabels = [
   "Review",
 ];
 const gameStepLabels = [
-  ...stepLabels.slice(0, 6),
-  "Versions & Additional Content",
-  stepLabels[6]!,
+  "Basics",
+  "Media & Videos",
+  "Genres & Ratings",
+  "Languages & Platforms",
+  "People & Relationships",
+  "Additional Details",
+  "Versions, Editions & DLC",
+  "Review",
 ] as const;
 const gameStepValues = [1, 2, 3, 4, 5, 6, 8, 7] as const;
 
@@ -126,14 +132,14 @@ export function EditorialWizard({
   initial,
   canPublish = false,
   canOverride = false,
-  classificationHref,
+  gameImportPlan,
   initialTaxonomy = EMPTY_TAXONOMY,
   watchProviderOptions = [],
 }: Readonly<{
   initial: EditorialDraft;
   canPublish?: boolean;
   canOverride?: boolean;
-  classificationHref?: string | undefined;
+  gameImportPlan?: GameImportPlan | undefined;
   initialTaxonomy?: TaxonomySnapshot;
   watchProviderOptions?: readonly WatchProviderOption[];
 }>) {
@@ -186,6 +192,7 @@ export function EditorialWizard({
     [invalid, setInvalid] = useState<{ path: string; message: string }[]>([]),
     discardDialog = useRef<HTMLDialogElement>(null),
     leaveDialog = useRef<HTMLDialogElement>(null),
+    contentTypeDialog = useRef<HTMLDialogElement>(null),
     requestInFlight = useRef(false),
     [leaveUrl, setLeaveUrl] = useState<string | null>(null),
     allowLeave = useRef(false),
@@ -348,6 +355,7 @@ export function EditorialWizard({
       setConflict(true);
   }
   const gameChildrenLoadStarted = useRef(false);
+  const gameChildrenInitialRefreshStarted = useRef(false);
   function applyGameChildrenResponse(response: GameChildrenReceipt) {
     setGameChildrenData(response);
     setGameChildrenError(undefined);
@@ -357,7 +365,13 @@ export function EditorialWizard({
       status: response.status,
       document: {
         ...current.document,
-        relatedGameCandidates: response.candidates,
+        relatedGameCandidates: [
+          ...response.candidates,
+          ...(response.reviewCandidates ?? []),
+        ],
+        ...(response.needsReview
+          ? { relatedGameReview: response.needsReview }
+          : {}),
       },
     }));
   }
@@ -381,12 +395,6 @@ export function EditorialWizard({
           id: draft.id,
         });
         applyGameChildrenResponse(saved);
-        const refreshed = await mutate<GameChildrenReceipt>({
-          action: "refreshDraftGameChildren",
-          id: draft.id,
-          revision: saved.revision,
-        });
-        applyGameChildrenResponse(refreshed);
       } catch (cause) {
         setGameChildrenError(
           cause instanceof Error
@@ -408,6 +416,30 @@ export function EditorialWizard({
       }
     })();
   }, [candidate.title.type, draft.id, draft.importedTitle]);
+  useEffect(() => {
+    if (
+      candidate.title.type !== "GAME" ||
+      draft.importedTitle ||
+      step !== 8 ||
+      !gameChildrenData ||
+      gameChildrenInitialRefreshStarted.current ||
+      draft.document.relatedGameCandidates !== undefined ||
+      draft.document.relatedGameReview !== undefined ||
+      requestInFlight.current
+    )
+      return;
+    gameChildrenInitialRefreshStarted.current = true;
+    void refreshGameChildrenRef.current();
+  }, [
+    candidate.title.type,
+    draft.document.relatedGameCandidates,
+    draft.document.relatedGameReview,
+    draft.importedTitle,
+    gameChildrenData,
+    step,
+  ]);
+  const refreshGameChildrenRef = useRef(refreshGameChildren);
+  refreshGameChildrenRef.current = refreshGameChildren;
   async function refreshGameChildren() {
     if (conflict || !beginRequest()) return;
     setPendingAction("refreshGameChildren");
@@ -878,18 +910,6 @@ export function EditorialWizard({
                 watchProviders: watchProviderOptions,
               }}
             />
-            {classificationHref && (
-              <Link
-                href={classificationHref}
-                className={cn(
-                  buttonVariants({ variant: "secondary", size: "sm" }),
-                  "gap-1.5 text-[13px] font-medium max-sm:min-h-10",
-                )}
-              >
-                <Tags className="size-3.5" aria-hidden="true" />
-                Change classification
-              </Link>
-            )}
             <Button
               variant="ghost"
               disabled={pending}
@@ -921,7 +941,7 @@ export function EditorialWizard({
                     disabled={pending}
                     onClick={() => navigate(number)}
                     aria-current={step === number ? "step" : undefined}
-                    aria-label={`${index + 1}. ${number === 8 ? label : (EDITORIAL_STEPS[number - 1] ?? label)}`}
+                    aria-label={`${index + 1}. ${isGame ? label : (EDITORIAL_STEPS[number - 1] ?? label)}`}
                     className={cn(
                       "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] leading-4 transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 max-sm:min-h-10",
                       step === number
@@ -1020,12 +1040,26 @@ export function EditorialWizard({
                     change({ ...edits, gameChildren })
                   }
                   onLocalDirtyChange={setGameChildrenLocalDirty}
-                  onNavigateToRelationships={() => navigate(5)}
                 />
               </div>
             )}
             {step === 1 ? (
-              <BasicSection {...section} />
+              <BasicSection
+                {...section}
+                {...(isGame &&
+                !draft.importedTitle &&
+                gameImportPlan &&
+                !gameImportPlan.importedTitleId &&
+                gameImportPlan.status !== "DISCARDED" &&
+                gameImportPlan.suggestion?.supported &&
+                (canOverride ||
+                  (gameImportPlan.suggestion?.choices.length ?? 0) > 1)
+                  ? {
+                      onChangeContentType: () =>
+                        contentTypeDialog.current?.showModal(),
+                    }
+                  : {})}
+              />
             ) : step === 2 ? (
               <MediaSection {...section} />
             ) : step === 3 ? (
@@ -1201,6 +1235,86 @@ export function EditorialWizard({
           </Button>
         </div>
       </dialog>
+      {isGame &&
+        !draft.importedTitle &&
+        gameImportPlan &&
+        !gameImportPlan.importedTitleId &&
+        gameImportPlan.status !== "DISCARDED" &&
+        gameImportPlan.suggestion?.supported && (
+          <ContentTypeDialog
+            dialogRef={contentTypeDialog}
+            plan={gameImportPlan}
+            draft={draft}
+            canOverride={canOverride}
+            dirty={dirty}
+            busy={pending}
+            onClose={() => contentTypeDialog.current?.close()}
+            onConfirm={async ({ classification, reason }) => {
+              if (conflict || !beginRequest()) return;
+              setPendingAction("save");
+              setError(null);
+              try {
+                const saved = await mutate<{
+                  id: string;
+                  revision: number;
+                  status: EditorialDraft["status"];
+                  destination: GameImportPlan["destination"];
+                }>({
+                  action: "classifyGame",
+                  id: draft.id,
+                  revision: draft.revision,
+                  classification,
+                  ...(reason ? { reason } : {}),
+                });
+                contentTypeDialog.current?.close();
+                if (
+                  saved.destination === "TITLE" &&
+                  classification.destination === "TITLE"
+                ) {
+                  setDraft((old) => ({
+                    ...old,
+                    revision: saved.revision,
+                    status: saved.status,
+                    document: {
+                      ...old.document,
+                      gameClassification: classification,
+                      edits: {
+                        ...old.document.edits,
+                        changes: {
+                          ...old.document.edits.changes,
+                          gameMetadata: {
+                            ...old.document.edits.changes.gameMetadata,
+                            gameType: classification.kind,
+                          },
+                        },
+                      },
+                    },
+                  }));
+                  setEdits((current) => ({
+                    ...current,
+                    changes: {
+                      ...current.changes,
+                      gameMetadata: {
+                        ...current.changes.gameMetadata,
+                        gameType: classification.kind,
+                      },
+                    },
+                  }));
+                  setNotice("Content type updated.");
+                } else {
+                  allowLeave.current = true;
+                  router.replace(`/content/drafts/${draft.id}`);
+                  router.refresh();
+                }
+              } catch (cause) {
+                failure(cause);
+              } finally {
+                finishRequest();
+                setPendingAction(null);
+              }
+            }}
+          />
+        )}
     </div>
   );
 }

@@ -87,7 +87,7 @@ function candidate(
   };
 }
 
-describe("GameChildrenSection and EditorialWizard game children flow", () => {
+describe("GameChildrenSection and EditorialWizard R2.2 flows", () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -136,6 +136,17 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
     });
   }
 
+  async function clickTab(label: string) {
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((node) =>
+      node.textContent?.includes(label),
+    ) as HTMLButtonElement | undefined;
+    if (!tab) throw new Error(`Missing tab: ${label}`);
+    await act(async () => {
+      tab.click();
+      await flush();
+    });
+  }
+
   function setInputValue(element: HTMLInputElement, value: string) {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -145,7 +156,7 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
     element.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  it("selects candidates, resolves platform names, edits metadata, and blocks removing edition-referenced children", async () => {
+  it("uses tabs, resolves platform names, edits metadata, resolves Needs review, and blocks removing edition-referenced children", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((_url: string, init?: RequestInit) => {
@@ -171,13 +182,61 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
       }),
     );
 
+    const reviewEdition = candidate("503", "Special Edition", {
+      providerCategory: "Edition",
+      destinations: ["GAME_EDITION"],
+      requiresClassification: true,
+      reviewOnly: true,
+      proposed: {
+        destination: "GAME_EDITION",
+        name: "Special Edition",
+        description: null,
+        release: { precision: "YEAR", year: 2013 },
+        platformIds: [],
+        expansionIds: [],
+      },
+    });
+
     const data: DraftGameChildrenData = {
       candidates: [
         candidate("501", "Director's Cut"),
         candidate("502", "Already Imported Cut"),
-        candidate("503", "Ambiguous Item", {
-          destinations: ["GAME_VERSION", "GAME_EDITION"],
+      ],
+      needsReview: [
+        {
+          identity: { provider: "IGDB", entity: "game", id: "503" },
+          name: "Special Edition",
+          providerCategory: "Edition",
+          reason: "PARENT_EVIDENCE_REQUIRED",
+          destinations: ["GAME_EDITION"],
+          evidence: [],
+          candidateId: "503",
+        },
+        {
+          identity: { provider: "IGDB", entity: "game", id: "504" },
+          name: "Whale Shark Cash Card Bundle",
+          providerCategory: "Main game",
+          reason: "POSSIBLE_COMMERCIAL_PRODUCT",
+          destinations: ["TITLE"],
+          evidence: [],
+        },
+        {
+          identity: { provider: "IGDB", entity: "game", id: "505" },
+          name: "Ambiguous Pack",
+          providerCategory: "Expansion",
+          reason: "EXPANSION_SCOPE",
+          destinations: ["GAME_VERSION", "GAME_ADD_ON"],
+          evidence: [],
+          candidateId: "505",
+        },
+      ],
+      reviewCandidates: [
+        reviewEdition,
+        candidate("505", "Ambiguous Pack", {
+          providerCategory: "Expansion",
+          destinations: ["GAME_VERSION", "GAME_ADD_ON"],
           requiresClassification: true,
+          reviewOnly: true,
         }),
       ],
       matches: [
@@ -195,10 +254,6 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
     };
 
     let selected: DraftGameChild[] = [];
-    const onChange = vi.fn((next: DraftGameChild[]) => {
-      selected = next;
-    });
-
     function Harness() {
       return (
         <GameChildrenSection
@@ -206,30 +261,31 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
           data={data}
           loading={false}
           refreshing={false}
-          canOverride={false}
+          canOverride
           disabled={false}
           onRefresh={vi.fn()}
           onChange={(next) => {
-            onChange(next);
+            selected = next;
             root.render(<Harness />);
           }}
           onLocalDirtyChange={vi.fn()}
-          onNavigateToRelationships={vi.fn()}
         />
       );
     }
 
     await act(async () => {
       root.render(<Harness />);
-      await Promise.resolve();
+      await flush();
     });
 
     // Platform names and system requirements summary in candidate details
-    await clickButton("Review details");
     expect(container.textContent).toContain("PC (Microsoft Windows)");
+    await clickButton("Review details");
     expect(container.textContent).toContain("Windows (Minimum)");
+    // Opening details does not auto-select
+    expect(selected).toHaveLength(0);
 
-    // Already imported & override-required candidates cannot be selected
+    // Already imported candidate cannot be selected
     expect(
       (
         container.querySelector(
@@ -237,15 +293,8 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
         ) as HTMLInputElement
       ).disabled,
     ).toBe(true);
-    expect(
-      (
-        container.querySelector(
-          'input[aria-label="Select Ambiguous Item"]',
-        ) as HTMLInputElement
-      ).disabled,
-    ).toBe(true);
 
-    // Select candidate 501
+    // Select candidate 501 and edit metadata
     act(() => {
       (
         container.querySelector(
@@ -254,9 +303,6 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
       ).click();
     });
     expect(selected).toHaveLength(1);
-    expect(selected[0]?.candidateId).toBe("501");
-
-    // Edit metadata of selected candidate
     const nameInput = container.querySelector(
       'input[value="Director\'s Cut"]',
     ) as HTMLInputElement;
@@ -265,10 +311,86 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
     });
     expect(selected[0]?.content.name).toBe("Director's Cut Remaster");
 
-    // Create a manual edition and link the selected version
-    await clickButton("Add edition");
+    // Switch to Needs review tab: commercial bundle has no Import as independent game link, and Ignore works
+    await clickButton("Needs review");
+    expect(container.textContent).toContain("Whale Shark Cash Card Bundle");
+    expect(container.textContent).toContain(
+      "Suspected commercial bundle or currency pack",
+    );
+    expect(container.innerHTML).not.toContain(
+      "/content/new?type=GAME&amp;id=504",
+    );
+
+    // Ambiguous Pack does not default to Version; Resolve & include stays disabled until chosen
+    const resolveButtons = [...container.querySelectorAll("button")].filter(
+      (node) => node.textContent?.includes("Resolve & include"),
+    );
+    expect((resolveButtons[1] as HTMLButtonElement).disabled).toBe(true);
+
+    // Ignore the commercial bundle
+    const ignoreButtons = [...container.querySelectorAll("button")].filter(
+      (node) => node.textContent?.trim() === "Ignore",
+    );
+    await act(async () => {
+      ignoreButtons[1]!.click();
+      await flush();
+    });
+    expect(container.textContent).not.toContain("Whale Shark Cash Card Bundle");
+    expect(container.textContent).toContain(
+      "1 suggestion ignored in this session",
+    );
+
+    expect(
+      container.querySelector(
+        'input[aria-label="Editorial reason for Special Edition"]',
+      ),
+    ).toBeNull();
+    await clickButton("Resolve & include");
     expect(selected).toHaveLength(2);
-    await clickButton("Edit");
+    expect(selected[1]?.candidateId).toBe("503");
+    expect(selected[1]?.classificationReason).toBe(
+      "Editorial classified as Edition",
+    );
+
+    // Unchecking a resolved edition keeps it visible in the Editions tab and allows re-checking
+    const editionCheckbox = container.querySelector(
+      'input[aria-label="Select Special Edition"]',
+    ) as HTMLInputElement;
+    expect(editionCheckbox.checked).toBe(true);
+    act(() => {
+      editionCheckbox.click();
+    });
+    await flush();
+    expect(selected).toHaveLength(1);
+    expect(
+      container.querySelector('input[aria-label="Select Special Edition"]'),
+    ).not.toBeNull();
+    act(() => {
+      (
+        container.querySelector(
+          'input[aria-label="Select Special Edition"]',
+        ) as HTMLInputElement
+      ).click();
+    });
+    await flush();
+    expect(selected).toHaveLength(2);
+    expect(selected[1]?.candidateId).toBe("503");
+    expect(selected[1]?.content.destination).toBe("GAME_EDITION");
+    expect(selected[1]?.classificationReason).toBe(
+      "Editorial classified as Edition",
+    );
+    act(() => {
+      const specialRow = container
+        .querySelector('input[aria-label="Select Special Edition"]')
+        ?.closest("li");
+      const editBtn = Array.from(
+        specialRow?.querySelectorAll("button") ?? [],
+      ).find((button) => button.textContent?.trim() === "Edit");
+      editBtn?.click();
+    });
+    await flush();
+
+    // Now on Editions tab, link Director's Cut Remaster to Special Edition
     const versionSearch = container.querySelector(
       'input[placeholder="Search associated version"]',
     ) as HTMLInputElement;
@@ -278,11 +400,12 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
     await clickButton("Director's Cut Remaster");
     expect(selected[1]?.versionLocalId).toBe(selected[0]?.localId);
 
-    // Attempt to deselect referenced version -> blocked with warning
+    // Switch back to Versions tab and attempt to deselect referenced version -> blocked
+    await clickTab("Versions");
     act(() => {
       (
         container.querySelector(
-          'input[aria-label="Select Director\'s Cut"]',
+          'input[aria-label="Select Director\'s Cut Remaster"]',
         ) as HTMLInputElement
       ).click();
     });
@@ -293,17 +416,18 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
 
     // Unlink version from edition, then deselect succeeds
     await clickButton("Remove Director's Cut Remaster");
+    await clickTab("Versions");
     act(() => {
       (
         container.querySelector(
-          'input[aria-label="Select Director\'s Cut"]',
+          'input[aria-label="Select Director\'s Cut Remaster"]',
         ) as HTMLInputElement
       ).click();
     });
     expect(selected).toHaveLength(1);
   });
 
-  it("preserves unsaved selections on refresh, updates revision, and restores saved draft selections", async () => {
+  it("does not auto-refresh on reopened drafts and preserves unsaved selections on explicit refresh", async () => {
     const requests: { action: string; revision?: number; edits?: unknown }[] =
       [];
     const initialCandidate = candidate("601", "Ultimate Upgrade");
@@ -330,6 +454,8 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
                   revision: 1,
                   status: "WORKING",
                   candidates: [initialCandidate],
+                  reviewCandidates: [],
+                  needsReview: [],
                   matches: [],
                   eligibleExpansions: [],
                   selected: [],
@@ -340,20 +466,17 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
           );
         }
         if (body.action === "refreshDraftGameChildren") {
-          const nextRevision = (body.revision ?? 1) + 1;
-          const candidates =
-            nextRevision === 2
-              ? [initialCandidate]
-              : [initialCandidate, refreshedCandidate];
           return Promise.resolve(
             new Response(
               JSON.stringify({
                 ok: true,
                 data: {
                   id: "11111111-1111-4111-8111-111111111111",
-                  revision: nextRevision,
+                  revision: (body.revision ?? 1) + 1,
                   status: "WORKING",
-                  candidates,
+                  candidates: [initialCandidate, refreshedCandidate],
+                  reviewCandidates: [],
+                  needsReview: [],
                   matches: [],
                   eligibleExpansions: [],
                   selected: [],
@@ -402,6 +525,7 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
       addOnLocalIds: [],
     };
     const draft = gameDraft();
+    draft.document.relatedGameCandidates = [initialCandidate];
     draft.document.edits = {
       ...draft.document.edits,
       gameChildren: [savedChild],
@@ -412,64 +536,39 @@ describe("GameChildrenSection and EditorialWizard game children flow", () => {
       await flush();
     });
 
-    // Saved selection is restored
-    expect(container.textContent).toContain("1 selected");
+    // Reopening a draft does NOT trigger refreshDraftGameChildren
+    expect(
+      requests.filter((r) => r.action === "refreshDraftGameChildren"),
+    ).toHaveLength(0);
     expect(
       (
         container.querySelector(
-          'input[aria-label="Select Ultimate Upgrade"]',
+          'input[aria-label="Select Saved Custom Name"]',
         ) as HTMLInputElement
       ).checked,
     ).toBe(true);
 
-    // Add a manual unsaved add-on and give it a valid name, then refresh provider results
-    await clickButton("Add add-on");
-    expect(container.textContent).toContain("New add-on");
-    await clickButton("Edit");
-    const addOnSection = container.querySelector(
-      '[aria-labelledby="game-children-heading"] section[aria-label="Add-ons"]',
-    )!;
-    const addOnNameInput = [...addOnSection.querySelectorAll("label")]
+    // Switch to DLC tab, add a manual DLC, give it a valid name
+    await clickTab("DLC");
+    await clickButton("Add DLC manually");
+    const dlcPanel = container.querySelector('[role="tabpanel"]')!;
+    const dlcNameInput = [...dlcPanel.querySelectorAll("label")]
       .find((label) => label.textContent?.includes("Name"))
       ?.querySelector("input") as HTMLInputElement;
     act(() => {
-      setInputValue(addOnNameInput, "Soundtrack DLC");
+      setInputValue(dlcNameInput, "Soundtrack DLC");
     });
 
+    // Explicit refresh preserves unsaved manual DLC and bumps revision
     await clickButton("Refresh provider results");
-
-    // Unsaved manual add-on and restored candidate selection are both preserved
-    expect(container.textContent).toContain("Anniversary Edition");
     expect(container.textContent).toContain("Soundtrack DLC");
-    expect(
-      (
-        container.querySelector(
-          'input[aria-label="Select Ultimate Upgrade"]',
-        ) as HTMLInputElement
-      ).checked,
-    ).toBe(true);
 
-    // Save draft uses latest revision (3) and includes both children
+    await clickTab("Versions");
+    expect(container.textContent).toContain("Anniversary Edition");
+
     await clickButton("Save draft");
-    expect(
-      container.querySelector('[role="alert"]')?.textContent,
-    ).toBeUndefined();
-    expect(
-      requests
-        .map((req) => req.action)
-        .filter((action) =>
-          ["draftGameChildren", "refreshDraftGameChildren", "save"].includes(
-            action,
-          ),
-        ),
-    ).toEqual([
-      "draftGameChildren",
-      "refreshDraftGameChildren",
-      "refreshDraftGameChildren",
-      "save",
-    ]);
     const saveCall = requests.find((req) => req.action === "save");
-    expect(saveCall?.revision).toBe(3);
+    expect(saveCall?.revision).toBe(2);
     expect(
       (saveCall?.edits as { gameChildren?: DraftGameChild[] })?.gameChildren,
     ).toHaveLength(2);

@@ -320,5 +320,6 @@ export const catalogueMutation = z.discriminatedUnion("action", [
     action: z.enum(["approve", "publish", "unpublish", "delete", "restore"]),
     revision: catalogueRevision,
     confirmed: z.literal(true),
+    expectedImportedChildIds: z.array(catalogueTitleId).max(200).optional(),
   }),
 ]);

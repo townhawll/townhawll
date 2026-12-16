@@ -316,7 +316,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "allows saving an unfinished %s but requires an explicit anime decision at final review",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       expect(validateEditorialEdits(document, document.edits)).toEqual(
         document.edits,
       );
@@ -349,7 +352,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "requires an explicit %s editorial choice regardless of provider metadata",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const provenance = document.source.title.mappings[0]!;
       const genreIdentity =
         type === "GAME"
@@ -481,7 +487,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES"] as const)(
     "retains normalized %s country codes through save parsing and accepted handoff",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const source = document.source.title.mappings[0]!;
       const original = structuredClone(document.source);
       for (const { codes, expected } of [
@@ -536,7 +545,10 @@ describe("editorial documents", () => {
     },
   );
   it("normalizes and deduplicates manual audio selections without evidence, including legacy game drafts", () => {
-    const document = initialEditorialDocument(handoff("GAME"));
+    const candidateHandoff = handoff("GAME");
+    if (candidateHandoff.candidate.title.type === "GAME")
+      candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+    const document = initialEditorialDocument(candidateHandoff);
     const source = document.source.title.mappings[0]!;
     document.edits = validateEditorialEdits(document, {
       ...document.edits,
@@ -591,7 +603,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES"] as const)(
     "allows %s audio-language edits without an evidence URL and retains them through draft serialization",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const source = document.source.title.mappings[0]!;
       const original = structuredClone(document.source);
       for (const codes of [["hi"], ["ta", "te"], []]) {
@@ -892,7 +907,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "initializes %s without pretending recommendations are accepted",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       expect(document.source.title.type).toBe(type);
       expect(document.edits.canonical.title).toBeTruthy();
       expect(document.edits.selectedMedia).toEqual([]);

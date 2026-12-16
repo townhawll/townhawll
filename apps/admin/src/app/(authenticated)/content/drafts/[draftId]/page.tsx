@@ -45,6 +45,7 @@ export default async function EditorialDraftPage({
       <GameImportEditor
         plan={plan}
         canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
+        forceClassify={classify === "1"}
         backHref={
           classify === "1" ? `/content/drafts/${draftId}` : "/content/new"
         }
@@ -69,14 +70,7 @@ export default async function EditorialDraftPage({
     <EditorialWizard
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
       canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
-      classificationHref={
-        plan &&
-        !draft.importedTitle &&
-        !plan.importedTitleId &&
-        plan.status !== "DISCARDED"
-          ? `/content/drafts/${draftId}?classify=1`
-          : undefined
-      }
+      gameImportPlan={plan ?? undefined}
       initialTaxonomy={await taxonomyManagement.vocabulary()}
       initial={draft}
       watchProviderOptions={watchProviderOptions}

@@ -122,34 +122,6 @@ export function TaxonomySection({
       />
       {title.type === "GAME" && (
         <Group title="Game classification">
-          <div className="max-w-xs">
-            <SelectField
-              label="Game category"
-              value={title.metadata.gameType}
-              options={
-                [
-                  "MAIN_GAME",
-                  "DLC",
-                  "EXPANSION",
-                  "STANDALONE_EXPANSION",
-                  "REMAKE",
-                  "REMASTER",
-                  "EDITION",
-                  "BUNDLE",
-                  "OTHER",
-                ] as const
-              }
-              onChange={(gameType) =>
-                onChange({
-                  ...edits,
-                  changes: {
-                    ...edits.changes,
-                    gameMetadata: { ...edits.changes.gameMetadata, gameType },
-                  },
-                })
-              }
-            />
-          </div>
           {"game" in document.source &&
             !edits.changes.gameMetadata?.modes &&
             values(document.source.game.sourceGameModes).some(({ name }) =>

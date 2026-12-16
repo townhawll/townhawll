@@ -287,6 +287,7 @@ export function GameChildFields({
   form,
   parentTitleId,
   draftMode = false,
+  isManual = false,
   draftMembership,
   platformNames = {},
   hasSteamRequirements = false,
@@ -296,6 +297,7 @@ export function GameChildFields({
   form: GameChildForm;
   parentTitleId: string | null;
   draftMode?: boolean;
+  isManual?: boolean;
   draftMembership?: DraftMembership | undefined;
   platformNames?: Record<string, string> | undefined;
   hasSteamRequirements?: boolean | undefined;
@@ -319,8 +321,9 @@ export function GameChildFields({
           />
           <Group title="Basics">
             <p className="text-xs leading-5 text-foreground-muted">
-              Values from the imported record are editable. Confirm them before
-              saving.
+              {isManual
+                ? "Entered manually by an administrator. Confirm all details before saving."
+                : "Values from the imported record are editable. Confirm them before saving."}
             </p>
             <CatalogueFields
               fields={basicFields(form.destination)}
@@ -333,8 +336,9 @@ export function GameChildFields({
           {(parentTitleId || draftMode) && (
             <Group title="Platform availability">
               <p className="text-xs leading-5 text-foreground-muted">
-                Platform suggestions come from the imported record. Confirm
-                release dates and status for this version.
+                {isManual
+                  ? "Add supported platforms, release dates, and statuses for this version."
+                  : "Platform suggestions come from the imported record. Confirm release dates and status for this version."}
               </p>
               <CatalogueRows
                 rows={form.platforms}
@@ -395,8 +399,9 @@ export function GameChildFields({
           />
           <Group title="Basics">
             <p className="text-xs leading-5 text-foreground-muted">
-              Values from the imported record are editable. Confirm them before
-              saving.
+              {isManual
+                ? "Entered manually by an administrator. Confirm all details before saving."
+                : "Values from the imported record are editable. Confirm them before saving."}
             </p>
             <CatalogueFields
               fields={basicFields(form.destination)}
@@ -499,8 +504,9 @@ export function GameChildFields({
           />
           <Group title="Basics">
             <p className="text-xs leading-5 text-foreground-muted">
-              Values from the imported record are editable. Confirm them before
-              saving.
+              {isManual
+                ? "Entered manually by an administrator. Confirm all details before saving."
+                : "Values from the imported record are editable. Confirm them before saving."}
             </p>
             <CatalogueFields
               fields={basicFields(form.destination)}

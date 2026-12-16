@@ -2,7 +2,7 @@ import type { GameChildReference } from "@townhawll/content/game-child-contracts
 
 export const gameChildrenEndpoint = "/api/content/game-children";
 export const gameDraftEndpoint = "/api/content/drafts";
-export const gameContentTab = "Versions & Additional Content";
+export const gameContentTab = "Versions, Editions & DLC";
 export const destinationLabels = {
   TITLE: "Canonical title",
   GAME_VERSION: "Game version",

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { AnimeChoice } from "./anime-choice";
+import { readable } from "../catalogue/catalogue-fields";
 import { OverviewEditor } from "./overview-editor";
 import { comparisonKey } from "@townhawll/integrations/normalization";
 import { titlePath } from "@townhawll/content/title-slugs";
@@ -26,12 +27,24 @@ export function BasicSection({
   onChange,
   issuePaths,
   enrichment,
-}: SectionProps) {
+  contentTypeLabel,
+  onChangeContentType,
+}: SectionProps & {
+  contentTypeLabel?: string | undefined;
+  onChangeContentType?: (() => void) | undefined;
+}) {
   const title = candidate.title,
     source = document.source.title.mappings[0]!,
     [alias, setAlias] = useState(""),
     [aliasLanguage, setAliasLanguage] = useState(""),
     [aliasLimit, setAliasLimit] = useState(8);
+  const resolvedContentType =
+    title.type === "GAME"
+      ? (contentTypeLabel ??
+        readable(
+          edits.changes.gameMetadata?.gameType ?? title.metadata.gameType,
+        ))
+      : undefined;
   const changeTitle = (patch: NonNullable<typeof edits.changes.title>) =>
     onChange({
       ...edits,
@@ -43,6 +56,21 @@ export function BasicSection({
   return (
     <div className="space-y-6">
       <SectionHeading title="Basic information" />
+      {resolvedContentType && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-sm">
+          <p className="text-foreground-secondary">
+            Content type:{" "}
+            <span className="font-medium text-foreground">
+              {resolvedContentType}
+            </span>
+          </p>
+          {onChangeContentType && (
+            <Button size="sm" variant="ghost" onClick={onChangeContentType}>
+              Change type
+            </Button>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField
           label="Title"

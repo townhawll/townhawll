@@ -154,6 +154,8 @@ export function CanonicalCatalogueEditor({
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [override, setOverride] = useState(false);
+  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [childRefreshKey, setChildRefreshKey] = useState(0);
   const endpoint = `/api/content/catalogue/${title.id}`;
   const dirtySections = Object.values(sections)
     .flat()
@@ -266,16 +268,23 @@ export function CanonicalCatalogueEditor({
       setChanges({});
       setBiographyEdits({});
       setOverride(false);
+      setPublishDialogOpen(false);
+      if (label === "Publishing…" || label === "Unpublishing…") {
+        setChildRefreshKey((current) => current + 1);
+      }
       if (label === "Deleting…") {
         router.replace("/content/catalogue?visibility=deleted");
         router.refresh();
         return;
       }
+      const unifiedCount = title.unifiedPublishCandidates.length;
       setMessage(
         label === "Saving…"
           ? "Catalogue changes saved."
           : label === "Publishing…"
-            ? "Title published."
+            ? unifiedCount > 0
+              ? "Title and reviewed additional content published."
+              : "Title published."
             : label === "Approving…"
               ? "Editorial review approved."
               : "Title moved to draft.",
@@ -648,6 +657,10 @@ export function CanonicalCatalogueEditor({
                   }
                   onClick={() => {
                     const publish = title.publicationStatus === "DRAFT";
+                    if (publish && title.unifiedPublishCandidates.length > 0) {
+                      setPublishDialogOpen(true);
+                      return;
+                    }
                     if (
                       window.confirm(
                         publish
@@ -744,6 +757,7 @@ export function CanonicalCatalogueEditor({
       </p>
       {tab === gameContentTab && (
         <GameChildManager
+          key={`${title.id}:${childRefreshKey}`}
           parentTitleId={title.id}
           initialChild={initialGameChild}
           canCreate={
@@ -1008,6 +1022,103 @@ export function CanonicalCatalogueEditor({
           </div>
         )}
       </form>
+      {publishDialogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unified-publish-heading"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="w-full max-w-lg rounded-md border border-border-default bg-surface-base p-5 shadow-xl">
+            <h2
+              id="unified-publish-heading"
+              className="text-base font-semibold text-foreground-primary"
+            >
+              Publish {title.details.title}
+            </h2>
+            <p className="mt-1.5 text-sm text-foreground-secondary">
+              This will publish the game and its reviewed additional content.
+            </p>
+            <ul className="mt-3 max-h-60 space-y-1.5 overflow-y-auto rounded-md border border-border-subtle bg-surface-subtle/40 p-3 text-sm text-foreground-primary">
+              {title.unifiedPublishCandidates.map((item) => {
+                const kindLabel =
+                  item.destination === "GAME_VERSION"
+                    ? "Version"
+                    : item.destination === "GAME_EDITION"
+                      ? "Edition"
+                      : "DLC";
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate font-medium">{item.name}</span>
+                    <span className="shrink-0 text-xs text-foreground-secondary">
+                      {kindLabel}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-xs text-foreground-secondary">
+              {(() => {
+                const versions = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_VERSION",
+                ).length;
+                const editions = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_EDITION",
+                ).length;
+                const addOns = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_ADD_ON",
+                ).length;
+                const parts = ["1 game"];
+                if (versions > 0) {
+                  parts.push(
+                    `${versions} ${versions === 1 ? "version" : "versions"}`,
+                  );
+                }
+                if (editions > 0) {
+                  parts.push(
+                    `${editions} ${editions === 1 ? "edition" : "editions"}`,
+                  );
+                }
+                if (addOns > 0) {
+                  parts.push(`${addOns} DLC`);
+                }
+                return parts.join(" · ");
+              })()}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!!working}
+                onClick={() => setPublishDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={!!working}
+                onClick={() =>
+                  void execute(
+                    {
+                      action: "publish",
+                      confirmed: true,
+                      expectedImportedChildIds:
+                        title.unifiedPublishCandidates.map((item) => item.id),
+                    },
+                    "Publishing…",
+                  )
+                }
+              >
+                {working === "Publishing…" ? "Publishing…" : "Publish all"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

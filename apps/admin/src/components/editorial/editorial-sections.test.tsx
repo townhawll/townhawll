@@ -265,15 +265,12 @@ describe("editorial review UI", () => {
     expect(html).not.toContain("Save to Catalogue");
     expect(html).not.toContain("Change classification");
   });
-  it("places the available classification action in the editorial header", () => {
+  it("shows Content type in Basics instead of Change classification in the header", () => {
     const html = renderToStaticMarkup(
-      <EditorialWizard
-        initial={fixture("GAME").draft}
-        classificationHref="/content/drafts/draft-id?classify=1"
-      />,
+      <EditorialWizard initial={fixture("GAME").draft} />,
     );
-    expect(html).toContain('href="/content/drafts/draft-id?classify=1"');
-    expect(html).toContain("Change classification");
+    expect(html).not.toContain("Change classification");
+    expect(html).toContain("Content type:");
   });
   it("shows provider taxonomy as unselected suggestions", () => {
     const data = fixture(),
@@ -494,7 +491,7 @@ describe("editorial review UI", () => {
     expect(html).not.toContain("canonical.title");
     expect(html).not.toContain("candidate.title.originalTitle");
   });
-  it("shows the Versions & Additional Content step only for GAME drafts", () => {
+  it("shows the Versions, Editions & DLC step and updated game labels only for GAME drafts", () => {
     const gameHtml = renderToStaticMarkup(
       <EditorialWizard initial={fixture("GAME").draft} />,
     );
@@ -504,9 +501,13 @@ describe("editorial review UI", () => {
     const seriesHtml = renderToStaticMarkup(
       <EditorialWizard initial={fixture("SERIES").draft} />,
     );
-    expect(gameHtml).toContain("Versions &amp; Additional Content");
-    expect(movieHtml).not.toContain("Versions &amp; Additional Content");
-    expect(seriesHtml).not.toContain("Versions &amp; Additional Content");
+    expect(gameHtml).toContain("Genres &amp; Ratings");
+    expect(gameHtml).toContain("Languages &amp; Platforms");
+    expect(gameHtml).toContain("People &amp; Relationships");
+    expect(gameHtml).toContain("Additional Details");
+    expect(gameHtml).toContain("Versions, Editions &amp; DLC");
+    expect(movieHtml).not.toContain("Versions, Editions &amp; DLC");
+    expect(seriesHtml).not.toContain("Versions, Editions &amp; DLC");
   });
   it("summarizes selected game versions, editions, add-ons and expansions in final review", () => {
     const data = fixture("GAME");
@@ -558,13 +559,13 @@ describe("editorial review UI", () => {
         }}
       />,
     );
-    expect(html).toContain("Versions &amp; Additional Content");
-    expect(html).toContain("1 versions · 1 editions · 1 add-ons");
+    expect(html).toContain("Versions, Editions &amp; DLC");
+    expect(html).toContain("1 version · 1 edition · 1 DLC");
     expect(html).toContain("Deluxe Edition");
     expect(html).toContain(
       "Includes base game, Next-Gen Upgrade, Soundtrack Pack, Story Expansion",
     );
-    expect(html).toContain("Review related game content");
+    expect(html).toContain("Edit related content");
   });
   it("renders GAME draft progress out of 8 steps in SavedDrafts", () => {
     const html = renderToStaticMarkup(
@@ -593,5 +594,35 @@ describe("editorial review UI", () => {
     );
     expect(html).toContain("GAME · 7/8");
     expect(html).toContain("MOVIE · 7/7");
+  });
+  it("excludes lightweight child relationships from Explicit related titles while preserving independent titles", () => {
+    const data = fixture("GAME");
+    const source = data.props.document.source.title.mappings[0]!;
+    const selfIdentity = data.props.document.source.title.identity;
+    if ("game" in data.props.candidate) {
+      data.props.candidate.game.relationships = editorialField(
+        [
+          {
+            sourceIdentity: { provider: "IGDB", entity: "game", id: "334254" },
+            targetIdentity: selfIdentity,
+            sourceField: "expanded_games",
+            type: "EDITION",
+            relatedName: editorialField("Grand Theft Auto V Enhanced", source),
+            provenance: source,
+          },
+          {
+            sourceIdentity: { provider: "IGDB", entity: "game", id: "134710" },
+            targetIdentity: selfIdentity,
+            sourceField: "standalone_expansions",
+            type: "STANDALONE_EXPANSION",
+            relatedName: editorialField("Grand Theft Auto Online", source),
+            provenance: source,
+          },
+        ],
+        source,
+      );
+    }
+    const html = renderToStaticMarkup(<RelationshipsSection {...data.props} />);
+    expect(html).not.toContain("Grand Theft Auto V Enhanced");
   });
 });

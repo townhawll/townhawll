@@ -15,8 +15,7 @@ export function SavedDrafts({
         Working Drafts
       </h2>
       <p className="mt-1 text-xs text-foreground-muted">
-        Your latest saved work. Opening a game draft refreshes related game
-        content.
+        Your latest saved work. Opening a draft does not refresh provider data.
       </p>
       <ul className="mt-3 grid gap-2 md:grid-cols-2">
         {drafts.map((draft) => {

@@ -57,6 +57,22 @@ const GAME_MODE_LABELS: Readonly<Record<string, string>> = {
   SPLIT_SCREEN: "Split-screen",
 };
 
+const VERSION_KIND_LABELS: Readonly<
+  Record<"TECHNICAL" | "REMASTER" | "ENHANCED", string>
+> = {
+  ENHANCED: "Enhanced",
+  REMASTER: "Remaster",
+  TECHNICAL: "Technical version",
+};
+
+const ADD_ON_KIND_LABELS: Readonly<
+  Record<"DLC" | "SMALL_EXPANSION" | "BONUS_CONTENT", string>
+> = {
+  BONUS_CONTENT: "Bonus content",
+  DLC: "DLC",
+  SMALL_EXPANSION: "Small expansion",
+};
+
 export function formatPublicReleaseDateLabel(
   releaseDate: PublicCatalogueCard["releaseDate"],
 ): string | null {
@@ -249,8 +265,55 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     developers: mapCompanies(detail.companies, ["DEVELOPER"]),
     director,
     franchise: detail.franchises.map((item) => item.name).join(", ") || null,
+    gameAddOns:
+      detail.game?.addOns.map((addOn) => ({
+        description: addOn.description,
+        id: addOn.id,
+        kindLabel: ADD_ON_KIND_LABELS[addOn.kind],
+        name: addOn.name,
+        releaseDateLabel: formatPublicReleaseDateLabel(addOn.releaseDate),
+      })) ?? [],
+    gameEditions:
+      detail.game?.editions.map((edition) => ({
+        description: edition.description,
+        id: edition.id,
+        includedAddOns: edition.includedAddOns.map((addOn) => ({
+          id: addOn.id,
+          kindLabel: ADD_ON_KIND_LABELS[addOn.kind],
+          name: addOn.name,
+        })),
+        includedExpansions:
+          edition.includedExpansions.map(toCatalogueTitleItem),
+        includesBaseGame: edition.includesBaseGame,
+        name: edition.name,
+        platforms: edition.platforms.map((platform) => platform.name),
+        releaseDateLabel: formatPublicReleaseDateLabel(edition.releaseDate),
+        version: edition.version
+          ? {
+              id: edition.version.id,
+              kindLabel: VERSION_KIND_LABELS[edition.version.kind],
+              name: edition.version.name,
+            }
+          : null,
+      })) ?? [],
     gameModes:
       detail.game?.modes.map((mode) => GAME_MODE_LABELS[mode] ?? mode) ?? [],
+    gameRequirements: detail.game?.requirements ?? [],
+    gameVersions:
+      detail.game?.versions.map((version) => ({
+        description: version.description,
+        id: version.id,
+        kind: version.kind,
+        kindLabel: VERSION_KIND_LABELS[version.kind],
+        name: version.name,
+        platformReleases: version.platformReleases.map((release) => ({
+          platform: release.platform,
+          releaseDateLabel: formatPublicReleaseDateLabel(release.releaseDate),
+          releaseStatusLabel: formatStatusLabel(release.releaseStatus),
+        })),
+        requirements: version.requirements,
+        releaseDateLabel: formatPublicReleaseDateLabel(version.releaseDate),
+      })) ?? [],
     genres: detail.genres.map((genre) => genre.name),
     hasTrailer: detail.hasTrailer,
     id: detail.id,
@@ -260,7 +323,14 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     language: formatLanguageCode(languageCode),
     originalTitle: detail.originalTitle,
     overview: detail.overview,
-    platforms: detail.platforms.map((platform) => platform.name),
+    platforms: [
+      ...new Set([
+        ...detail.platforms.map((platform) => platform.name),
+        ...(detail.game?.versions.flatMap((version) =>
+          version.platformReleases.map((release) => release.platform.name),
+        ) ?? []),
+      ]),
+    ],
     posterUrl: detail.artworkUrl ?? detail.posterUrl,
     masterPosterUrl: detail.posterUrl,
     productionCompanies: mapCompanies(detail.companies, [

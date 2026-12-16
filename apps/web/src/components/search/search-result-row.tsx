@@ -10,8 +10,34 @@ import type {
   SearchCollectionResult,
   SearchPersonResult,
   SearchResultItem,
+  SearchTitleMatch,
   SearchUserResult,
 } from "./search-types";
+
+const MATCH_KIND_LABELS: Record<SearchTitleMatch["kind"], string> = {
+  VERSION: "version",
+  EDITION: "edition",
+  ADD_ON: "DLC",
+};
+
+function formatMatchedContentHint(
+  matches: readonly SearchTitleMatch[],
+): string | null {
+  if (matches.length === 0) {
+    return null;
+  }
+  const visible = matches.slice(0, 2);
+  const first = visible[0];
+  if (!first) {
+    return null;
+  }
+  const label = MATCH_KIND_LABELS[first.kind];
+  const names = visible.map((match) => match.name).join(", ");
+  const remaining = matches.length - visible.length;
+  return remaining > 0
+    ? `Matches ${label}: ${names} (+${remaining} more)`
+    : `Matches ${label}: ${names}`;
+}
 
 function PersonRowContent({ person }: { person: SearchPersonResult }) {
   return (
@@ -110,6 +136,10 @@ export function SearchResultRow({
   showTitleKind = true,
 }: SearchResultRowProps) {
   if (result.kind === "title") {
+    const matchedHint = result.matchedContent
+      ? formatMatchedContentHint(result.matchedContent)
+      : null;
+
     return (
       <div
         className={cn(
@@ -120,6 +150,11 @@ export function SearchResultRow({
         onClick={onNavigate}
       >
         <CompactTitleCard item={result.item} showKind={showTitleKind} />
+        {matchedHint ? (
+          <p className="truncate px-2 pb-1.5 text-[11px] text-foreground-subtle">
+            {matchedHint}
+          </p>
+        ) : null}
       </div>
     );
   }

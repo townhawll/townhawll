@@ -19,6 +19,10 @@ export type {
   TitleDetailPerson,
 } from "./title-detail-types";
 export { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
+export {
+  TitleGameContentSections,
+  TitleSystemRequirementsSection,
+} from "./title-game-content-section";
 export { TitleHero, TitleIdentityBlock, TitleMetaGrid } from "./title-hero";
 export {
   TaxonomyChipList,

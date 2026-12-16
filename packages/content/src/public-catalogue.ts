@@ -187,6 +187,99 @@ const detailSelect = {
       primaryLanguageCode: true,
       audioLanguageCodes: true,
       modes: true,
+      versions: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+          platforms: {
+            orderBy: { platform: { slug: "asc" } },
+            select: {
+              platform: { select: taxonomyLabel },
+              releaseDate: true,
+              partialReleaseDate: true,
+              releaseStatus: true,
+            },
+          },
+          requirements: {
+            orderBy: [{ platform: "asc" }, { tier: "asc" }],
+            select: {
+              platform: true,
+              tier: true,
+              os: true,
+              cpu: true,
+              gpu: true,
+              ramMb: true,
+              storageMb: true,
+              directX: true,
+              additionalNotes: true,
+            },
+          },
+        },
+      },
+      editions: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+          platforms: {
+            orderBy: { platform: { slug: "asc" } },
+            select: { platform: { select: taxonomyLabel } },
+          },
+          version: {
+            where: publicCatalogueVisibility,
+            select: { id: true, name: true, kind: true },
+          },
+          expansions: {
+            where: {
+              expansion: { ...publicCatalogueVisibility, type: "GAME" },
+            },
+            orderBy: [
+              { expansion: { title: "asc" } },
+              { expansionTitleId: "asc" },
+            ],
+            select: { expansion: { select: cardSelect } },
+          },
+          addOns: {
+            where: { addOn: publicCatalogueVisibility },
+            orderBy: [{ addOn: { name: "asc" } }, { addOnId: "asc" }],
+            select: { addOn: { select: { id: true, name: true, kind: true } } },
+          },
+        },
+      },
+      addOns: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+        },
+      },
     },
   },
   gamePlatforms: {
@@ -259,13 +352,35 @@ const detailSelect = {
     select: { franchise: { select: { id: true, name: true, type: true } } },
   },
   outgoingRelations: {
-    where: { target: publicCatalogueVisibility },
+    where: {
+      type: { notIn: ["DLC", "EDITION"] },
+      target: {
+        ...publicCatalogueVisibility,
+        OR: [
+          { type: { not: "GAME" } },
+          {
+            game: { is: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } } },
+          },
+        ],
+      },
+    },
     orderBy: [{ target: { title: "asc" } }, { id: "asc" }],
     take: 24,
     select: { type: true, target: { select: cardSelect } },
   },
   incomingRelations: {
-    where: { source: publicCatalogueVisibility },
+    where: {
+      type: { notIn: ["DLC", "EDITION"] },
+      source: {
+        ...publicCatalogueVisibility,
+        OR: [
+          { type: { not: "GAME" } },
+          {
+            game: { is: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } } },
+          },
+        ],
+      },
+    },
     orderBy: [{ source: { title: "asc" } }, { id: "asc" }],
     take: 24,
     select: { type: true, source: { select: cardSelect } },
@@ -365,18 +480,25 @@ function toTitleDetail(row: DetailRow) {
     })),
     companies: row.companies.map(({ company, role }) => ({ ...company, role })),
     franchises: row.franchises.map(({ franchise }) => franchise),
-    relationships: [
-      ...row.outgoingRelations.map(({ type, target }) => ({
-        direction: "OUTGOING" as const,
-        type,
-        title: toCard(target),
-      })),
-      ...row.incomingRelations.map(({ type, source }) => ({
-        direction: "INCOMING" as const,
-        type,
-        title: toCard(source),
-      })),
-    ],
+    relationships: (() => {
+      const seen = new Set<string>();
+      return [
+        ...row.outgoingRelations.map(({ type, target }) => ({
+          direction: "OUTGOING" as const,
+          type,
+          title: toCard(target),
+        })),
+        ...row.incomingRelations.map(({ type, source }) => ({
+          direction: "INCOMING" as const,
+          type,
+          title: toCard(source),
+        })),
+      ].filter((relation) => {
+        if (seen.has(relation.title.id)) return false;
+        seen.add(relation.title.id);
+        return true;
+      });
+    })(),
     videos,
     hasTrailer: videos.some(({ type }) => type === "TRAILER"),
     watchProviders: row.watchProviders.map(
@@ -405,7 +527,11 @@ function toTitleDetail(row: DetailRow) {
       ),
     },
     game: row.game && {
-      ...row.game,
+      releaseStatus: row.game.releaseStatus,
+      gameType: row.game.gameType,
+      primaryLanguageCode: row.game.primaryLanguageCode,
+      audioLanguageCodes: row.game.audioLanguageCodes,
+      modes: row.game.modes,
       platformReleases: row.gamePlatforms.map(
         ({ platform, releaseDate, partialReleaseDate, releaseStatus }) => ({
           platform,
@@ -415,6 +541,74 @@ function toTitleDetail(row: DetailRow) {
       ),
       completionTime: row.completionTime,
       requirements: row.requirements,
+      versions: row.game.versions.map(
+        ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate,
+          partialReleaseDate,
+          platforms,
+          requirements,
+        }) => ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+          platformReleases: platforms.map(
+            ({
+              platform,
+              releaseDate: platformReleaseDate,
+              partialReleaseDate: platformPartialReleaseDate,
+              releaseStatus,
+            }) => ({
+              platform,
+              releaseDate: readCatalogueRelease(
+                platformReleaseDate,
+                platformPartialReleaseDate,
+              ),
+              releaseStatus,
+            }),
+          ),
+          requirements,
+        }),
+      ),
+      editions: row.game.editions.map(
+        ({
+          id,
+          name,
+          description,
+          releaseDate,
+          partialReleaseDate,
+          platforms,
+          version,
+          expansions,
+          addOns,
+        }) => ({
+          id,
+          name,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+          platforms: platforms.map(({ platform }) => platform),
+          includesBaseGame: true as const,
+          version,
+          includedExpansions: expansions.map(({ expansion }) =>
+            toCard(expansion),
+          ),
+          includedAddOns: addOns.map(({ addOn }) => addOn),
+        }),
+      ),
+      addOns: row.game.addOns.map(
+        ({ id, name, kind, description, releaseDate, partialReleaseDate }) => ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+        }),
+      ),
     },
   };
 }

@@ -174,7 +174,10 @@ describe("game child admin flows", () => {
     "classifies, reviews and navigates to a %s",
     async (destination, field) => {
       const plan = base();
-      if (plan.suggestion) plan.suggestion.choices = [destination];
+      if (plan.suggestion) {
+        plan.suggestion.choices = [destination];
+        plan.suggestion.preferredDestination = destination;
+      }
       const commands = mockRequests((command) => {
         if (command.action === "lookup")
           return ok([{ id: parent, name: "Base game" }]);
@@ -195,7 +198,7 @@ describe("game child admin flows", () => {
         );
         await Promise.resolve();
       });
-      await click("Continue to editor");
+      expect(container.textContent).toContain("Belongs to Base game");
       expect(container.textContent).toContain(field);
       expect(container.textContent).not.toContain("Select artwork");
       await click("Review and submit");
@@ -246,7 +249,12 @@ describe("game child admin flows", () => {
     mockRequests(() => ok([]));
     await act(async () => {
       root.render(
-        <GameImportEditor plan={plan} canOverride backHref="/content/new" />,
+        <GameImportEditor
+          plan={plan}
+          canOverride
+          forceClassify
+          backHref="/content/new"
+        />,
       );
       await Promise.resolve();
     });
@@ -264,7 +272,12 @@ describe("game child admin flows", () => {
     mockRequests(() => ok([]));
     await act(async () => {
       root.render(
-        <GameImportEditor plan={plan} canOverride backHref="/content/new" />,
+        <GameImportEditor
+          plan={plan}
+          canOverride
+          forceClassify
+          backHref="/content/new"
+        />,
       );
       await Promise.resolve();
     });
@@ -317,7 +330,12 @@ describe("game child admin flows", () => {
     };
     await act(async () => {
       root.render(
-        <GameImportEditor plan={plan} canOverride backHref="/content/new" />,
+        <GameImportEditor
+          plan={plan}
+          canOverride
+          forceClassify
+          backHref="/content/new"
+        />,
       );
       await Promise.resolve();
     });
@@ -386,11 +404,16 @@ describe("game child admin flows", () => {
     );
     await act(async () => {
       root.render(
-        <GameImportEditor plan={plan} canOverride backHref="/content/new" />,
+        <GameImportEditor
+          plan={plan}
+          canOverride
+          forceClassify
+          backHref="/content/new"
+        />,
       );
       await Promise.resolve();
     });
-    await click("Back");
+    await click("Change type");
     const option = container.querySelector<HTMLInputElement>(
       'input[name="game-import-destination"][value="GAME_ADD_ON"]',
     )!;
@@ -507,7 +530,10 @@ describe("game child admin flows", () => {
       await Promise.resolve();
     });
     await click("Editions");
-    await click("Add game edition");
+    await click("Add edition manually");
+    expect(container.textContent).toContain(
+      "Entered manually by an administrator",
+    );
     await input("Name", "Selected edition");
     await input("Included add-ons", "bonus");
     await act(() => vi.advanceTimersByTimeAsync(201));
@@ -610,6 +636,25 @@ describe("game child admin flows", () => {
               evidence: ["sequels"],
             },
           ],
+          needsReview: [
+            {
+              identity: { provider: "IGDB", entity: "game", id: "9004" },
+              name: "Whale Shark Card Bundle",
+              providerCategory: "Main game",
+              reason: "POSSIBLE_COMMERCIAL_PRODUCT",
+              destinations: ["TITLE"],
+              evidence: [],
+            },
+            {
+              identity: { provider: "IGDB", entity: "game", id: "9005" },
+              name: "Special Edition",
+              providerCategory: "Edition",
+              reason: "PARENT_EVIDENCE_REQUIRED",
+              destinations: ["GAME_EDITION"],
+              evidence: [],
+            },
+          ],
+          reviewCandidates: [],
           eligibleExpansions: [],
           truncated: false,
           reverseUnavailable: false,
@@ -620,6 +665,7 @@ describe("game child admin flows", () => {
       return ok([]);
     });
 
+    const onNavigateToRelationships = vi.fn();
     await act(async () => {
       root.render(
         <GameChildManager
@@ -629,27 +675,63 @@ describe("game child admin flows", () => {
           canPublish
           canDelete
           onDirtyChange={() => undefined}
+          onNavigateToRelationships={onNavigateToRelationships}
         />,
       );
       await Promise.resolve();
     });
 
-    await click("Import from provider");
+    await click("Find provider content");
 
-    expect(container.textContent).toContain("Related provider content");
-    expect(container.textContent).toContain("Remastered Version");
     expect(container.textContent).toContain(
-      "This editor cannot add provider-backed records safely",
+      "Provider suggestions (not yet in catalogue)",
     );
+    expect(container.textContent).toContain("Remastered Version");
     expect(container.innerHTML).toContain("/content/new?type=GAME&amp;id=9001");
     expect(container.textContent).toContain(
-      "Identity is already mapped to Game version Already Imported Version.",
+      "Already in catalogue (Game version: Already Imported Version).",
     );
-    const importedCheckbox = container.querySelector(
-      'input[aria-label="Select Already Imported Version"]',
-    ) as HTMLInputElement;
-    expect(importedCheckbox.disabled).toBe(true);
-    expect(container.textContent).toContain("Sequel Game");
-    expect(container.innerHTML).toContain("/content/new?type=GAME&amp;id=9003");
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(
+      1,
+    );
+    expect(container.textContent).toContain(
+      "1 related independent title found; manage independent titles in Relationships.",
+    );
+    await click("Open Relationships");
+    expect(onNavigateToRelationships).toHaveBeenCalledTimes(1);
+
+    await click("Needs review (2)");
+    expect(container.textContent).toContain("Whale Shark Card Bundle");
+    expect(container.textContent).toContain(
+      "Suspected commercial bundle or currency pack",
+    );
+    expect(container.innerHTML).not.toContain(
+      "/content/new?type=GAME&amp;id=9004",
+    );
+    expect(container.textContent).toContain("Special Edition");
+    expect(container.innerHTML).toContain("/content/new?type=GAME&amp;id=9005");
+  });
+
+  it("requires classification decision when provider state is NEEDS_REVIEW", async () => {
+    const plan = base();
+    if (plan.suggestion) {
+      plan.suggestion.state = "NEEDS_REVIEW";
+      plan.suggestion.choices = ["GAME_ADD_ON", "TITLE"];
+      plan.suggestion.preferredDestination = "GAME_ADD_ON";
+    }
+    mockRequests(() => ok([]));
+    await act(async () => {
+      root.render(
+        <GameImportEditor
+          plan={plan}
+          canOverride
+          forceClassify
+          backHref="/content/new"
+        />,
+      );
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("Content classification");
+    expect(button("Continue to editor").disabled).toBe(true);
   });
 });

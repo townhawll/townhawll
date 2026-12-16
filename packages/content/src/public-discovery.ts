@@ -40,6 +40,29 @@ export function matchingTitles(query: string): Prisma.TitleWhereInput {
       { title: text },
       { originalTitle: text },
       { aliases: { some: { name: text } } },
+      {
+        game: {
+          is: {
+            OR: [
+              {
+                versions: {
+                  some: { ...publicCatalogueVisibility, name: text },
+                },
+              },
+              {
+                editions: {
+                  some: { ...publicCatalogueVisibility, name: text },
+                },
+              },
+              {
+                addOns: {
+                  some: { ...publicCatalogueVisibility, name: text },
+                },
+              },
+            ],
+          },
+        },
+      },
     ],
   };
 }
@@ -161,6 +184,25 @@ function browseWhere(input: BrowseFilters): Prisma.TitleWhereInput {
       ],
     });
   }
+  if (platformSlug) {
+    criteria.push({
+      OR: [
+        { gamePlatforms: { some: { platform: { slug: platformSlug } } } },
+        {
+          game: {
+            is: {
+              versions: {
+                some: {
+                  ...publicCatalogueVisibility,
+                  platforms: { some: { platform: { slug: platformSlug } } },
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+  }
   return {
     ...visibleTitlesOfKind(kind),
     ...(isAnime !== undefined && { isAnime }),
@@ -173,9 +215,6 @@ function browseWhere(input: BrowseFilters): Prisma.TitleWhereInput {
     }),
     ...(franchiseId && {
       franchises: { some: { franchiseId, franchise: { archivedAt: null } } },
-    }),
-    ...(platformSlug && {
-      gamePlatforms: { some: { platform: { slug: platformSlug } } },
     }),
     AND: criteria,
   };
@@ -625,17 +664,42 @@ export async function searchPublicCatalogue(
   input: PublicSearchInput,
 ) {
   const { query, limit } = publicSearchSchema.parse(input);
+  const text = query ? textMatch(query) : null;
   const [titles, people] = query
     ? await Promise.all([
         db.title.findMany({
           where: { ...publicCatalogueVisibility, ...matchingTitles(query) },
           orderBy: [{ title: "asc" }, { id: "asc" }],
           take: limit,
-          select: cardSelect,
+          select: {
+            ...cardSelect,
+            game: {
+              select: {
+                versions: {
+                  where: { ...publicCatalogueVisibility, name: text! },
+                  orderBy: [{ name: "asc" }, { id: "asc" }],
+                  take: 3,
+                  select: { id: true, name: true },
+                },
+                editions: {
+                  where: { ...publicCatalogueVisibility, name: text! },
+                  orderBy: [{ name: "asc" }, { id: "asc" }],
+                  take: 3,
+                  select: { id: true, name: true },
+                },
+                addOns: {
+                  where: { ...publicCatalogueVisibility, name: text! },
+                  orderBy: [{ name: "asc" }, { id: "asc" }],
+                  take: 3,
+                  select: { id: true, name: true },
+                },
+              },
+            },
+          },
         }),
         db.person.findMany({
           where: {
-            name: textMatch(query),
+            name: text!,
             credits: { some: { title: publicCatalogueVisibility } },
           },
           orderBy: [...termOrder],
@@ -652,7 +716,31 @@ export async function searchPublicCatalogue(
       ])
     : [[], []];
   return {
-    titles: titles.map(toCard),
+    titles: titles.map(({ game, ...row }) => {
+      const matchedContent = game
+        ? [
+            ...game.versions.map((v) => ({
+              kind: "VERSION" as const,
+              id: v.id,
+              name: v.name,
+            })),
+            ...game.editions.map((e) => ({
+              kind: "EDITION" as const,
+              id: e.id,
+              name: e.name,
+            })),
+            ...game.addOns.map((a) => ({
+              kind: "ADD_ON" as const,
+              id: a.id,
+              name: a.name,
+            })),
+          ]
+        : [];
+      return {
+        ...toCard(row),
+        ...(matchedContent.length > 0 && { matchedContent }),
+      };
+    }),
     people: people.map(({ id, name, media }) => ({
       id,
       name,

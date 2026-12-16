@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Spinner } from "@townhawll/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, Spinner, cn } from "@townhawll/ui";
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import { MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import type {
   GameChildDestination,
+  GameChildInput,
   GameChildReference,
+  RelatedGameReviewReason,
 } from "@townhawll/content/game-child-contracts";
 import type { RelatedGameDiscoveryResult } from "@townhawll/content/game-child-admin";
 import { providerIdentityKey } from "@townhawll/integrations/identity";
@@ -32,11 +34,40 @@ type Summary = Pick<
 > & { deletedAt: string | null };
 type Listing = { items: Summary[]; hasMore: boolean };
 type Action = "approve" | "publish" | "hide" | "archive" | "restore" | "delete";
-const groups: { destination: GameChildDestination; label: string }[] = [
-  { destination: "GAME_VERSION", label: "Versions" },
-  { destination: "GAME_EDITION", label: "Editions" },
-  { destination: "GAME_ADD_ON", label: "Add-ons" },
+type TabKey = GameChildDestination | "REVIEW";
+
+const tabs: {
+  key: TabKey;
+  label: string;
+  singular: string;
+  empty: string;
+}[] = [
+  {
+    key: "GAME_VERSION",
+    label: "Versions",
+    singular: "version",
+    empty: "No versions in the catalogue on this page.",
+  },
+  {
+    key: "GAME_EDITION",
+    label: "Editions",
+    singular: "edition",
+    empty: "No editions in the catalogue on this page.",
+  },
+  {
+    key: "GAME_ADD_ON",
+    label: "DLC",
+    singular: "DLC",
+    empty: "No DLC in the catalogue on this page.",
+  },
+  {
+    key: "REVIEW",
+    label: "Needs review",
+    singular: "item",
+    empty: "No provider items require classification review.",
+  },
 ];
+
 const actions: Record<Action, string> = {
   approve: "Approve review",
   publish: "Publish",
@@ -45,6 +76,73 @@ const actions: Record<Action, string> = {
   restore: "Restore",
   delete: "Delete",
 };
+
+const reviewReasons: Record<RelatedGameReviewReason, string> = {
+  PARENT_EVIDENCE_REQUIRED:
+    "Provider did not confirm a direct parent relationship for this entry.",
+  POSSIBLE_COMMERCIAL_PRODUCT:
+    "Provider name or metadata suggests a commercial bundle or currency pack.",
+  CONFLICTING_PARENT: "Provider links point to more than one parent game.",
+  CONFLICTING_EVIDENCE: "Provider metadata and relationship links conflict.",
+  EXPANSION_SCOPE:
+    "Provider did not distinguish between a minor DLC and an independent expansion.",
+  INSUFFICIENT_EVIDENCE:
+    "Provider metadata is insufficient to classify automatically.",
+};
+
+function releaseLabel(value: GameChildInput["release"]) {
+  if (!value) return null;
+  if (value.precision === "DAY") return value.date;
+  if (value.precision === "MONTH")
+    return `${value.year}-${String(value.month).padStart(2, "0")}`;
+  if (value.precision === "QUARTER") return `${value.year} Q${value.quarter}`;
+  return String(value.year);
+}
+
+function lifecycleSummary(child: Child): {
+  statusText: string;
+  nextStepText: string;
+  primaryAction: Action | null;
+} {
+  if (child.deleted)
+    return {
+      statusText: "Deleted",
+      nextStepText: "Restore this item to make it editable again.",
+      primaryAction: "restore",
+    };
+  if (child.publicationStatus === "ARCHIVED")
+    return {
+      statusText: "Archived",
+      nextStepText: "Restore this item to return it to draft status.",
+      primaryAction: "restore",
+    };
+  if (child.publicationStatus === "HIDDEN")
+    return {
+      statusText: "Hidden",
+      nextStepText: "Restore this item to return it to draft status.",
+      primaryAction: "restore",
+    };
+  if (child.publicationStatus === "PUBLISHED")
+    return {
+      statusText: "Published",
+      nextStepText:
+        "Visible on the public site when the parent game is published.",
+      primaryAction: null,
+    };
+  if (child.reviewStatus === "APPROVED")
+    return {
+      statusText: "Approved · Ready to publish",
+      nextStepText:
+        "Editorial review is approved. Publish to make it eligible for public display (when the parent game is published).",
+      primaryAction: "publish",
+    };
+  return {
+    statusText: "Draft · Needs review",
+    nextStepText:
+      "Saved as a draft. Editorial approval is required before publishing.",
+    primaryAction: "approve",
+  };
+}
 
 export function GameChildManager({
   parentTitleId,
@@ -65,9 +163,12 @@ export function GameChildManager({
   onDirtyChange: (dirty: boolean) => void;
   onNavigateToRelationships?: (() => void) | undefined;
 }) {
-  const [destination, setDestination] = useState(
+  const [activeTab, setActiveTab] = useState<TabKey>(
     initialChild?.destination ?? "GAME_VERSION",
   );
+  const destination: GameChildDestination =
+    activeTab === "REVIEW" ? "GAME_VERSION" : activeTab;
+
   const [selected, setSelected] = useState(initialChild?.id);
   const [list, setList] = useState<Listing>();
   const [page, setPage] = useState(1);
@@ -84,12 +185,9 @@ export function GameChildManager({
   const [discovery, setDiscovery] = useState<RelatedGameDiscoveryResult>();
   const [discovering, setDiscovering] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string>();
-  const [providerForms, setProviderForms] = useState<
-    Record<string, GameChildForm>
-  >({});
-  const [selectedProviderCandidates, setSelectedProviderCandidates] = useState<
-    Set<string>
-  >(new Set());
+  const [ignoredReviewKeys, setIgnoredReviewKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
   const lock = useRef(false);
   const loaded = useRef<string | undefined>(undefined);
   const dirty = Boolean(form && JSON.stringify(form) !== baseline);
@@ -119,6 +217,22 @@ export function GameChildManager({
     }
   }
 
+  function matchHref(match: RelatedGameDiscoveryResult["matches"][number]) {
+    if (match.destination === "TITLE")
+      return `/content/catalogue/${encodeURIComponent(match.id)}`;
+    if (
+      match.parentTitleId &&
+      (match.destination === "GAME_VERSION" ||
+        match.destination === "GAME_EDITION" ||
+        match.destination === "GAME_ADD_ON")
+    )
+      return gameChildHref(match.parentTitleId, {
+        destination: match.destination,
+        id: match.id,
+      });
+    return undefined;
+  }
+
   function candidateMatches(candidateId: string) {
     const candidate = discovery?.candidates.find(
       ({ id }) => id === candidateId,
@@ -129,19 +243,21 @@ export function GameChildManager({
     );
     return (discovery?.matches ?? []).filter(({ key }) => keys.has(key));
   }
+
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
 
   useEffect(() => {
+    if (activeTab === "REVIEW") return;
     const abort = new AbortController();
     gameContentRequest<Listing>(
       gameChildrenEndpoint,
       {
         action: "list",
         parentTitleId,
-        input: { destination, page, includeDeleted },
+        input: { destination: activeTab, page, includeDeleted },
       },
       abort.signal,
     )
@@ -155,7 +271,7 @@ export function GameChildManager({
         if (!abort.signal.aborted) setListError("Could not load game content.");
       });
     return () => abort.abort();
-  }, [parentTitleId, destination, page, includeDeleted, generation]);
+  }, [parentTitleId, activeTab, page, includeDeleted, generation]);
 
   function receive(row: Child) {
     loaded.current = row.id;
@@ -166,14 +282,15 @@ export function GameChildManager({
   }
 
   useEffect(() => {
-    if (!selected || loaded.current === selected) return;
+    if (!selected || loaded.current === selected || activeTab === "REVIEW")
+      return;
     const abort = new AbortController();
     gameContentRequest<Child>(
       gameChildrenEndpoint,
       {
         action: "get",
         parentTitleId,
-        input: { destination, id: selected },
+        input: { destination: activeTab, id: selected },
       },
       abort.signal,
     )
@@ -189,7 +306,7 @@ export function GameChildManager({
           );
       });
     return () => abort.abort();
-  }, [parentTitleId, destination, selected, detailVersion]);
+  }, [parentTitleId, activeTab, selected, detailVersion]);
 
   function mayLeave() {
     return (
@@ -278,69 +395,127 @@ export function GameChildManager({
       available.push("restore");
     if (canDelete) available.push("archive", "delete");
   }
+
+  const lifecycle = child ? lifecycleSummary(child) : null;
+  const primaryAction =
+    lifecycle?.primaryAction && available.includes(lifecycle.primaryAction)
+      ? lifecycle.primaryAction
+      : null;
+  const secondaryActions = available.filter(
+    (action) => action !== primaryAction,
+  );
+
+  const discoveryCandidatesForTab = useMemo(
+    () =>
+      activeTab === "REVIEW"
+        ? []
+        : (discovery?.candidates ?? []).filter(
+            (candidate) => candidate.proposed.destination === activeTab,
+          ),
+    [activeTab, discovery?.candidates],
+  );
+
+  const pendingReviewItems = useMemo(
+    () =>
+      (discovery?.needsReview ?? []).filter(
+        (item) => !ignoredReviewKeys.has(providerIdentityKey(item.identity)),
+      ),
+    [discovery?.needsReview, ignoredReviewKeys],
+  );
+
+  const activeTabMeta = tabs.find((tab) => tab.key === activeTab)!;
+
   return (
-    <section className="space-y-4" aria-label="Versions & Additional Content">
+    <section className="space-y-4" aria-label="Versions, Editions & DLC">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1" aria-label="Game content types">
-          {groups.map((group) => (
+        <div
+          role="tablist"
+          aria-label="Game content categories"
+          className="flex flex-wrap gap-1"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.key;
+            const suggestionCount =
+              tab.key === "REVIEW"
+                ? pendingReviewItems.length
+                : (discovery?.candidates.filter(
+                    (c) => c.proposed.destination === tab.key,
+                  ).length ?? 0);
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={busy}
+                onClick={() => {
+                  if (activeTab === tab.key || !mayLeave()) return;
+                  clear();
+                  if (tab.key !== "REVIEW") setList(undefined);
+                  setSelected(undefined);
+                  setActiveTab(tab.key);
+                  setPage(1);
+                }}
+                className={cn(
+                  "cursor-pointer rounded-sm px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50",
+                  active
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-foreground-secondary hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                {tab.label}
+                {discovery && suggestionCount > 0 && (
+                  <span className="ml-1.5 text-xs opacity-80">
+                    {" "}
+                    ({suggestionCount})
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreate && activeTab !== "REVIEW" && (
             <Button
-              key={group.destination}
-              variant={
-                destination === group.destination ? "secondary" : "ghost"
-              }
+              type="button"
               size="sm"
-              aria-pressed={destination === group.destination}
+              variant="secondary"
               disabled={busy}
               onClick={() => {
-                if (destination === group.destination || !mayLeave()) return;
+                if (!mayLeave()) return;
                 clear();
-                setList(undefined);
                 setSelected(undefined);
-                setDestination(group.destination);
-                setPage(1);
+                const values = gameChildForm(destination);
+                setForm(values);
+                setBaseline(JSON.stringify(values));
               }}
             >
-              {group.label}
+              <Plus className="size-3.5" aria-hidden="true" />
+              Add {activeTabMeta.singular} manually
             </Button>
-          ))}
-        </div>
-        {canCreate && (
+          )}
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (!mayLeave()) return;
-              clear();
-              setSelected(undefined);
-              const values = gameChildForm(destination);
-              setForm(values);
-              setBaseline(JSON.stringify(values));
-            }}
+            disabled={busy || discovering}
+            onClick={() => void discoverRelated()}
           >
-            Add {destinationLabels[destination].toLowerCase()}
+            {discovering ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+            )}
+            {discovering
+              ? "Discovering…"
+              : discovery
+                ? "Refresh results"
+                : "Find provider content"}
           </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={busy || discovering}
-          onClick={() => void discoverRelated()}
-        >
-          {discovering ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <RefreshCw className="size-3.5" aria-hidden="true" />
-          )}
-          {discovering
-            ? "Discovering…"
-            : discovery
-              ? "Refresh provider"
-              : "Import from provider"}
-        </Button>
+        </div>
       </div>
+
       {discoveryError && (
         <div className="flex flex-wrap items-center gap-2" role="alert">
           <p className="text-sm text-danger">{discoveryError}</p>
@@ -355,434 +530,459 @@ export function GameChildManager({
           </Button>
         </div>
       )}
-      {discovery && (
-        <section
-          className="space-y-3 border-t border-border-subtle pt-3"
-          aria-label="Related provider content"
+
+      {activeTab !== "REVIEW" ? (
+        <div
+          role="tabpanel"
+          aria-label={activeTabMeta.label}
+          className="space-y-4"
         >
-          <h3 className="text-sm font-semibold">Related provider content</h3>
-          {selectedProviderCandidates.size > 0 && (
-            <p className="text-xs text-warning" role="status">
-              {selectedProviderCandidates.size} candidate
-              {selectedProviderCandidates.size === 1 ? "" : "s"} selected for
-              review. They cannot be created here because the existing child
-              create action does not attach provider identities.
-            </p>
-          )}
-          {discovery.candidates.filter((candidate) =>
-            candidate.destinations.includes(destination),
-          ).length ? (
-            <ul className="divide-y divide-border-subtle">
-              {discovery.candidates
-                .filter((candidate) =>
-                  candidate.destinations.includes(destination),
-                )
-                .map((candidate) => {
-                  const matches = candidateMatches(candidate.id);
-                  const form =
-                    providerForms[candidate.id] ??
-                    gameChildForm(
-                      candidate.proposed.destination,
-                      candidate.proposed,
-                    );
-                  return (
-                    <li key={candidate.id} className="space-y-2 py-3">
-                      <div className="flex flex-wrap items-start gap-3">
-                        <label className="flex min-w-0 flex-1 items-start gap-2">
-                          <input
-                            type="checkbox"
-                            className="mt-1 size-4 accent-accent"
-                            checked={selectedProviderCandidates.has(
-                              candidate.id,
-                            )}
-                            disabled={busy || matches.length > 0}
-                            onChange={(event) =>
-                              setSelectedProviderCandidates((current) => {
-                                const next = new Set(current);
-                                if (event.target.checked)
-                                  next.add(candidate.id);
-                                else next.delete(candidate.id);
-                                return next;
-                              })
-                            }
-                            aria-label={`Select ${candidate.proposed.name}`}
-                          />
-                          <span className="min-w-0">
-                            <span className="block break-words text-sm font-medium">
-                              {candidate.proposed.name}
-                            </span>
-                            <span className="block text-xs text-foreground-secondary">
-                              {candidate.providerCategory ??
-                                readable(candidate.proposed.destination)}
-                              {candidate.requiresClassification
-                                ? " · classification needs review"
-                                : ""}
-                            </span>
-                          </span>
-                        </label>
-                        <span className="text-xs text-foreground-muted">
-                          {matches.length
-                            ? "Already imported or identity conflict"
-                            : "Provider candidate"}
-                        </span>
-                      </div>
-                      {matches.map((match) => {
-                        const href =
-                          match.destination === "TITLE"
-                            ? `/content/catalogue/${encodeURIComponent(match.id)}`
-                            : match.parentTitleId &&
-                                (match.destination === "GAME_VERSION" ||
-                                  match.destination === "GAME_EDITION" ||
-                                  match.destination === "GAME_ADD_ON")
-                              ? gameChildHref(match.parentTitleId, {
-                                  destination: match.destination,
-                                  id: match.id,
-                                })
-                              : undefined;
-                        return (
-                          <p
-                            key={match.key}
-                            className="ml-6 text-xs text-warning"
-                          >
-                            {match.deleted
-                              ? "Provider identity is mapped to a deleted record."
-                              : `Identity is already mapped to ${readable(match.destination)} ${match.name}.`}
-                            {href && (
-                              <>
-                                {" "}
-                                <Link className="underline" href={href}>
-                                  View record
-                                </Link>
-                              </>
-                            )}
-                          </p>
-                        );
-                      })}
-                      <details className="ml-6">
-                        <summary className="cursor-pointer text-xs text-accent-hover">
-                          Review suggested metadata
-                        </summary>
-                        <div className="mt-3 space-y-3">
-                          <GameChildFields
-                            form={form}
-                            parentTitleId={parentTitleId}
-                            disabled={busy}
-                            onChange={(next) =>
-                              setProviderForms((current) => ({
-                                ...current,
-                                [candidate.id]: next,
-                              }))
-                            }
-                          />
-                          {candidate.requiresClassification && (
-                            <p className="text-xs text-warning">
-                              This provider classification is ambiguous and
-                              requires an editorial reason before import.
-                            </p>
-                          )}
-                          {matches.length === 0 && (
-                            <div className="space-y-2">
-                              <p className="text-xs text-warning">
-                                This editor cannot add provider-backed records
-                                safely: the child create action accepts metadata
-                                only and cannot claim this provider identity.
-                              </p>
-                              <Link
-                                className="text-xs text-accent-hover underline"
-                                href={`/content/new?type=GAME&id=${encodeURIComponent(candidate.id)}`}
-                              >
-                                Continue in provider editorial import
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-                      </details>
-                    </li>
-                  );
-                })}
-            </ul>
-          ) : (
-            <p className="text-sm text-foreground-secondary">
-              No provider candidates for{" "}
-              {groups
-                .find((group) => group.destination === destination)
-                ?.label.toLowerCase()}
-              .
-            </p>
-          )}
-          {discovery.independent.length > 0 && (
-            <div className="space-y-2 border-t border-border-subtle pt-3">
-              <h4 className="text-sm font-medium">
-                Related independent titles
-              </h4>
-              <ul className="space-y-2">
-                {discovery.independent.map((item) => {
-                  const key = providerIdentityKey(item.identity);
-                  const match = discovery.matches.find(
-                    (row) => row.key === key,
-                  );
-                  const href = match
-                    ? match.destination === "TITLE"
-                      ? `/content/catalogue/${encodeURIComponent(match.id)}`
-                      : match.parentTitleId &&
-                          (match.destination === "GAME_VERSION" ||
-                            match.destination === "GAME_EDITION" ||
-                            match.destination === "GAME_ADD_ON")
-                        ? gameChildHref(match.parentTitleId, {
-                            destination: match.destination,
-                            id: match.id,
-                          })
-                        : undefined
-                    : undefined;
-                  return (
-                    <li
-                      key={key}
-                      className="flex flex-wrap items-baseline gap-2 text-sm"
-                    >
-                      <span className="font-medium">{item.name}</span>
-                      {match ? (
-                        <>
-                          <span className="text-xs text-warning">
-                            Already mapped to {readable(match.destination)}.
-                          </span>
-                          {href && (
-                            <Link className="text-xs underline" href={href}>
-                              View record
-                            </Link>
-                          )}
-                          {match.destination === "TITLE" &&
-                            onNavigateToRelationships && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={onNavigateToRelationships}
-                              >
-                                Review relationship
-                              </Button>
-                            )}
-                        </>
-                      ) : (
-                        <Link
-                          className="text-xs text-accent-hover underline"
-                          href={`/content/new?type=GAME&id=${encodeURIComponent(item.identity.id)}`}
-                        >
-                          Start separate game import
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-          {(discovery.truncated ||
-            discovery.reverseUnavailable ||
-            discovery.unavailableIds.length > 0 ||
-            discovery.steamUnavailable.length > 0 ||
-            discovery.steamDeferred.length > 0) && (
-            <div className="space-y-1 text-xs text-foreground-muted">
-              {discovery.truncated && <p>Some related results were omitted.</p>}
-              {discovery.reverseUnavailable && (
-                <p>Reverse provider relationships were unavailable.</p>
-              )}
-              {discovery.unavailableIds.length > 0 && (
-                <p>
-                  {discovery.unavailableIds.length} provider records could not
-                  be loaded.
-                </p>
-              )}
-              {discovery.steamUnavailable.length > 0 && (
-                <p>
-                  Steam metadata is unavailable for{" "}
-                  {discovery.steamUnavailable.length} candidates.
-                </p>
-              )}
-              {discovery.steamDeferred.length > 0 && (
-                <p>
-                  Steam lookup was deferred for {discovery.steamDeferred.length}{" "}
-                  candidates.
-                </p>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-      {canDelete && (
-        <label className="inline-flex items-center gap-2 text-sm text-foreground-secondary">
-          <input
-            type="checkbox"
-            checked={includeDeleted}
-            onChange={(event) => {
-              setList(undefined);
-              setIncludeDeleted(event.target.checked);
-              setPage(1);
-            }}
-          />
-          Include deleted items
-        </label>
-      )}
-      {listError ? (
-        <div className="flex items-center gap-2">
-          <p role="alert" className="text-sm text-danger">
-            {listError}
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setListError(undefined);
-              setGeneration((next) => next + 1);
-            }}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : !list ? (
-        <p role="status" className="text-sm text-foreground-secondary">
-          Loading game content…
-        </p>
-      ) : !list.items.length ? (
-        <p className="text-sm text-foreground-secondary">
-          No{" "}
-          {groups
-            .find((group) => group.destination === destination)
-            ?.label.toLowerCase()}{" "}
-          on this page.
-        </p>
-      ) : (
-        <ul className="divide-y divide-border-subtle rounded-lg border border-border-default">
-          {list.items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => open(item.id)}
-                disabled={busy}
-                aria-current={selected === item.id || undefined}
-                className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-surface-2 aria-current:bg-surface-2"
-              >
-                <span className="mr-auto font-medium">{item.name}</span>
-                <Badge
-                  variant={
-                    item.publicationStatus === "PUBLISHED" && !item.deletedAt
-                      ? "success"
-                      : "neutral"
-                  }
-                >
-                  {item.deletedAt
-                    ? "Deleted"
-                    : readable(item.publicationStatus)}
-                </Badge>
-                <span className="text-xs text-foreground-secondary">
-                  {readable(item.reviewStatus)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {list && (page > 1 || list.hasMore) && (
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={page === 1}
-            onClick={() => {
-              setList(undefined);
-              setPage(page - 1);
-            }}
-          >
-            Previous
-          </Button>
-          <span className="text-xs text-foreground-secondary">Page {page}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!list.hasMore}
-            onClick={() => {
-              setList(undefined);
-              setPage(page + 1);
-            }}
-          >
-            Next
-          </Button>
-        </div>
-      )}
-      {selected && !form && !error && (
-        <p role="status" className="text-sm text-foreground-secondary">
-          Loading item…
-        </p>
-      )}
-      {form && (
-        <section
-          className="space-y-4 rounded-lg border border-border-default bg-surface-1 p-4"
-          aria-label={child ? child.name : "New game content"}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="mr-auto font-medium">
-              {child?.name ??
-                `New ${destinationLabels[destination].toLowerCase()}`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              Existing catalogue {activeTabMeta.label.toLowerCase()}
             </h3>
-            {child && (
-              <Badge>
-                {child.deleted
-                  ? "Deleted"
-                  : `${readable(child.publicationStatus)} · ${readable(child.reviewStatus)}`}
-              </Badge>
+            {canDelete && (
+              <label className="inline-flex items-center gap-2 text-xs text-foreground-secondary">
+                <input
+                  type="checkbox"
+                  checked={includeDeleted}
+                  onChange={(event) => {
+                    setList(undefined);
+                    setIncludeDeleted(event.target.checked);
+                    setPage(1);
+                  }}
+                />
+                Include deleted items
+              </label>
             )}
           </div>
-          <GameChildFields
-            form={form}
-            parentTitleId={parentTitleId}
-            disabled={busy || !mayEdit}
-            onChange={setForm}
-          />
-          {child && (
-            <div className="text-xs text-foreground-secondary">
-              <p className="font-medium">Provider mappings</p>
-              {child.mappings.length ? (
-                <ul>
-                  {child.mappings.map(({ provider, providerId }) => (
-                    <li key={`${provider}:${providerId}`}>
-                      {provider} · {providerId}
-                    </li>
-                  ))}
+
+          {listError ? (
+            <div className="flex items-center gap-2">
+              <p role="alert" className="text-sm text-danger">
+                {listError}
+              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setListError(undefined);
+                  setGeneration((next) => next + 1);
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : !list ? (
+            <p role="status" className="text-sm text-foreground-secondary">
+              Loading game content…
+            </p>
+          ) : !list.items.length ? (
+            <p className="text-sm text-foreground-muted">
+              {activeTabMeta.empty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle rounded-lg border border-border-default">
+              {list.items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => open(item.id)}
+                    disabled={busy}
+                    aria-current={selected === item.id || undefined}
+                    className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-surface-2 aria-current:bg-surface-2"
+                  >
+                    <span className="mr-auto font-medium">{item.name}</span>
+                    <Badge
+                      variant={
+                        item.publicationStatus === "PUBLISHED" &&
+                        !item.deletedAt
+                          ? "success"
+                          : "neutral"
+                      }
+                    >
+                      {item.deletedAt
+                        ? "Deleted"
+                        : readable(item.publicationStatus)}
+                    </Badge>
+                    <span className="text-xs text-foreground-secondary">
+                      {readable(item.reviewStatus)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {list && (page > 1 || list.hasMore) && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={page === 1}
+                onClick={() => {
+                  setList(undefined);
+                  setPage(page - 1);
+                }}
+              >
+                Previous
+              </Button>
+              <span className="text-xs text-foreground-secondary">
+                Page {page}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!list.hasMore}
+                onClick={() => {
+                  setList(undefined);
+                  setPage(page + 1);
+                }}
+              >
+                Next
+              </Button>
+            </div>
+          )}
+
+          {selected && !form && !error && (
+            <p role="status" className="text-sm text-foreground-secondary">
+              Loading item…
+            </p>
+          )}
+
+          {form && (
+            <section
+              className="space-y-4 rounded-lg border border-border-default bg-surface-1 p-4"
+              aria-label={child ? child.name : "New game content"}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-medium">
+                    {child?.name ??
+                      `New ${destinationLabels[destination].toLowerCase()}`}
+                  </h4>
+                  {lifecycle && (
+                    <p className="mt-0.5 text-xs text-foreground-secondary">
+                      {lifecycle.nextStepText}
+                    </p>
+                  )}
+                </div>
+                {lifecycle && <Badge>{lifecycle.statusText}</Badge>}
+              </div>
+
+              <GameChildFields
+                form={form}
+                parentTitleId={parentTitleId}
+                isManual={!child || child.mappings.length === 0}
+                disabled={busy || !mayEdit}
+                onChange={setForm}
+              />
+
+              {child && child.mappings.length > 0 && (
+                <div className="text-xs text-foreground-secondary">
+                  <p className="font-medium">Provider mappings</p>
+                  <ul>
+                    {child.mappings.map(({ provider, providerId }) => (
+                      <li key={`${provider}:${providerId}`}>
+                        {provider} · {providerId}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+                {mayEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || (editing && !dirty)}
+                    onClick={() => void mutate("save")}
+                  >
+                    {editing ? "Save changes" : "Create draft"}
+                  </Button>
+                )}
+                {primaryAction && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || dirty}
+                    onClick={() => void mutate(primaryAction)}
+                  >
+                    {actions[primaryAction]}
+                  </Button>
+                )}
+                {secondaryActions.length > 0 && (
+                  <details className="relative">
+                    <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-sm border border-border-default bg-surface-2 px-3 text-[13px] font-medium text-foreground hover:bg-surface-hover">
+                      <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                      More actions
+                    </summary>
+                    <div className="mt-1 flex flex-wrap gap-1.5 rounded-md border border-border-default bg-surface-1 p-2">
+                      {secondaryActions.map((action) => (
+                        <Button
+                          key={action}
+                          size="sm"
+                          variant={
+                            action === "delete" ? "destructive" : "ghost"
+                          }
+                          disabled={busy || dirty}
+                          onClick={() => void mutate(action)}
+                        >
+                          {actions[action]}
+                        </Button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {busy && <Spinner className="size-4" />}
+                {dirty && (
+                  <span className="text-xs text-foreground-secondary">
+                    Unsaved changes
+                  </span>
+                )}
+              </div>
+            </section>
+          )}
+
+          {discovery && (
+            <section
+              className="space-y-2 border-t border-border-subtle pt-4"
+              aria-label="Provider suggestions"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold">
+                  Provider suggestions (not yet in catalogue)
+                </h3>
+                <p className="text-xs text-foreground-muted">
+                  Imports through the standalone editorial workflow to preserve
+                  provider identity ownership.
+                </p>
+              </div>
+              {discoveryCandidatesForTab.length ? (
+                <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle">
+                  {discoveryCandidatesForTab.map((candidate) => {
+                    const matches = candidateMatches(candidate.id);
+                    const release = releaseLabel(candidate.proposed.release);
+                    return (
+                      <li
+                        key={candidate.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-sm font-medium">
+                            {candidate.proposed.name}
+                          </p>
+                          <p className="text-xs text-foreground-secondary">
+                            {[
+                              candidate.providerCategory ??
+                                readable(candidate.proposed.destination),
+                              release,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                          {matches.map((match) => {
+                            const href = matchHref(match);
+                            return (
+                              <p
+                                key={match.key}
+                                className="mt-1 text-xs text-warning"
+                              >
+                                {match.deleted
+                                  ? "Mapped to a deleted record."
+                                  : `Already in catalogue (${readable(match.destination)}: ${match.name}).`}
+                                {href && (
+                                  <>
+                                    {" "}
+                                    <Link className="underline" href={href}>
+                                      View record
+                                    </Link>
+                                  </>
+                                )}
+                              </p>
+                            );
+                          })}
+                        </div>
+                        {matches.length === 0 && (
+                          <Link
+                            className="text-xs font-medium text-accent-hover underline"
+                            href={`/content/new?type=GAME&id=${encodeURIComponent(candidate.id)}`}
+                          >
+                            Review &amp; import
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
-                <p>No provider mappings.</p>
+                <p className="text-sm text-foreground-muted">
+                  No provider suggestions for{" "}
+                  {activeTabMeta.label.toLowerCase()}.
+                </p>
               )}
-            </div>
+            </section>
           )}
-          <div className="flex flex-wrap gap-2">
-            {mayEdit && (
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label="Needs review" className="space-y-3">
+          {!discovery ? (
+            <p className="text-sm text-foreground-muted">
+              Click &ldquo;Find provider content&rdquo; to check for related
+              provider items needing review.
+            </p>
+          ) : !pendingReviewItems.length ? (
+            <p className="text-sm text-foreground-muted">
+              {activeTabMeta.empty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle">
+              {pendingReviewItems.map((item) => {
+                const key = providerIdentityKey(item.identity);
+                const match = discovery.matches.find((row) => row.key === key);
+                const href = match ? matchHref(match) : undefined;
+                const isCommercial =
+                  item.reason === "POSSIBLE_COMMERCIAL_PRODUCT";
+                return (
+                  <li key={key} className="space-y-1.5 px-3 py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium">
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-foreground-secondary">
+                          {item.providerCategory ?? "Related item"} ·{" "}
+                          {reviewReasons[item.reason]}
+                        </p>
+                      </div>
+                      {!match && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setIgnoredReviewKeys((current) =>
+                              new Set(current).add(key),
+                            )
+                          }
+                        >
+                          Ignore
+                        </Button>
+                      )}
+                    </div>
+                    {match ? (
+                      <p className="text-xs text-warning">
+                        {match.deleted
+                          ? "Mapped to a deleted record."
+                          : `Already in catalogue (${readable(match.destination)}: ${match.name}).`}
+                        {href && (
+                          <>
+                            {" "}
+                            <Link className="underline" href={href}>
+                              View record
+                            </Link>
+                          </>
+                        )}
+                      </p>
+                    ) : isCommercial ? (
+                      <p className="text-xs text-foreground-muted">
+                        Suspected commercial bundle or currency pack. Leave
+                        unimported or ignore.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-foreground-muted">
+                        Requires standalone editorial review before importing.{" "}
+                        <Link
+                          className="text-accent-hover underline"
+                          href={`/content/new?type=GAME&id=${encodeURIComponent(item.identity.id)}`}
+                        >
+                          Review &amp; import
+                        </Link>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {ignoredReviewKeys.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-muted">
+              <span>
+                {ignoredReviewKeys.size}{" "}
+                {ignoredReviewKeys.size === 1 ? "suggestion" : "suggestions"}{" "}
+                ignored in this session.
+              </span>
               <Button
                 type="button"
                 size="sm"
-                disabled={busy || (editing && !dirty)}
-                onClick={() => void mutate("save")}
+                variant="ghost"
+                onClick={() => setIgnoredReviewKeys(new Set())}
               >
-                {editing ? "Save changes" : "Create draft"}
+                Show ignored
               </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {discovery && discovery.independent.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-xs text-foreground-secondary">
+          <span>
+            {discovery.independent.length} related independent{" "}
+            {discovery.independent.length === 1 ? "title" : "titles"} found;
+            manage independent titles in Relationships.
+          </span>
+          {onNavigateToRelationships && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={onNavigateToRelationships}
+            >
+              Open Relationships
+            </Button>
+          )}
+        </div>
+      )}
+
+      {discovery &&
+        (discovery.truncated ||
+          discovery.reverseUnavailable ||
+          discovery.unavailableIds.length > 0 ||
+          discovery.steamUnavailable.length > 0 ||
+          discovery.steamDeferred.length > 0) && (
+          <div className="space-y-1 text-xs text-foreground-muted">
+            {discovery.truncated && <p>Some related results were omitted.</p>}
+            {discovery.reverseUnavailable && (
+              <p>Provider reverse relationships were unavailable.</p>
             )}
-            {available.map((action) => (
-              <Button
-                key={action}
-                size="sm"
-                variant={action === "delete" ? "destructive" : "secondary"}
-                disabled={busy || dirty}
-                onClick={() => void mutate(action)}
-              >
-                {actions[action]}
-              </Button>
-            ))}
-            {busy && <Spinner className="size-4" />}
-            {dirty && (
-              <span className="self-center text-xs text-foreground-secondary">
-                Unsaved changes
-              </span>
+            {discovery.unavailableIds.length > 0 && (
+              <p>
+                {discovery.unavailableIds.length} provider records could not be
+                loaded.
+              </p>
+            )}
+            {discovery.steamUnavailable.length > 0 && (
+              <p>
+                Steam metadata is unavailable for{" "}
+                {discovery.steamUnavailable.length} candidate(s).
+              </p>
+            )}
+            {discovery.steamDeferred.length > 0 && (
+              <p>
+                Steam lookup was deferred for {discovery.steamDeferred.length}{" "}
+                candidate(s).
+              </p>
             )}
           </div>
-        </section>
+        )}
+
+      {notice && (
+        <p className="text-sm text-success" role="status">
+          {notice}
+        </p>
       )}
       {error && (
         <div className="flex items-center gap-2">
@@ -805,11 +1005,6 @@ export function GameChildManager({
             </Button>
           )}
         </div>
-      )}
-      {notice && (
-        <p role="status" className="text-sm text-success">
-          {notice}
-        </p>
       )}
     </section>
   );

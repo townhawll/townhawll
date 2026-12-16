@@ -6,7 +6,8 @@ import type { LibraryEntryState } from "@/components/library";
 import { CastCrewRow } from "./cast-crew-row";
 import { TitleAudiencePulse } from "./title-audience-pulse";
 import type { TitleDetailData } from "./title-detail-types";
-import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
+import { TitleFactsPanel, CompanyTagList } from "./title-facts-panel";
+import { TitleGameContentSections } from "./title-game-content-section";
 import { TitleHero } from "./title-hero";
 import { TitleOverviewSection } from "./title-overview-section";
 import { TitleReviews, type TitleReviewSearchParams } from "./title-reviews";
@@ -69,6 +70,17 @@ export function TitleDetailPage({
                   people={crew}
                 />
               </div>
+            ) : null}
+
+            {data.kind === "GAME" ? (
+              <TitleGameContentSections
+                addOns={data.gameAddOns ?? []}
+                baseRequirements={data.gameRequirements ?? []}
+                editions={data.gameEditions ?? []}
+                key={data.id}
+                titleId={data.id}
+                versions={data.gameVersions ?? []}
+              />
             ) : null}
 
             <TitleAudiencePulse data={data} />

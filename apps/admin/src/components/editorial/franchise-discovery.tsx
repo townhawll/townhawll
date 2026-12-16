@@ -543,6 +543,17 @@ export function FranchiseDiscovery({
             )}
             {availableGroups.map((group) => {
               const key = providerIdentityKey(group.identity);
+              const groupKey = franchiseNameKey(group.name);
+              const alreadySelected =
+                selected.some(
+                  (item) =>
+                    providerIdentityKey(item.identity) === key ||
+                    franchiseNameKey(item.name) === groupKey,
+                ) ||
+                canonical.some(
+                  ({ name }) => franchiseNameKey(name) === groupKey,
+                ) ||
+                manual.some(({ name }) => franchiseNameKey(name) === groupKey);
               return (
                 <div key={key} className="space-y-2 py-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -560,11 +571,12 @@ export function FranchiseDiscovery({
                       type="button"
                       size="sm"
                       variant="secondary"
+                      disabled={alreadySelected}
                       onClick={() =>
                         updateProviderSelections([...selected, group])
                       }
                     >
-                      Add
+                      {alreadySelected ? "Added" : "Add"}
                     </Button>
                     {draftId && (
                       <Button

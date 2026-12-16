@@ -93,6 +93,9 @@ export async function runPublicSearchBundle(
           id: card.id,
           item: toCatalogueTitleItem(card),
           kind: "title" as const,
+          ...("matchedContent" in card && card.matchedContent
+            ? { matchedContent: card.matchedContent }
+            : {}),
         }))
     : [];
 
