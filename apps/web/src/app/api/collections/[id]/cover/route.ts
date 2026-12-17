@@ -6,6 +6,7 @@ import { takeRateLimit } from "@townhawll/cache";
 import {
   CollectionCoverConflictError,
   readCollectionCover,
+  readCollectionCoverProgress,
   removeCollectionCover,
   replaceCollectionCover,
 } from "@townhawll/content/collection-covers";
@@ -31,9 +32,21 @@ const headers = {
 const log = createLogger("web");
 type Route = { params: Promise<{ id: string }> };
 
-export async function GET(_request: Request, { params }: Route) {
+export async function GET(request: Request, { params }: Route) {
   const { id } = await params;
-  const object = await readCollectionCover(db, id, await getCurrentSession());
+  const session = await getCurrentSession();
+  if (new URL(request.url).searchParams.has("status")) {
+    if (!session?.user.emailVerified)
+      return failure("Collection unavailable.", 404);
+    try {
+      return Response.json(await readCollectionCoverProgress(db, session, id), {
+        headers,
+      });
+    } catch {
+      return failure("Collection unavailable.", 404);
+    }
+  }
+  const object = await readCollectionCover(db, id, session);
   if (!object) return new Response(null, { status: 404, headers });
   return new Response(new Blob([Uint8Array.from(object.body)]), {
     headers: { ...headers, "content-type": object.contentType },
@@ -80,9 +93,17 @@ async function changeCover(
       return failure("Too many cover changes. Try again later.", 429);
     const { id } = await params;
     if (remove)
-      return Response.json(await removeCollectionCover(db, session, id), {
-        headers,
-      });
+      return Response.json(
+        await removeCollectionCover(
+          db,
+          session,
+          id,
+          new URL(request.url).searchParams.has("cancel"),
+        ),
+        {
+          headers,
+        },
+      );
     const image = (await readAvatarFormData(request)).get("image");
     if (!(image instanceof File))
       return failure("Choose an image to upload.", 400);
@@ -91,7 +112,7 @@ async function changeCover(
       bytes: new Uint8Array(await image.arrayBuffer()),
       claimedContentType: image.type,
     });
-    return Response.json(result, { headers });
+    return Response.json(result, { status: 202, headers });
   } catch (error) {
     if (error instanceof CommunityRestrictedError)
       return failure(error.message, 403);

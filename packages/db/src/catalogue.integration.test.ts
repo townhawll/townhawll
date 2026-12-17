@@ -42,6 +42,16 @@ function titleInput(type: "GAME" | "MOVIE" | "SERIES" = "GAME") {
   return { type, title: "Catalogue test", slug: randomUUID() };
 }
 
+async function gameWithVersion(tx: Transaction) {
+  const title = await tx.title.create({
+    data: { ...titleInput(), game: { create: {} } },
+  });
+  const version = await tx.gameVersion.create({
+    data: { parentTitleId: title.id, name: "Remaster", kind: "REMASTER" },
+  });
+  return { title, version };
+}
+
 describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
   beforeAll(async () => {
     ({ db } = await import("./client.ts"));
@@ -51,6 +61,183 @@ describe.skipIf(!enabled)("catalogue PostgreSQL integrity", () => {
   afterAll(async () => {
     await db?.$disconnect();
   });
+
+  it("stores child metadata, edition membership and distinct base and version platform facts", async () => {
+    await rollback(async (tx) => {
+      const { title, version } = await gameWithVersion(tx);
+      const expansion = await tx.title.create({
+        data: { ...titleInput(), game: { create: { gameType: "EXPANSION" } } },
+      });
+      const addOn = await tx.gameAddOn.create({
+        data: { parentTitleId: title.id, name: "Bonus missions", kind: "DLC" },
+      });
+      const platform = await tx.platform.create({
+        data: { name: "PC", slug: randomUUID() },
+      });
+      const edition = await tx.gameEdition.create({
+        data: {
+          parentTitleId: title.id,
+          versionId: version.id,
+          name: "Deluxe",
+          description: "Includes bonus missions and an expansion.",
+          partialReleaseDate: { precision: "MONTH", year: 2027, month: 4 },
+          platforms: { create: { platformId: platform.id } },
+          expansions: { create: { expansionTitleId: expansion.id } },
+          addOns: { create: { addOnId: addOn.id } },
+        },
+        include: { platforms: true, expansions: true, addOns: true },
+      });
+      const day = new Date("2027-04-12");
+      await tx.gamePlatform.createMany({
+        data: [
+          { titleId: title.id, platformId: platform.id },
+          { versionId: version.id, platformId: platform.id, releaseDate: day },
+        ],
+      });
+      await tx.gameSystemRequirement.createMany({
+        data: [
+          {
+            titleId: title.id,
+            platform: "WINDOWS",
+            tier: "MINIMUM",
+            ramMb: 4096,
+          },
+          {
+            versionId: version.id,
+            platform: "WINDOWS",
+            tier: "MINIMUM",
+            ramMb: 8192,
+          },
+        ],
+      });
+      expect(edition.platforms[0]?.platformId).toBe(platform.id);
+      expect(edition.expansions[0]?.expansionTitleId).toBe(expansion.id);
+      expect(edition.addOns[0]?.addOnId).toBe(addOn.id);
+      expect(addOn.releaseDate).toBeNull();
+      expect(addOn.partialReleaseDate).toBeNull();
+      const technical = await tx.gameVersion.findUniqueOrThrow({
+        where: { id: version.id },
+        include: { platforms: true, requirements: true },
+      });
+      expect(technical.platforms[0]?.releaseDate).toEqual(day);
+      expect(technical.requirements[0]?.ramMb).toBe(8192);
+    });
+  });
+
+  it.each(["mapping", "platform", "requirement"] as const)(
+    "requires exactly one owner for a %s",
+    async (record) => {
+      for (const multiOwner of [false, true]) {
+        await expect(
+          rollback(async (tx) => {
+            const { title, version } = await gameWithVersion(tx);
+            const titleId = multiOwner ? title.id : null;
+            const versionId = multiOwner ? version.id : null;
+            if (record === "mapping") {
+              await tx.titleProviderMapping.create({
+                data: {
+                  titleId,
+                  gameVersionId: versionId,
+                  provider: "IGDB",
+                  providerId: "game:1",
+                },
+              });
+            } else if (record === "platform") {
+              const platform = await tx.platform.create({
+                data: { name: "PC", slug: randomUUID() },
+              });
+              await tx.gamePlatform.create({
+                data: { titleId, versionId, platformId: platform.id },
+              });
+            } else {
+              await tx.gameSystemRequirement.create({
+                data: {
+                  titleId,
+                  versionId,
+                  platform: "WINDOWS",
+                  tier: "MINIMUM",
+                },
+              });
+            }
+          }),
+        ).rejects.toThrow(/one_owner/);
+      }
+    },
+  );
+
+  it("rejects an edition version belonging to another game", async () => {
+    await expect(
+      rollback(async (tx) => {
+        const { version } = await gameWithVersion(tx);
+        const { title } = await gameWithVersion(tx);
+        await tx.gameEdition.create({
+          data: {
+            parentTitleId: title.id,
+            versionId: version.id,
+            name: "Deluxe",
+          },
+        });
+      }),
+    ).rejects.toThrow(/Foreign key/);
+  });
+
+  it.each(["matching", "unrelated"] as const)(
+    "checks the %s child provider mapping when completing an import",
+    async (mapping) => {
+      const complete = rollback(async (tx) => {
+        const actor = await tx.user.create({
+          data: { email: `${randomUUID()}@example.test` },
+        });
+        const { title, version } = await gameWithVersion(tx);
+        await tx.titleProviderMapping.create({
+          data: {
+            provider: "IGDB",
+            providerId: mapping === "matching" ? "game:982134" : "game:982135",
+            gameVersionId: version.id,
+          },
+        });
+        const operation = await tx.catalogueImportOperation.create({
+          data: {
+            actorId: actor.id,
+            provider: "IGDB",
+            providerEntity: "game",
+            providerExternalId: "982134",
+            destination: "GAME_VERSION",
+            titleType: "GAME",
+            parentTitleId: title.id,
+            idempotencyKey: randomUUID(),
+            requestHash: "a".repeat(64),
+          },
+        });
+        await tx.catalogueImportOperation.update({
+          where: { id: operation.id },
+          data: {
+            status: "RUNNING",
+            version: 1,
+            attemptCount: 1,
+            startedAt: new Date(),
+          },
+        });
+        const completed = await tx.catalogueImportOperation.update({
+          where: { id: operation.id },
+          data: {
+            status: "SUCCEEDED",
+            version: 2,
+            completedAt: new Date(),
+            resultGameVersionId: version.id,
+          },
+        });
+        expect(completed).toMatchObject({
+          status: "SUCCEEDED",
+          resultGameVersionId: version.id,
+        });
+      });
+      if (mapping === "matching") await complete;
+      else
+        await expect(complete).rejects.toThrow(/matching catalogue identity/);
+    },
+  );
+
   it("renames only legacy display buckets and preserves original certification data", async () => {
     await rollback(async (tx) => {
       const legacy = await tx.title.create({

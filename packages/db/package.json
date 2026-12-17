@@ -16,6 +16,11 @@
   },
   "exports": {
     ".": "./src/client.ts",
+    "./cover-media": {
+      "workerd": "./src/cover-media.ts",
+      "browser": null,
+      "default": "./src/cover-media.ts"
+    },
     "./media-controls": {
       "workerd": "./src/media-controls.ts",
       "browser": null,

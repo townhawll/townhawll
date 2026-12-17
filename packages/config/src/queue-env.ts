@@ -30,6 +30,7 @@ export const aiWorkerSettingsSchema = z.strictObject({
 export const catalogueMediaMessageSchema = z.strictObject({
   version: z.literal(1),
   operationId: z.uuid({ version: "v4" }),
+  kind: z.literal("COVER").optional(),
 });
 export type CatalogueMediaMessage = z.infer<typeof catalogueMediaMessageSchema>;
 

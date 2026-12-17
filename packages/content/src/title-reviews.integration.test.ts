@@ -11,7 +11,12 @@ import {
   vi,
 } from "vitest";
 
-import { removeTitleRating, setTitleRating } from "./audience-pulse.ts";
+import { setSeasonWatched } from "./season-engagement.ts";
+import {
+  getAudiencePulse,
+  removeTitleRating,
+  setTitleRating,
+} from "./audience-pulse.ts";
 import { getProfileActivity } from "./profile-activity.ts";
 import {
   createTitleReview,
@@ -111,6 +116,93 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
         spoiler: false,
       }),
     ).rejects.toThrow("Reviews open when this title is released.");
+  });
+
+  it("keeps season engagement independent and rejects a future or mismatched season", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title("SERIES", true);
+    const { id: otherId } = await title("SERIES");
+    const createSeason = (seasonNumber: number, airDate = "2001-01-01") =>
+      db.season.create({
+        data: {
+          seriesTitleId: titleId,
+          seasonNumber,
+          airDate: new Date(airDate),
+        },
+      });
+    const one = await createSeason(1);
+    const two = await createSeason(2);
+    const upcoming = await createSeason(3, "2099-01-01");
+    await setTitleRating(db, actor, { titleId, category: "ON_EDGE" });
+    await setTitleRating(db, actor, {
+      titleId,
+      seasonId: one.id,
+      category: "HOOKED",
+    });
+    await createTitleReview(db, actor, {
+      titleId,
+      text: "Series review",
+      spoiler: false,
+    });
+    await createTitleReview(db, actor, {
+      titleId,
+      seasonId: one.id,
+      text: "Season review",
+      spoiler: true,
+    });
+    expect(await getTitleReviews(db, titleId)).toMatchObject({
+      total: 1,
+      items: [{ text: "Series review" }],
+    });
+    expect(await getTitleReviews(db, titleId, null, {}, one.id)).toMatchObject({
+      total: 1,
+      items: [{ text: null, rating: { category: "HOOKED" } }],
+    });
+    expect(await getTitleReviews(db, titleId, null, {}, two.id)).toMatchObject({
+      total: 0,
+    });
+    expect(await getAudiencePulse(db, titleId, actor)).toMatchObject({
+      viewerRating: "ON_EDGE",
+    });
+    expect(await getAudiencePulse(db, titleId, actor, two.id)).toMatchObject({
+      totalVotes: 0,
+    });
+    await expect(
+      setTitleRating(db, actor, {
+        titleId: otherId,
+        seasonId: one.id,
+        category: "HOOKED",
+      }),
+    ).rejects.toMatchObject({ code: "TITLE_NOT_AVAILABLE" });
+    await expect(
+      createTitleReview(db, actor, {
+        titleId,
+        seasonId: upcoming.id,
+        text: "Too early",
+        spoiler: false,
+      }),
+    ).rejects.toThrow("Reviews open");
+    const watch = { titleId, seasonId: one.id, watched: true };
+    expect(await setSeasonWatched(db, actor, watch)).toBe(true);
+    expect(await setSeasonWatched(db, actor, watch)).toBe(true);
+    expect(
+      await db.seasonWatch.count({
+        where: { userId: actor.user.id, seasonId: { in: [one.id, two.id] } },
+      }),
+    ).toBe(1);
+    expect(
+      await db.libraryEntry.count({
+        where: { userId: actor.user.id, titleId },
+      }),
+    ).toBe(0);
+    expect(
+      await setSeasonWatched(db, actor, { ...watch, watched: false }),
+    ).toBe(true);
+    expect(
+      await db.seasonWatch.count({
+        where: { userId: actor.user.id, seasonId: one.id },
+      }),
+    ).toBe(0);
   });
 
   it("creates a trimmed review, edits in place, and deletes without requiring a rating", async () => {

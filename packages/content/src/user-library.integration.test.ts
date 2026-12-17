@@ -330,12 +330,17 @@ describe.skipIf(!enabled)("user library", () => {
     });
 
     expect(
-      await listUserLibrary(db, viewer, {
-        query: "%_",
-        kind: "GAME",
-        status: "PLAYING",
-        owned: false,
-      }),
+      await listUserLibrary(
+        db,
+        viewer,
+        {
+          query: "%_",
+          kind: "GAME",
+          status: "PLAYING",
+          owned: false,
+        },
+        true,
+      ),
     ).toMatchObject({
       total: 1,
       items: [
@@ -345,7 +350,12 @@ describe.skipIf(!enabled)("user library", () => {
           title: { id: tracked.id, kind: "GAME" },
         },
       ],
-      counts: { total: 3, owned: 1, byStatus: { WATCHED: 1, PLAYING: 1 } },
+      counts: {
+        total: 3,
+        owned: 1,
+        byStatus: { WATCHED: 1, PLAYING: 1 },
+        byKind: { GAME: 2, MOVIE: 1, SERIES: 0 },
+      },
     });
     expect(
       await listUserLibrary(db, viewer, { status: null, owned: true }),

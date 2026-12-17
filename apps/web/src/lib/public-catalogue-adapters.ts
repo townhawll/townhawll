@@ -1,5 +1,6 @@
 import type {
   PublicCatalogueCard,
+  PublicCataloguePoster,
   PublicTitleDetail,
 } from "@townhawll/content/public-catalogue";
 
@@ -55,6 +56,22 @@ const GAME_MODE_LABELS: Readonly<Record<string, string>> = {
   MULTIPLAYER: "Multiplayer",
   SINGLE_PLAYER: "Single-player",
   SPLIT_SCREEN: "Split-screen",
+};
+
+const VERSION_KIND_LABELS: Readonly<
+  Record<"TECHNICAL" | "REMASTER" | "ENHANCED", string>
+> = {
+  ENHANCED: "Enhanced",
+  REMASTER: "Remaster",
+  TECHNICAL: "Technical version",
+};
+
+const ADD_ON_KIND_LABELS: Readonly<
+  Record<"DLC" | "SMALL_EXPANSION" | "BONUS_CONTENT", string>
+> = {
+  BONUS_CONTENT: "Bonus content",
+  DLC: "DLC",
+  SMALL_EXPANSION: "Small expansion",
 };
 
 export function formatPublicReleaseDateLabel(
@@ -117,11 +134,14 @@ export function formatStatusLabel(status?: string | null): string | null {
 }
 
 export function toCatalogueTitleItem(
-  card: PublicCatalogueCard,
+  card: PublicCataloguePoster & { interestedCount?: number | undefined },
 ): CatalogueTitleItem {
   return {
     artworkUrl: card.artworkUrl,
     id: card.id,
+    ...(typeof card.interestedCount === "number"
+      ? { interestedCount: card.interestedCount }
+      : {}),
     kind: card.kind,
     releaseDateLabel: formatPublicReleaseDateLabel(card.releaseDate),
     releaseYear: card.releaseYear,
@@ -165,32 +185,58 @@ function mapCompanies(
   return list;
 }
 
+function appendPersonCredit(
+  list: TitleDetailPerson[],
+  byPersonId: Map<string, { index: number; roles: string[] }>,
+  credit: PublicTitleDetail["credits"][number],
+  role: string | null,
+) {
+  const trimmedRole = role?.trim() || null;
+  const existing = byPersonId.get(credit.person.id);
+
+  if (existing) {
+    if (
+      trimmedRole &&
+      !existing.roles.some(
+        (item) => item.toLowerCase() === trimmedRole.toLowerCase(),
+      )
+    ) {
+      existing.roles.push(trimmedRole);
+      const target = list[existing.index];
+      if (target) {
+        target.role = existing.roles.join(" / ");
+      }
+    }
+    return;
+  }
+
+  const roles = trimmedRole ? [trimmedRole] : [];
+  byPersonId.set(credit.person.id, { index: list.length, roles });
+  list.push({
+    id: credit.id,
+    personId: credit.person.id,
+    imageUrl: credit.person.imageUrl,
+    name: credit.person.name,
+    role: roles.length > 0 ? roles.join(" / ") : null,
+  });
+}
+
 export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
   const cast: TitleDetailPerson[] = [];
   const crew: TitleDetailPerson[] = [];
+  const castByPerson = new Map<string, { index: number; roles: string[] }>();
+  const crewByPerson = new Map<string, { index: number; roles: string[] }>();
   let director: string | null = null;
 
   for (const credit of detail.credits) {
     if (credit.type === "CAST") {
-      cast.push({
-        id: credit.id,
-        personId: credit.person.id,
-        imageUrl: credit.person.imageUrl,
-        name: credit.person.name,
-        role: credit.characterName,
-      });
+      appendPersonCredit(cast, castByPerson, credit, credit.characterName);
     } else {
       const role = credit.job ?? credit.department ?? null;
       if (!director && credit.job?.trim().toLowerCase() === "director") {
         director = credit.person.name;
       }
-      crew.push({
-        id: credit.id,
-        personId: credit.person.id,
-        imageUrl: credit.person.imageUrl,
-        name: credit.person.name,
-        role,
-      });
+      appendPersonCredit(crew, crewByPerson, credit, role);
     }
   }
 
@@ -220,8 +266,55 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     developers: mapCompanies(detail.companies, ["DEVELOPER"]),
     director,
     franchise: detail.franchises.map((item) => item.name).join(", ") || null,
+    gameAddOns:
+      detail.game?.addOns.map((addOn) => ({
+        description: addOn.description,
+        id: addOn.id,
+        kindLabel: ADD_ON_KIND_LABELS[addOn.kind],
+        name: addOn.name,
+        releaseDateLabel: formatPublicReleaseDateLabel(addOn.releaseDate),
+      })) ?? [],
+    gameEditions:
+      detail.game?.editions.map((edition) => ({
+        description: edition.description,
+        id: edition.id,
+        includedAddOns: edition.includedAddOns.map((addOn) => ({
+          id: addOn.id,
+          kindLabel: ADD_ON_KIND_LABELS[addOn.kind],
+          name: addOn.name,
+        })),
+        includedExpansions:
+          edition.includedExpansions.map(toCatalogueTitleItem),
+        includesBaseGame: edition.includesBaseGame,
+        name: edition.name,
+        platforms: edition.platforms.map((platform) => platform.name),
+        releaseDateLabel: formatPublicReleaseDateLabel(edition.releaseDate),
+        version: edition.version
+          ? {
+              id: edition.version.id,
+              kindLabel: VERSION_KIND_LABELS[edition.version.kind],
+              name: edition.version.name,
+            }
+          : null,
+      })) ?? [],
     gameModes:
       detail.game?.modes.map((mode) => GAME_MODE_LABELS[mode] ?? mode) ?? [],
+    gameRequirements: detail.game?.requirements ?? [],
+    gameVersions:
+      detail.game?.versions.map((version) => ({
+        description: version.description,
+        id: version.id,
+        kind: version.kind,
+        kindLabel: VERSION_KIND_LABELS[version.kind],
+        name: version.name,
+        platformReleases: version.platformReleases.map((release) => ({
+          platform: release.platform,
+          releaseDateLabel: formatPublicReleaseDateLabel(release.releaseDate),
+          releaseStatusLabel: formatStatusLabel(release.releaseStatus),
+        })),
+        requirements: version.requirements,
+        releaseDateLabel: formatPublicReleaseDateLabel(version.releaseDate),
+      })) ?? [],
     genres: detail.genres.map((genre) => genre.name),
     hasTrailer: detail.hasTrailer,
     id: detail.id,
@@ -231,7 +324,14 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
     language: formatLanguageCode(languageCode),
     originalTitle: detail.originalTitle,
     overview: detail.overview,
-    platforms: detail.platforms.map((platform) => platform.name),
+    platforms: [
+      ...new Set([
+        ...detail.platforms.map((platform) => platform.name),
+        ...(detail.game?.versions.flatMap((version) =>
+          version.platformReleases.map((release) => release.platform.name),
+        ) ?? []),
+      ]),
+    ],
     posterUrl: detail.artworkUrl ?? detail.posterUrl,
     masterPosterUrl: detail.posterUrl,
     productionCompanies: mapCompanies(detail.companies, [
@@ -247,6 +347,15 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
       detail.movie?.runtimeMinutes ??
       detail.series?.averageEpisodeRuntime ??
       null,
+    seasons: detail.series?.seasons.map((season) => ({
+      airDate: season.airDate,
+      episodeCount: season.episodeCount,
+      id: season.id,
+      name: season.name,
+      posterUrl: season.posterUrl,
+      masterPosterUrl: season.masterPosterUrl,
+      seasonNumber: season.seasonNumber,
+    })),
     seasonsCount: detail.series?.numberOfSeasons ?? null,
     slug: detail.slug,
     statusLabel: formatStatusLabel(rawStatus),
@@ -264,5 +373,6 @@ export function toTitleDetailData(detail: PublicTitleDetail): TitleDetailData {
       .filter((keyword) => keyword.type === "THEME")
       .map((keyword) => keyword.name),
     title: detail.title,
+    videos: detail.videos,
   };
 }

@@ -1,3 +1,5 @@
+import { supersedeCoverJob } from "@townhawll/db/cover-media";
+import { readCoverProgress } from "./managed-covers.ts";
 import { randomUUID } from "node:crypto";
 import type { AuditEventInput } from "@townhawll/audit";
 import { appendAuditEvent } from "@townhawll/audit/server";
@@ -300,6 +302,7 @@ export const editorialCollectionsAdmin = {
           data = { featured: false };
           break;
         case "delete":
+          await supersedeCoverJob(tx, { scope: "collections", ownerId: id });
           data = { deletedAt: new Date(), publishedAt: null, featured: false };
           break;
       }
@@ -319,9 +322,18 @@ export const editorialCollectionsAdmin = {
     );
   },
 
+  async coverProgress(staff: StaffContext, id: string) {
+    const db = await authorizedDatabase(staff);
+    return readCoverProgress(
+      "collections",
+      canonicalIdSchema.parse(id),
+      (id, work) => db.$transaction(async (tx) => work(tx, await lock(tx, id))),
+    );
+  },
   async updateCover(
     staff: StaffContext,
-    input: CollectionCoverUpload | { collectionId: string },
+    input:
+      CollectionCoverUpload | { collectionId: string; cancelOnly?: boolean },
     reason: Reason,
     storage?: PrivateObjectStorage,
   ) {
@@ -334,13 +346,12 @@ export const editorialCollectionsAdmin = {
     const write = (tx: Tx, id: string, hasCover: boolean) =>
       audit(tx, id, hasCover ? "replaceCover" : "removeCover", { hasCover });
     return "bytes" in input
-      ? replaceManagedCollectionCover(db, access, input, storage, write)
+      ? replaceManagedCollectionCover(access, input, storage, write)
       : removeManagedCollectionCover(
-          db,
           access,
           input.collectionId,
-          storage,
           write,
+          input.cancelOnly,
         );
   },
 };

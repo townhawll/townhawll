@@ -105,6 +105,16 @@ the same value configured on the processor. Loopback HTTP is available for local
 testing. Both the Worker and processor must use the same database as the admin
 app.
 
+For shared development against Supabase, download the project's server CA
+certificate from **Dashboard → Database Settings**. Set both `DATABASE_URL` and
+`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to the same
+PostgreSQL URL with `sslmode=verify-full` and
+`sslrootcert=<path-to-downloaded-ca>`. URL-encode the certificate path. Shared
+Worker startup rejects URLs without full hostname verification and a root CA.
+The same URL configures Prisma CLI and the Node.js Prisma adapter used by web,
+admin and media-processor; no TLS verification is disabled. Local Docker URLs
+remain unchanged and need no certificate.
+
 Locally, apply the committed migrations to the local development database. In a
 second shell, start the processor from the repository root.
 
@@ -169,6 +179,20 @@ the shared Next.js producer service from Node, not a deployed Vercel
 browser/session flow.
 
 ## Deployment
+
+Collection and franchise cover uploads also use the catalogue media outbox,
+queue, and processor. The app stages the original in private storage and keeps
+the previous cover active until a single 16:9 WebP is ready. Cover jobs use the
+same processing switch. They clean up temporary and detached objects after
+activation or through subsequent dispatch and maintenance runs. Archive and
+cover removal fence in-flight replacements.
+
+The apps and media processor must share the same private storage. For R2,
+configure the same existing `R2_PRIVATE_BUCKET_NAME` and credentials in all
+three processes. The local storage driver uses the checkout's shared private
+storage directory. Apply the cover job migration and restart the apps, Worker,
+and media processor together so all processes load the new queue contract and
+Prisma Client.
 
 Provision environment-specific queue and DLQ names from `wrangler.jsonc` with
 `wrangler queues create <name>`. Configure Hyperdrive against the intended

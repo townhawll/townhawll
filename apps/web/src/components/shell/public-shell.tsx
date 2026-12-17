@@ -1,11 +1,12 @@
 import { cn } from "@townhawll/ui";
+import { Suspense } from "react";
 
 import { getPublicNavUser } from "@/lib/public-nav-user";
 import { PUBLIC_CONTAINER_CLASS } from "./public-layout";
 import { PublicMobileBottomNav } from "./public-mobile-bottom-nav";
 import { PublicTopNav } from "./public-top-nav";
 
-export async function PublicShell({
+export function PublicShell({
   children,
   containerClassName,
   fullWidth = false,
@@ -14,7 +15,6 @@ export async function PublicShell({
   containerClassName?: string;
   fullWidth?: boolean;
 }>) {
-  const user = await getPublicNavUser();
   const resolvedContainerClass = fullWidth
     ? "w-full"
     : (containerClassName ?? PUBLIC_CONTAINER_CLASS);
@@ -28,7 +28,16 @@ export async function PublicShell({
         Skip to content
       </a>
 
-      <PublicTopNav containerClassName={resolvedContainerClass} user={user} />
+      <Suspense
+        fallback={
+          <div
+            aria-hidden="true"
+            className="h-14 border-b border-border-subtle md:h-16"
+          />
+        }
+      >
+        <TopNavigation containerClassName={resolvedContainerClass} />
+      </Suspense>
 
       <main
         className={cn(
@@ -40,7 +49,26 @@ export async function PublicShell({
         {children}
       </main>
 
-      <PublicMobileBottomNav user={user} />
+      <Suspense>
+        <MobileNavigation />
+      </Suspense>
     </div>
   );
+}
+
+async function TopNavigation({
+  containerClassName,
+}: {
+  containerClassName: string;
+}) {
+  return (
+    <PublicTopNav
+      containerClassName={containerClassName}
+      user={await getPublicNavUser()}
+    />
+  );
+}
+
+async function MobileNavigation() {
+  return <PublicMobileBottomNav user={await getPublicNavUser()} />;
 }

@@ -18,24 +18,33 @@ export function SavedDrafts({
         Your latest saved work. Opening a draft does not refresh provider data.
       </p>
       <ul className="mt-3 grid gap-2 md:grid-cols-2">
-        {drafts.map((draft) => (
-          <li key={draft.id}>
-            <Link
-              className="flex items-center justify-between gap-3 rounded-md border border-border-default bg-surface-1 px-3 py-2 text-sm hover:bg-surface-2"
-              href={`/content/drafts/${draft.id}`}
-            >
-              <span className="min-w-0 truncate">
-                {draft.title || "Untitled draft"}
-                <span className="ml-2 text-xs text-foreground-muted">
-                  {draft.type} · {draft.currentStep}/7
+        {drafts.map((draft) => {
+          const game = draft.type === "GAME";
+          const step =
+            game && draft.currentStep === 8
+              ? 7
+              : game && draft.currentStep === 7
+                ? 8
+                : draft.currentStep;
+          return (
+            <li key={draft.id}>
+              <Link
+                className="flex items-center justify-between gap-3 rounded-md border border-border-default bg-surface-1 px-3 py-2 text-sm hover:bg-surface-2"
+                href={`/content/drafts/${draft.id}`}
+              >
+                <span className="min-w-0 truncate">
+                  {draft.title || "Untitled draft"}
+                  <span className="ml-2 text-xs text-foreground-muted">
+                    {draft.type} · {step}/{game ? 8 : 7}
+                  </span>
                 </span>
-              </span>
-              <Badge>
-                {draft.status === "READY" ? "Validated" : "Working"}
-              </Badge>
-            </Link>
-          </li>
-        ))}
+                <Badge>
+                  {draft.status === "READY" ? "Validated" : "Working"}
+                </Badge>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

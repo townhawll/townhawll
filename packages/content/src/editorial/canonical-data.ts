@@ -3,6 +3,7 @@ import type {
   CandidateField,
   releaseDateSchema,
 } from "@townhawll/integrations/contracts";
+import { touchFranchises } from "../franchise-membership.ts";
 import {
   providerIdentityKey,
   providerMappingKey,
@@ -15,6 +16,7 @@ import type { z } from "zod";
 import type { ValidatedImportSubmission } from "../validation.ts";
 import type { TaxonomySnapshot } from "../taxonomy/index.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
+import { claimCatalogueProviderIdentities } from "../provider-identity-repository.ts";
 import { originalReleaseYear, normalizeTitleSlugName } from "../title-slugs.ts";
 import { EditorialDraftError, type EditorialDocument } from "./contracts.ts";
 import {
@@ -56,21 +58,10 @@ export function canonicalTitleData(
   slug: string,
   submission: ValidatedImportSubmission,
 ) {
-  const { candidate, canonical, gameSupplement } = submission;
+  const { candidate, canonical } = submission;
   const title = candidate.title;
   const rating = known(title.ageRating);
   const released = release(title.primaryReleaseDate);
-  const mappings = new Map(
-    title.mappings.map((mapping) => [
-      providerIdentityKey(mapping.identity),
-      mapping,
-    ]),
-  );
-  if (gameSupplement)
-    mappings.set(
-      providerIdentityKey(gameSupplement.identity),
-      gameSupplement.provenance,
-    );
   const data: Prisma.TitleCreateInput = {
     id,
     slug,
@@ -89,21 +80,6 @@ export function canonicalTitleData(
     ageRatingSource: rating?.source ?? "AUTOMATIC",
     publicationStatus: "DRAFT",
     reviewStatus: "APPROVED",
-    providerMappings: {
-      create: [...mappings.values()].map((mapping) => ({
-        ...providerMappingKey(mapping.identity),
-        sourceUrl: mapping.sourceUrl,
-        fetchedAt: new Date(mapping.fetchedAt),
-        sourceUpdatedAt: mapping.sourceUpdatedAt
-          ? new Date(mapping.sourceUpdatedAt)
-          : null,
-        providerPopularity:
-          providerIdentityKey(mapping.identity) ===
-          providerIdentityKey(title.identity)
-            ? (known(candidate.providerPopularity) ?? null)
-            : null,
-      })),
-    },
     aliases: {
       createMany: {
         data: values(title.aliases).map((alias) => ({
@@ -349,10 +325,13 @@ async function persistGroups(
     if (!group) throw new EditorialDraftError("FRANCHISE_NAME_EXISTS");
     franchiseIds.add(group.id);
   }
-  if (franchiseIds.size)
+  if (franchiseIds.size) {
+    const ids = [...franchiseIds];
     await tx.titleFranchise.createMany({
-      data: [...franchiseIds].map((franchiseId) => ({ titleId, franchiseId })),
+      data: ids.map((franchiseId) => ({ titleId, franchiseId })),
     });
+    await touchFranchises(tx, ids);
+  }
 }
 
 async function persistAvailability(
@@ -537,7 +516,18 @@ async function persistGame(
       })),
     });
 
-  const relations = values(candidate.game.relationships);
+  const relations = values(candidate.game.relationships).filter(
+    ({ type, sourceField }) =>
+      !["DLC", "EDITION"].includes(type) &&
+      ![
+        "dlcs",
+        "expanded_games",
+        "ports",
+        "bundles",
+        "version_parent",
+        "forks",
+      ].includes(sourceField),
+  );
   const identities = new Map<string, string>(
     candidate.title.mappings.map((mapping) => [
       providerIdentityKey(mapping.identity),
@@ -562,12 +552,17 @@ async function persistGame(
     const targets = await tx.titleProviderMapping.findMany({
       where: {
         OR: [...otherKeys.values()],
-        title: { deletedAt: null, type: "GAME" },
+        title: {
+          deletedAt: null,
+          type: "GAME",
+          game: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } },
+        },
       },
       select: { provider: true, providerId: true, titleId: true },
     });
     for (const row of targets)
-      identities.set(row.provider + ":" + row.providerId, row.titleId);
+      if (row.titleId)
+        identities.set(row.provider + ":" + row.providerId, row.titleId);
   }
   for (const row of relations) {
     const sourceTitleId = identities.get(
@@ -688,6 +683,35 @@ export async function persistCanonicalRelationships(
   document: EditorialDocument,
   taxonomy: TaxonomySnapshot,
 ) {
+  const { title } = submission.candidate;
+  const mappings = new Map(
+    title.mappings.map((mapping) => [
+      providerIdentityKey(mapping.identity),
+      mapping,
+    ]),
+  );
+  if (submission.gameSupplement)
+    mappings.set(
+      providerIdentityKey(submission.gameSupplement.identity),
+      submission.gameSupplement.provenance,
+    );
+  await claimCatalogueProviderIdentities(
+    tx,
+    { kind: "TITLE", id: titleId },
+    [...mappings.values()].map((mapping) => ({
+      identity: mapping.identity,
+      sourceUrl: mapping.sourceUrl,
+      fetchedAt: new Date(mapping.fetchedAt),
+      sourceUpdatedAt: mapping.sourceUpdatedAt
+        ? new Date(mapping.sourceUpdatedAt)
+        : null,
+      providerPopularity:
+        providerIdentityKey(mapping.identity) ===
+        providerIdentityKey(title.identity)
+          ? (known(submission.candidate.providerPopularity) ?? null)
+          : null,
+    })),
+  );
   const people = await persistPeople(
     tx,
     titleId,

@@ -50,6 +50,9 @@ export async function setTitleRatingAction(input: SetTitleRatingInput) {
   return updateRating(() => setTitleRating(input));
 }
 
-export async function removeTitleRatingAction(titleId: string) {
-  return updateRating(() => removeTitleRating(titleId));
+export async function removeTitleRatingAction(
+  titleId: string,
+  seasonId?: string,
+) {
+  return updateRating(() => removeTitleRating(titleId, seasonId));
 }

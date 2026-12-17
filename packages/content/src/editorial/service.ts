@@ -47,6 +47,7 @@ import {
 } from "./contracts.ts";
 
 import { duplicateFingerprint } from "./fingerprint.ts";
+import { canonicalGameClassificationReady } from "./game-import-classification.ts";
 import { normalizeTitleSlugName, originalReleaseYear } from "../title-slugs.ts";
 let tmdbPeople: ReturnType<typeof createTmdbAdapter> | undefined;
 export { duplicateFingerprint } from "./fingerprint.ts";
@@ -158,6 +159,11 @@ export function reviewEditorialDocument(
   const unique = <T>(rows: T[]) => [
     ...new Map(rows.map((row) => [JSON.stringify(row), row])).values(),
   ];
+  if (!canonicalGameClassificationReady(document))
+    errors.push({
+      code: "GAME_CLASSIFICATION_REQUIRED",
+      path: "changes.gameMetadata.gameType",
+    });
   return {
     errors: unique(errors),
     warnings: unique(warnings),
@@ -232,7 +238,12 @@ export function createEditorialService(dependencies: Dependencies) {
       const limit = await (dependencies.rateLimit ?? takeRateLimit)({
         namespace: `catalogue-editorial:${operation}`,
         signal: staff.userId,
-        limit: operation === "review" ? 10 : operation === "person" ? 30 : 60,
+        limit:
+          operation === "review" || operation === "gameChildren"
+            ? 10
+            : operation === "person"
+              ? 30
+              : 60,
         windowSeconds: 60,
       });
       if (!limit.allowed) throw new EditorialDraftError("RATE_LIMITED");
@@ -259,6 +270,50 @@ export function createEditorialService(dependencies: Dependencies) {
     }
   }
   return {
+    gameChildren: (input: unknown, requestId: string) =>
+      run("gameChildren", requestId, async (staff, repository) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        const value = parsed.data;
+        if (value.action === "draftGameChildren")
+          return repository.draftGameChildren(staff, value.id);
+        if (value.action === "refreshDraftGameChildren")
+          return repository.refreshDraftGameChildren(
+            staff,
+            value.id,
+            value.revision,
+            requestId,
+          );
+        throw new EditorialDraftError("INVALID_INPUT");
+      }),
+    gameImportPlan: (id: string, requestId: string) =>
+      run("gameImport", requestId, (staff, repository) => {
+        if (!draftIdSchema.safeParse(id).success)
+          throw new EditorialDraftError("NOT_FOUND");
+        return repository.gameImport.plan(staff, id);
+      }),
+    gameImport: (input: unknown, requestId: string) =>
+      run("gameImport", requestId, async (staff, repository) => {
+        const parsed = editorialRequestSchema.safeParse(input);
+        if (!parsed.success) throw new EditorialDraftError("INVALID_INPUT");
+        const value = parsed.data;
+        switch (value.action) {
+          case "gameImportPlan":
+            return repository.gameImport.plan(staff, value.id);
+          case "classifyGame":
+            return repository.gameImport.classify(staff, value, requestId);
+          case "saveGameChild":
+            return repository.gameImport.save(staff, value, requestId);
+          case "reviewGameChild":
+            return repository.gameImport.review(staff, value, requestId);
+          case "submitGameChild":
+            return repository.gameImport.submit(staff, value, requestId);
+          case "discardGameChild":
+            return repository.gameImport.discard(staff, value, requestId);
+          default:
+            throw new EditorialDraftError("INVALID_INPUT");
+        }
+      }),
     lookupFranchiseSpinOff: (id: string, input: unknown, requestId: string) =>
       run("franchises", requestId, async (staff, repository) => {
         const lead = z
@@ -411,6 +466,12 @@ export function createEditorialService(dependencies: Dependencies) {
           correctedSections: Object.keys(draft.document.edits.changes),
         };
       }),
+    draftPage: (id: string, forceClassify: boolean, requestId: string) =>
+      run("get", requestId, (staff, repository) => {
+        if (!draftIdSchema.safeParse(id).success)
+          throw new EditorialDraftError("NOT_FOUND");
+        return repository.draftPage(staff, id, forceClassify);
+      }),
     get: (id: unknown, requestId: string) =>
       run("get", requestId, async (staff, r) => {
         const value = draftIdSchema.safeParse(id);
@@ -529,3 +590,12 @@ export function createEditorialService(dependencies: Dependencies) {
       }),
   };
 }
+
+export type DraftGameChildrenView = Awaited<
+  ReturnType<ReturnType<typeof createEditorialRepository>["draftGameChildren"]>
+>;
+export type RefreshedDraftGameChildren = Awaited<
+  ReturnType<
+    ReturnType<typeof createEditorialRepository>["refreshDraftGameChildren"]
+  >
+>;

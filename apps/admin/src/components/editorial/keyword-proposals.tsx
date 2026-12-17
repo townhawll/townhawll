@@ -50,7 +50,7 @@ export function KeywordProposals({
           disabled={pending || running}
           onClick={() => void ai.onGenerate()}
         >
-          {pending
+          {ai.generating
             ? "Requesting…"
             : running
               ? state?.status === "PENDING"
@@ -105,7 +105,11 @@ export function KeywordProposals({
           decision = reviews?.keywords?.find(
             (row) => row.id === suggestion.id,
           )?.decision,
-          blocked = !state?.actionable || pending || !!decision;
+          blocked = !state?.actionable || pending || !!decision,
+          saving =
+            ai.pendingDecision?.id === suggestion.id
+              ? ai.pendingDecision.decision
+              : undefined;
         return (
           <article
             key={suggestion.id}
@@ -122,7 +126,11 @@ export function KeywordProposals({
                     void ai.onDecide("keyword", "ACCEPTED", suggestion.id)
                   }
                 >
-                  {selected || decision === "ACCEPTED" ? "Selected" : "Add"}
+                  {saving === "ACCEPTED"
+                    ? "Saving…"
+                    : selected || decision === "ACCEPTED"
+                      ? "Selected"
+                      : "Add"}
                 </Button>
                 <Button
                   variant="ghost"
@@ -132,7 +140,11 @@ export function KeywordProposals({
                     void ai.onDecide("keyword", "REJECTED", suggestion.id)
                   }
                 >
-                  {decision === "REJECTED" ? "Rejected" : "Reject"}
+                  {saving === "REJECTED"
+                    ? "Saving…"
+                    : decision === "REJECTED"
+                      ? "Rejected"
+                      : "Reject"}
                 </Button>
               </div>
             </div>

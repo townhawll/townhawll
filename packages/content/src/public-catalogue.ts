@@ -35,7 +35,7 @@ const listInput = z.strictObject({
 export type PublicCatalogueListInput = z.input<typeof listInput>;
 
 const taxonomyLabel = { name: true, slug: true } as const;
-export const cardSelect = {
+export const posterCardSelect = {
   id: true,
   slug: true,
   title: true,
@@ -47,6 +47,10 @@ export const cardSelect = {
     where: { purpose: "POSTER", visibility: "PUBLIC" },
     select: titlePosterSelect,
   },
+} satisfies Prisma.TitleSelect;
+
+export const cardSelect = {
+  ...posterCardSelect,
   genres: {
     where: { genre: { status: "ACTIVE" } },
     orderBy: { genre: { slug: "asc" } },
@@ -80,7 +84,9 @@ export function posterUrl(
   );
 }
 
-export function toCard(row: CardRow) {
+export function toPosterCard(
+  row: Prisma.TitleGetPayload<{ select: typeof posterCardSelect }>,
+) {
   const releaseDate = readCatalogueRelease(
     row.primaryReleaseDate,
     row.partialReleaseDate,
@@ -97,6 +103,14 @@ export function toCard(row: CardRow) {
         ? Number(releaseDate.date.slice(0, 4))
         : (releaseDate?.year ?? null),
     artworkUrl: posterUrl(row.id, row.media[0], "CARD"),
+  };
+}
+
+export type PublicCataloguePoster = ReturnType<typeof toPosterCard>;
+
+export function toCard(row: CardRow) {
+  return {
+    ...toPosterCard(row),
     genres: row.genres.map(({ genre }) => genre),
     keywords: row.keywords.map(({ keyword }) => keyword),
     platforms: row.gamePlatforms.map(({ platform }) => platform),
@@ -187,6 +201,99 @@ const detailSelect = {
       primaryLanguageCode: true,
       audioLanguageCodes: true,
       modes: true,
+      versions: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+          platforms: {
+            orderBy: { platform: { slug: "asc" } },
+            select: {
+              platform: { select: taxonomyLabel },
+              releaseDate: true,
+              partialReleaseDate: true,
+              releaseStatus: true,
+            },
+          },
+          requirements: {
+            orderBy: [{ platform: "asc" }, { tier: "asc" }],
+            select: {
+              platform: true,
+              tier: true,
+              os: true,
+              cpu: true,
+              gpu: true,
+              ramMb: true,
+              storageMb: true,
+              directX: true,
+              additionalNotes: true,
+            },
+          },
+        },
+      },
+      editions: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+          platforms: {
+            orderBy: { platform: { slug: "asc" } },
+            select: { platform: { select: taxonomyLabel } },
+          },
+          version: {
+            where: publicCatalogueVisibility,
+            select: { id: true, name: true, kind: true },
+          },
+          expansions: {
+            where: {
+              expansion: { ...publicCatalogueVisibility, type: "GAME" },
+            },
+            orderBy: [
+              { expansion: { title: "asc" } },
+              { expansionTitleId: "asc" },
+            ],
+            select: { expansion: { select: posterCardSelect } },
+          },
+          addOns: {
+            where: { addOn: publicCatalogueVisibility },
+            orderBy: [{ addOn: { name: "asc" } }, { addOnId: "asc" }],
+            select: { addOn: { select: { id: true, name: true, kind: true } } },
+          },
+        },
+      },
+      addOns: {
+        where: publicCatalogueVisibility,
+        orderBy: [
+          { releaseDate: { sort: "asc", nulls: "last" } },
+          { name: "asc" },
+          { id: "asc" },
+        ],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          description: true,
+          releaseDate: true,
+          partialReleaseDate: true,
+        },
+      },
     },
   },
   gamePlatforms: {
@@ -254,20 +361,43 @@ const detailSelect = {
     select: { company: { select: { id: true, name: true } }, role: true },
   },
   franchises: {
+    where: { franchise: { archivedAt: null } },
     orderBy: [{ franchise: { name: "asc" } }, { franchiseId: "asc" }],
     select: { franchise: { select: { id: true, name: true, type: true } } },
   },
   outgoingRelations: {
-    where: { target: publicCatalogueVisibility },
+    where: {
+      type: { notIn: ["DLC", "EDITION"] },
+      target: {
+        ...publicCatalogueVisibility,
+        OR: [
+          { type: { not: "GAME" } },
+          {
+            game: { is: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } } },
+          },
+        ],
+      },
+    },
     orderBy: [{ target: { title: "asc" } }, { id: "asc" }],
     take: 24,
-    select: { type: true, target: { select: cardSelect } },
+    select: { type: true, target: { select: posterCardSelect } },
   },
   incomingRelations: {
-    where: { source: publicCatalogueVisibility },
+    where: {
+      type: { notIn: ["DLC", "EDITION"] },
+      source: {
+        ...publicCatalogueVisibility,
+        OR: [
+          { type: { not: "GAME" } },
+          {
+            game: { is: { gameType: { notIn: ["DLC", "EDITION", "BUNDLE"] } } },
+          },
+        ],
+      },
+    },
     orderBy: [{ source: { title: "asc" } }, { id: "asc" }],
     take: 24,
-    select: { type: true, source: { select: cardSelect } },
+    select: { type: true, source: { select: posterCardSelect } },
   },
   watchProviders: {
     orderBy: [
@@ -364,18 +494,25 @@ function toTitleDetail(row: DetailRow) {
     })),
     companies: row.companies.map(({ company, role }) => ({ ...company, role })),
     franchises: row.franchises.map(({ franchise }) => franchise),
-    relationships: [
-      ...row.outgoingRelations.map(({ type, target }) => ({
-        direction: "OUTGOING" as const,
-        type,
-        title: toCard(target),
-      })),
-      ...row.incomingRelations.map(({ type, source }) => ({
-        direction: "INCOMING" as const,
-        type,
-        title: toCard(source),
-      })),
-    ],
+    relationships: (() => {
+      const seen = new Set<string>();
+      return [
+        ...row.outgoingRelations.map(({ type, target }) => ({
+          direction: "OUTGOING" as const,
+          type,
+          title: toPosterCard(target),
+        })),
+        ...row.incomingRelations.map(({ type, source }) => ({
+          direction: "INCOMING" as const,
+          type,
+          title: toPosterCard(source),
+        })),
+      ].filter((relation) => {
+        if (seen.has(relation.title.id)) return false;
+        seen.add(relation.title.id);
+        return true;
+      });
+    })(),
     videos,
     hasTrailer: videos.some(({ type }) => type === "TRAILER"),
     watchProviders: row.watchProviders.map(
@@ -394,11 +531,21 @@ function toTitleDetail(row: DetailRow) {
           ...season,
           airDate: airDate?.toISOString().slice(0, 10) ?? null,
           posterUrl: posterUrl(season.id, seasonPoster, "CARD", "SEASON"),
+          masterPosterUrl: posterUrl(
+            season.id,
+            seasonPoster,
+            "MASTER",
+            "SEASON",
+          ),
         }),
       ),
     },
     game: row.game && {
-      ...row.game,
+      releaseStatus: row.game.releaseStatus,
+      gameType: row.game.gameType,
+      primaryLanguageCode: row.game.primaryLanguageCode,
+      audioLanguageCodes: row.game.audioLanguageCodes,
+      modes: row.game.modes,
       platformReleases: row.gamePlatforms.map(
         ({ platform, releaseDate, partialReleaseDate, releaseStatus }) => ({
           platform,
@@ -408,22 +555,168 @@ function toTitleDetail(row: DetailRow) {
       ),
       completionTime: row.completionTime,
       requirements: row.requirements,
+      versions: row.game.versions.map(
+        ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate,
+          partialReleaseDate,
+          platforms,
+          requirements,
+        }) => ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+          platformReleases: platforms.map(
+            ({
+              platform,
+              releaseDate: platformReleaseDate,
+              partialReleaseDate: platformPartialReleaseDate,
+              releaseStatus,
+            }) => ({
+              platform,
+              releaseDate: readCatalogueRelease(
+                platformReleaseDate,
+                platformPartialReleaseDate,
+              ),
+              releaseStatus,
+            }),
+          ),
+          requirements,
+        }),
+      ),
+      editions: row.game.editions.map(
+        ({
+          id,
+          name,
+          description,
+          releaseDate,
+          partialReleaseDate,
+          platforms,
+          version,
+          expansions,
+          addOns,
+        }) => ({
+          id,
+          name,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+          platforms: platforms.map(({ platform }) => platform),
+          includesBaseGame: true as const,
+          version,
+          includedExpansions: expansions.map(({ expansion }) =>
+            toPosterCard(expansion),
+          ),
+          includedAddOns: addOns.map(({ addOn }) => addOn),
+        }),
+      ),
+      addOns: row.game.addOns.map(
+        ({ id, name, kind, description, releaseDate, partialReleaseDate }) => ({
+          id,
+          name,
+          kind,
+          description,
+          releaseDate: readCatalogueRelease(releaseDate, partialReleaseDate),
+        }),
+      ),
     },
   };
 }
 
 export type PublicTitleDetail = ReturnType<typeof toTitleDetail>;
 
-export async function findPublicTitleDetail(
+const {
+  movie,
+  series,
+  seasons,
+  game,
+  gamePlatforms,
+  completionTime,
+  requirements,
+  ...sharedDetailSelect
+} = detailSelect;
+
+export async function findPublicTitleSummary(
   db: CatalogueDatabase,
   slug: string,
-): Promise<PublicTitleDetail | null> {
+) {
   if (!publicCatalogueSlug.safeParse(slug).success) return null;
   const row = await db.title.findUnique({
     where: { ...publicCatalogueVisibility, slug },
-    select: detailSelect,
+    select: {
+      title: true,
+      slug: true,
+      type: true,
+      overview: true,
+      primaryReleaseDate: true,
+      partialReleaseDate: true,
+    },
   });
-  return row ? toTitleDetail(row) : null;
+  if (!row) return null;
+  const release = readCatalogueRelease(
+    row.primaryReleaseDate,
+    row.partialReleaseDate,
+  );
+  return {
+    kind: row.type,
+    title: row.title,
+    slug: row.slug,
+    overview: row.overview,
+    releaseYear:
+      release?.precision === "DAY"
+        ? Number(release.date.slice(0, 4))
+        : (release?.year ?? null),
+  };
+}
+
+export async function findPublicTitleDetail(
+  db: CatalogueDatabase,
+  slug: string,
+  kind?: DetailRow["type"],
+): Promise<PublicTitleDetail | null> {
+  if (!publicCatalogueSlug.safeParse(slug).success) return null;
+  const where = {
+    ...publicCatalogueVisibility,
+    slug,
+    ...(kind && { type: kind }),
+  };
+  const emptyDetails = {
+    movie: null,
+    series: null,
+    seasons: [],
+    game: null,
+    gamePlatforms: [],
+    completionTime: null,
+    requirements: [],
+  };
+  const row =
+    kind === "GAME"
+      ? await db.title.findUnique({
+          where,
+          select: {
+            ...sharedDetailSelect,
+            game,
+            gamePlatforms,
+            completionTime,
+            requirements,
+          },
+        })
+      : kind === "SERIES"
+        ? await db.title.findUnique({
+            where,
+            select: { ...sharedDetailSelect, series, seasons },
+          })
+        : kind === "MOVIE"
+          ? await db.title.findUnique({
+              where,
+              select: { ...sharedDetailSelect, movie },
+            })
+          : await db.title.findUnique({ where, select: detailSelect });
+  return row ? toTitleDetail({ ...emptyDetails, ...row }) : null;
 }
 
 export async function findPublicPersonDetail(

@@ -28,6 +28,8 @@ export interface SectionProps {
   };
   onPrepareBiographies?: () => Promise<void>;
   biographiesPreparing?: boolean;
+  contributorRequestsDisabled?: boolean;
+  savingBiography?: string | undefined;
   onAddFeatured?: (
     edits: EditorialEdits,
     identity: EditorialCandidate["people"][number]["identity"],

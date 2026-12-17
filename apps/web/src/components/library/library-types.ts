@@ -9,7 +9,23 @@ export type ScreenLibraryStatus = "INTERESTED_IN" | "WATCHED";
 
 export type LibraryTrackingStatus = GameLibraryStatus | ScreenLibraryStatus;
 
-export type LibraryContentTab = "all" | "games" | "screen" | "movies" | "shows";
+export type LibraryViewId =
+  | "all"
+  | "games"
+  | "movies"
+  | "shows"
+  | "playing"
+  | "want_to_play"
+  | "completed"
+  | "abandoned"
+  | "owned"
+  | "interested_in"
+  | "watched"
+  | "upcoming";
+
+export type LibrarySortOption = "updated" | "added" | "title" | "release";
+
+export type LibraryLayoutMode = "grid" | "list";
 
 export interface LibraryEntryState {
   allowedStatuses?: readonly LibraryTrackingStatus[] | undefined;
@@ -18,11 +34,13 @@ export interface LibraryEntryState {
 }
 
 export interface LibraryEntryItem {
+  createdAt?: string | undefined;
   id: string;
   isReleased: boolean;
   item: CatalogueTitleItem;
   owned: boolean;
   rating: ReturnType<typeof ratingBadge>;
+  releaseDateSortKey?: string | null | undefined;
   status: LibraryTrackingStatus | null;
   updatedAt: string;
 }
@@ -33,16 +51,15 @@ export interface LibraryCounts {
   games: number;
   movies: number;
   ownedGames: number;
-  screen: number;
   shows: number;
+  upcoming?: number | undefined;
 }
 
 export interface LibraryFilterState {
-  ownedOnly: boolean;
   page: number;
   query: string;
-  status: LibraryTrackingStatus | null;
-  tab: LibraryContentTab;
+  sort: LibrarySortOption;
+  view: LibraryViewId;
 }
 
 export interface LibraryTitleTrackingProps {

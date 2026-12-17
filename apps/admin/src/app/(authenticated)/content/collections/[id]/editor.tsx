@@ -1,7 +1,12 @@
 "use client";
 
 import type { editorialCollectionsAdmin } from "@townhawll/content/editorial-collections";
-import { Button, CollectionCoverPicker, Input } from "@townhawll/ui";
+import {
+  Button,
+  CollectionCoverPicker,
+  CoverProcessingStatus,
+  Input,
+} from "@townhawll/ui";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -58,13 +63,14 @@ export function EditorialCollectionEditor({
     save({ action: "reorder", titleIds: updated });
   }
 
-  function changeCover() {
-    if (!cover && !removeCover) return;
+  function changeCover(cancel = false) {
+    if (pending || (!cancel && !cover && !removeCover)) return;
     setCoverMessage(null);
     start(async () => {
       const error = await changeEditorialCover(
         collection.id,
-        cover ?? undefined,
+        cancel ? undefined : (cover ?? undefined),
+        cancel,
       );
       if (error) {
         setCoverMessage({ text: error, error: true });
@@ -74,7 +80,13 @@ export function EditorialCollectionEditor({
       setCoverVersion((old) => old + 1);
       setCover(null);
       setRemoveCover(false);
-      setCoverMessage({ text: cover ? "Cover saved." : "Cover removed." });
+      setCoverMessage({
+        text: cancel
+          ? "Cover upload cancelled."
+          : cover
+            ? "Cover queued for processing."
+            : "Cover removed.",
+      });
     });
   }
 
@@ -114,8 +126,18 @@ export function EditorialCollectionEditor({
             }}
             renderPreview={(url) => <EditorialCover src={url} />}
           />
+          <CoverProcessingStatus
+            endpoint={`/api/editorial-collections/${encodeURIComponent(collection.id)}/cover`}
+            version={coverVersion}
+            disabled={pending}
+            onCancel={() => changeCover(true)}
+            onReady={() => {
+              router.refresh();
+              setCoverMessage({ text: "Cover ready." });
+            }}
+          />
           {(cover || removeCover) && (
-            <Button size="sm" disabled={pending} onClick={changeCover}>
+            <Button size="sm" disabled={pending} onClick={() => changeCover()}>
               {removeCover
                 ? "Remove cover"
                 : collection.coverUrl

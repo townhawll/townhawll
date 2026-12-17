@@ -1,10 +1,9 @@
 import { getProfileAvatarUrl } from "@townhawll/profile/avatar";
 import { getPublicProfilePath } from "@townhawll/profile/public-profile";
 import { getEditableProfile } from "@townhawll/profile/repository";
-import { getSafeCallbackUrl } from "@townhawll/auth/redirects";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 import { requireCurrentOnboardedUser } from "@/lib/current-user";
 import { ProfileForm } from "./profile-form";
@@ -14,21 +13,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function ProfileSettingsPage({
-  searchParams,
-}: Readonly<{
-  searchParams: Promise<{ callbackUrl?: string }>;
-}>) {
-  const { callbackUrl } = await searchParams;
-  const destination = getSafeCallbackUrl(callbackUrl);
-  const user = await requireCurrentOnboardedUser(destination);
-  const destinationPath = destination.split(/[?#]/, 1)[0];
-  if (
-    destinationPath !== "/settings/profile" &&
-    destinationPath !== "/onboarding"
-  ) {
-    redirect(destination);
-  }
+export default async function ProfileSettingsPage() {
+  const user = await requireCurrentOnboardedUser("/settings/profile");
   const profile = await getEditableProfile(user.id);
   if (!profile) notFound();
 

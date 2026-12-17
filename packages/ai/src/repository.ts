@@ -176,7 +176,11 @@ export async function requestEnrichmentIntent<T>(
   await lockTaxonomy(tx);
   const draft = await lockDraft(tx, input.draftId);
   requireEditorial(staff, draft);
-  if (draft.status === "DISCARDED" || draft.importedTitleId)
+  if (
+    draft.status === "DISCARDED" ||
+    draft.importedTitleId ||
+    draft.destination !== "TITLE"
+  )
     throw new EnrichmentError("NOT_FOUND");
   const document = editorialDocumentSchema.safeParse(draft.data);
   if (!document.success) throw new EnrichmentError("INVALID_INPUT");

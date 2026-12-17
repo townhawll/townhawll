@@ -35,6 +35,14 @@ import type {
 } from "../contracts.ts";
 import { manualWatchAvailabilitySchema } from "../watch-availability.ts";
 import {
+  canonicalGameClassificationSchema,
+  draftGameChildrenSchema,
+  relatedGameCandidateSchema,
+  relatedGameReviewSchema,
+  gameChildInputSchema,
+  gameImportClassificationSchema,
+} from "../game-child-contracts.ts";
+import {
   biographyProposalSchema,
   biographyReviewSchema,
 } from "./biography-contracts.ts";
@@ -177,7 +185,25 @@ const personIdentitySelection = z
     "Duplicate person identities are not allowed.",
   )
   .optional();
+const seasonIdentitySelection = z
+  .array(
+    providerIdentitySchema.refine((identity) => identity.entity === "season"),
+  )
+  .max(200)
+  .refine(
+    (identities) =>
+      new Set(
+        identities.map(
+          (identity) =>
+            `${identity.provider}:${identity.entity}:${identity.id}`,
+        ),
+      ).size === identities.length,
+    "Duplicate season identities are not allowed.",
+  )
+  .optional();
 export const editorialEditsSchema = z.strictObject({
+  gameChildren: draftGameChildrenSchema.optional(),
+  excludedSeasons: seasonIdentitySelection,
   // Array order is editorial rank; explicit empty arrays must remain empty.
   externalFranchises: externalFranchisesSchema.optional(),
   catalogueFranchises: catalogueFranchisesSchema.optional(),
@@ -298,8 +324,8 @@ export const editorialEditsSchema = z.strictObject({
       reason: z.string().trim().max(500),
     })
     .nullable(),
-  visitedSteps: z.array(z.number().int().min(1).max(7)).max(7),
-  completedSteps: z.array(z.number().int().min(1).max(7)).max(7).default([]),
+  visitedSteps: z.array(z.number().int().min(1).max(8)).max(8),
+  completedSteps: z.array(z.number().int().min(1).max(8)).max(8).default([]),
 });
 export const editorialDocumentSchema = z.strictObject({
   biographies: z.array(biographyProposalSchema).max(1000).optional(),
@@ -328,6 +354,10 @@ export const editorialDocumentSchema = z.strictObject({
   version: z.literal(1),
   source: editorialCandidateSchema,
   gameSupplement: gameSupplementCandidateSchema.optional(),
+  gameClassification: canonicalGameClassificationSchema.optional(),
+  gameChild: gameChildInputSchema.optional(),
+  relatedGameCandidates: z.array(relatedGameCandidateSchema).max(48).optional(),
+  relatedGameReview: z.array(relatedGameReviewSchema).max(24).optional(),
   edits: editorialEditsSchema,
 });
 export type EditorialChanges = z.infer<typeof editorialChangesSchema>;
@@ -383,7 +413,13 @@ export interface EditorialDraft {
   createdAt: string;
   updatedAt: string;
   document: EditorialDocument;
-  importedTitle?: { id: string; title: string; slug: string; deleted?: true };
+  importedTitle?: {
+    id: string;
+    title: string;
+    slug: string;
+    deleted?: true;
+    published?: true;
+  };
 }
 export interface EditorialDraftSummary {
   id: string;
@@ -406,7 +442,7 @@ export const draftIdSchema = z.uuid();
 export const draftSaveSchema = z.strictObject({
   id: draftIdSchema,
   revision: z.number().int().nonnegative().max(2_147_483_646),
-  currentStep: z.number().int().min(1).max(7),
+  currentStep: z.number().int().min(1).max(8),
   edits: editorialEditsSchema,
 });
 const catalogueId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
@@ -429,6 +465,42 @@ export const rollbackArtworkRequest = z.strictObject({
   confirmed: z.literal(true),
 });
 export const editorialRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("draftGameChildren"), id: draftIdSchema }),
+  z.strictObject({
+    action: z.literal("refreshDraftGameChildren"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
+  z.strictObject({ action: z.literal("gameImportPlan"), id: draftIdSchema }),
+  z.strictObject({
+    action: z.literal("classifyGame"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    classification: gameImportClassificationSchema,
+    reason: z.string().trim().min(3).max(500).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("saveGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    edits: gameChildInputSchema,
+  }),
+  z.strictObject({
+    action: z.literal("reviewGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
+  z.strictObject({
+    action: z.literal("submitGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+  }),
+  z.strictObject({
+    action: z.literal("discardGameChild"),
+    id: draftIdSchema,
+    revision: z.int().nonnegative(),
+    confirmed: z.literal(true),
+  }),
   replaceArtworkRequest,
   rollbackArtworkRequest,
   z.strictObject({
@@ -490,6 +562,18 @@ export const editorialRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export const EDITORIAL_ERRORS = {
+  GAME_CHILD_REFERENCE_INVALID:
+    "Game content contains an unresolved version, add-on or expansion reference.",
+  GAME_CHILD_DISCOVERY_UNAVAILABLE:
+    "Related provider content could not be loaded. Saved selections are unchanged.",
+  GAME_CLASSIFICATION_REQUIRED:
+    "Review the game's import classification before submitting.",
+  GAME_BUNDLE_UNSUPPORTED: "Commercial bundles cannot be imported.",
+  GAME_MOD_UNSUPPORTED: "Unofficial mods cannot be imported.",
+  GAME_PARENT_REQUIRED:
+    "Select an eligible canonical parent game before continuing.",
+  GAME_CHILD_INVALID:
+    "Check this game's platforms, requirements or included content.",
   MEDIA_SELECTION_CONFLICT:
     "Artwork changed since this panel was loaded. Refresh and try again.",
   MEDIA_ROLLBACK_UNAVAILABLE:

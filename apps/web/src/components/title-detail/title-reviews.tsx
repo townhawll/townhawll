@@ -52,14 +52,20 @@ async function ReviewsContent({
     typeof query.reviewPage === "string" && /^\d{1,6}$/.test(query.reviewPage)
       ? Math.min(100_000, Math.max(1, Number(query.reviewPage)))
       : 1;
-  const reviews = await getTitleReviews(db, data.id, session, {
-    page,
-    sort:
-      query.reviewSort === "oldest" || query.reviewSort === "most-helpful"
-        ? query.reviewSort
-        : "newest",
-    showSpoilers: query.reviewSpoilers === "1",
-  }).catch(() => {
+  const reviews = await getTitleReviews(
+    db,
+    data.id,
+    session,
+    {
+      page,
+      sort:
+        query.reviewSort === "oldest" || query.reviewSort === "most-helpful"
+          ? query.reviewSort
+          : "newest",
+      showSpoilers: query.reviewSpoilers === "1",
+    },
+    data.seasonId,
+  ).catch(() => {
     logger.warn({ titleId: data.id }, "Could not load title reviews.");
     return null;
   });
@@ -81,7 +87,8 @@ async function ReviewsContent({
   );
   const canDelete =
     verified && (user?.status === "ACTIVE" || user?.status === "RESTRICTED");
-  const href = getCatalogueTitleHref(data.kind, data.slug);
+  const href =
+    data.engagementHref ?? getCatalogueTitleHref(data.kind, data.slug);
   return (
     <TitleReviewsView
       canDelete={canDelete}
@@ -99,6 +106,7 @@ async function ReviewsContent({
       signInHref={user ? undefined : getLoginUrl(href)}
       textLimit={reviewTextLimit}
       titleId={data.id}
+      seasonId={data.seasonId}
       verifyHref={
         user && !verified ? "/check-email?reason=unverified" : undefined
       }

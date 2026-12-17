@@ -10,6 +10,7 @@ import type {
   CatalogueTitleItem,
 } from "./catalogue-types";
 import { TitleArtwork } from "./title-artwork";
+import { TitleLinkStatus } from "./title-link-status";
 
 export interface TitleCardProps {
   aspectRatio?: CatalogueArtworkAspectRatio | undefined;
@@ -41,15 +42,18 @@ export function TitleCard({
         href={href}
         title={item.title}
       >
-        <TitleArtwork
-          alt={artworkAlt}
-          aspectRatio={aspectRatio}
-          className="transition-opacity duration-fast group-hover:opacity-90 group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background"
-          kind={item.kind}
-          priority={priority}
-          sizes={sizes}
-          src={item.artworkUrl}
-        />
+        <div className="relative">
+          <TitleArtwork
+            alt={artworkAlt}
+            aspectRatio={aspectRatio}
+            className="transition-opacity duration-fast group-hover:opacity-90 group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background"
+            kind={item.kind}
+            priority={priority}
+            sizes={sizes}
+            src={item.artworkUrl}
+          />
+          <TitleLinkStatus />
+        </div>
 
         <div className="mt-1.5 min-w-0 space-y-0.5">
           <h3

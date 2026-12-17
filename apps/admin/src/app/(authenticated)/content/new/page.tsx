@@ -9,13 +9,20 @@ import { getOrCreateRequestId } from "@townhawll/observability/context";
 
 export const metadata: Metadata = { title: "Import Content | TownHawll Admin" };
 
-export default async function ImportContentPage() {
+export default async function ImportContentPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string; id?: string }>;
+}) {
   await requireCurrentPermission(PERMISSION.CONTENT_CREATE, "/content/new");
+  const { type, id } = await searchParams;
+  const initialGameId =
+    type === "GAME" && id && /^[1-9]\d{0,19}$/.test(id) ? id : undefined;
   const drafts = await editorialDrafts.list(
     getOrCreateRequestId(await headers()),
   );
   return (
-    <ContentImport>
+    <ContentImport initialGameId={initialGameId}>
       <SavedDrafts drafts={drafts} />
     </ContentImport>
   );

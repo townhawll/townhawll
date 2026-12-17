@@ -53,7 +53,7 @@ export function createEditorialEnrichmentRepository(db: Database) {
         status: string;
         reviews: unknown;
       }[]
-    >`SELECT creator_id AS "creatorId", revision, status, data->'edits'->'aiReviews' AS reviews FROM editorial_import_drafts WHERE id=${draftId}::uuid`;
+    >`SELECT creator_id AS "creatorId", revision, status, data->'edits'->'aiReviews' AS reviews FROM editorial_import_drafts WHERE id=${draftId}::uuid AND destination = 'TITLE'`;
     const draft = rows[0];
     if (!draft || draft.status === "DISCARDED")
       throw new EnrichmentError("NOT_FOUND");
@@ -146,6 +146,7 @@ export function createEditorialEnrichmentRepository(db: Database) {
         requireEditorial(staff, row);
         if (
           op.draftId !== input.draftId ||
+          row.destination !== "TITLE" ||
           row.status === "DISCARDED" ||
           row.importedTitleId
         )
@@ -315,7 +316,7 @@ export function createEditorialEnrichmentRepository(db: Database) {
             edits,
           },
           requestId,
-          { transaction: tx, operationId: op.id },
+          { transaction: tx, lockedDraft: row, taxonomy },
         );
         const resolved = keywords
           ? keywords.suggestions.every((keyword) =>

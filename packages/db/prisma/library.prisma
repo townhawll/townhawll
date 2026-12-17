@@ -23,3 +23,15 @@ model LibraryEntry {
   @@index([titleId, status, userId])
   @@map("library_entries")
 }
+
+model SeasonWatch {
+  userId    String   @map("user_id")
+  seasonId  String   @map("season_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season    Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@id([userId, seasonId])
+  @@index([seasonId])
+  @@map("season_watches")
+}

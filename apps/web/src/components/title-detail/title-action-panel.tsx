@@ -1,5 +1,4 @@
-import { Button, cn } from "@townhawll/ui";
-import { Play } from "lucide-react";
+import { cn } from "@townhawll/ui";
 
 import { getCatalogueTitleHref } from "@/components/catalogue";
 import { CollectionMembership } from "@/components/collections/collection-membership";
@@ -8,12 +7,13 @@ import {
   type LibraryEntryState,
 } from "@/components/library";
 import type { TitleDetailData } from "./title-detail-types";
+import { TitleTrailerDialog } from "./title-trailer-dialog";
 
 export interface TitleActionPanelProps {
   className?: string | undefined;
   data: Pick<
     TitleDetailData,
-    "hasTrailer" | "id" | "isReleased" | "kind" | "slug" | "title"
+    "hasTrailer" | "id" | "isReleased" | "kind" | "slug" | "title" | "videos"
   >;
   initialLibraryState?: LibraryEntryState | undefined;
   isAuthenticated?: boolean | undefined;
@@ -23,25 +23,20 @@ export interface TitleActionPanelProps {
 
 export function TitleTrailerButton({
   className,
+  title,
+  videos,
 }: {
   className?: string | undefined;
+  title: string;
+  videos: NonNullable<TitleDetailData["videos"]>;
 }) {
   return (
-    <button
-      aria-label="Watch trailer"
-      className={cn(
-        "inline-flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white backdrop-blur-sm transition-transform duration-fast hover:scale-105 hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 disabled:cursor-not-allowed disabled:opacity-80 sm:size-14",
-        className,
-      )}
-      disabled
-      title="Watch trailer"
-      type="button"
-    >
-      <Play
-        aria-hidden="true"
-        className="ml-0.5 size-5 fill-current sm:size-6"
-      />
-    </button>
+    <TitleTrailerDialog
+      className={className}
+      title={title}
+      variant="hero"
+      videos={videos}
+    />
   );
 }
 
@@ -55,6 +50,7 @@ export function TitleActionPanel({
 }: TitleActionPanelProps) {
   const canonicalHref = getCatalogueTitleHref(data.kind, data.slug);
   const loginHref = `/login?callbackUrl=${encodeURIComponent(canonicalHref)}`;
+  const videos = data.videos ?? [];
 
   return (
     <div
@@ -82,17 +78,12 @@ export function TitleActionPanel({
         loginHref={loginHref}
       />
 
-      {showTrailer && data.hasTrailer ? (
-        <Button
-          className="w-full justify-center"
-          disabled
-          size="md"
-          type="button"
-          variant="ghost"
-        >
-          <Play aria-hidden="true" className="size-4" />
-          <span>Watch trailer</span>
-        </Button>
+      {showTrailer && videos.length > 0 ? (
+        <TitleTrailerDialog
+          title={data.title}
+          variant="button"
+          videos={videos}
+        />
       ) : null}
     </div>
   );

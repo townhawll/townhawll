@@ -1,3 +1,6 @@
+import { coverOriginalKey, coverOutputKey } from "@townhawll/db/cover-media";
+import { createCoverFixtureBytes } from "../../../packages/content/src/cover-processing.fixture.ts";
+import { createCoverMediaServices } from "../../media-processor/src/cover-media.js";
 import { randomUUID, randomInt } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -74,6 +77,13 @@ describe.skipIf(!enabled)(
         cacheControl: undefined;
       }
     >();
+    type CoverStorage = NonNullable<
+      Parameters<typeof createCoverMediaServices>[1]
+    >;
+    const coverObjects = new Map<
+      string,
+      NonNullable<Awaited<ReturnType<CoverStorage["readObject"]>>>
+    >();
     const invocationSecret = "isolated-worker-media-invocation-00000000";
     let onUpload: (() => Promise<void>) | undefined;
     const credentials = JSON.stringify([
@@ -117,6 +127,19 @@ describe.skipIf(!enabled)(
       );
       const { server, close } = createMediaHttpServer({
         secret: invocationSecret,
+        covers: createCoverMediaServices(db, {
+          uploadObject({ key, body, contentType }) {
+            coverObjects.set(key, { body, contentType });
+            return Promise.resolve();
+          },
+          readObject(key) {
+            return Promise.resolve(coverObjects.get(key) ?? null);
+          },
+          deleteObject(key) {
+            coverObjects.delete(key);
+            return Promise.resolve();
+          },
+        }),
         services: createMediaExecutionServices(db, {
           async uploadObject(input) {
             await onUpload?.();
@@ -296,6 +319,64 @@ describe.skipIf(!enabled)(
         )
         .toBe(status);
     }
+    it("dispatches a private cover job through the shared media queue and processor", async () => {
+      const franchise = await db.franchise.create({
+        data: { name: "Queue cover fixture " + randomUUID() },
+      });
+      const job = await db.coverMediaJob.create({
+        data: {
+          id: randomUUID(),
+          scope: "franchises",
+          ownerId: franchise.id,
+          state: "QUEUED",
+          dispatchAfter: new Date(),
+        },
+      });
+      coverObjects.set(coverOriginalKey(job), {
+        body: await createCoverFixtureBytes(),
+        contentType: "image/png",
+      });
+      const worker = harness.getWorker<Env>();
+      await worker.scheduled({
+        cron: mediaDispatchCron,
+        scheduledTime: new Date(),
+      });
+      await expect
+        .poll(
+          async () =>
+            (await db.franchise.findUnique({ where: { id: franchise.id } }))
+              ?.coverObjectKey,
+          { timeout: 15_000 },
+        )
+        .toBe(coverOutputKey(job));
+      await expect
+        .poll(() => coverObjects.has(coverOriginalKey(job)), { timeout: 5_000 })
+        .toBe(false);
+      expect(coverObjects.get(coverOutputKey(job))?.contentType).toBe(
+        "image/webp",
+      );
+
+      await db.franchise.update({
+        where: { id: franchise.id },
+        data: { coverObjectKey: null },
+      });
+      await db.coverMediaJob.update({
+        where: { id: job.id },
+        data: {
+          obsoleteKey: coverOutputKey(job),
+          cleanupAfter: new Date(),
+          dispatchAfter: new Date(),
+        },
+      });
+      await worker.scheduled({
+        cron: mediaDispatchCron,
+        scheduledTime: new Date(),
+      });
+      await expect
+        .poll(() => coverObjects.has(coverOutputKey(job)), { timeout: 10_000 })
+        .toBe(false);
+    });
+
     it("dispatches and activates default portraits and season posters, preserving artwork choices", async () => {
       const id = () => String(randomInt(1_000_000, 2_000_000_000));
       const user = await db.user.create({

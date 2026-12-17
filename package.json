@@ -2,11 +2,11 @@
   "name": "townhawll",
   "private": true,
   "scripts": {
-    "build": "turbo run build",
+    "build": "node --env-file-if-exists=.env node_modules/turbo/bin/turbo run build",
     "dev": "node --env-file=.env node_modules/turbo/bin/turbo run dev --filter=@townhawll/web --filter=@townhawll/admin",
     "dev:workers": "node --env-file=.env node_modules/turbo/bin/turbo run dev --filter=@townhawll/workers",
     "lint": "turbo run lint",
-    "lint:staged": "lint-staged --concurrent false",
+    "lint:staged": "lint-staged --concurrent false --max-arg-length 4000",
     "test": "turbo run test",
     "test:e2e": "playwright test --config apps/admin/e2e/playwright.config.ts",
     "typecheck": "turbo run typecheck",

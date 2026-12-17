@@ -12,7 +12,7 @@ export function GenreProposals({
         No AI suggestions available.
       </p>
     );
-  const { state, pending, dirty } = enrichment;
+  const { state, pending, genreBlockReason } = enrichment;
   const reviews = edits.aiReviews?.find(
     (review) => review.operationId === state?.operationId,
   );
@@ -44,7 +44,11 @@ export function GenreProposals({
           ),
           decision = reviews?.genres.find(
             (row) => row.id === genre.id,
-          )?.decision;
+          )?.decision,
+          saving =
+            enrichment.pendingDecision?.id === genre.id
+              ? enrichment.pendingDecision.decision
+              : undefined;
         if (!term) return null;
         return (
           <div
@@ -59,7 +63,7 @@ export function GenreProposals({
                   disabled={
                     !state.actionable ||
                     pending ||
-                    dirty ||
+                    !!genreBlockReason ||
                     !!decision ||
                     selected
                   }
@@ -67,16 +71,29 @@ export function GenreProposals({
                     void enrichment.onDecide("genre", "ACCEPTED", genre.id);
                   }}
                 >
-                  {decision === "ACCEPTED" || selected ? "Selected" : "Add"}
+                  {saving === "ACCEPTED"
+                    ? "Saving…"
+                    : decision === "ACCEPTED" || selected
+                      ? "Selected"
+                      : "Add"}
                 </Button>
                 <Button
                   variant="ghost"
-                  disabled={!state.actionable || pending || dirty || !!decision}
+                  disabled={
+                    !state.actionable ||
+                    pending ||
+                    !!genreBlockReason ||
+                    !!decision
+                  }
                   onClick={() => {
                     void enrichment.onDecide("genre", "REJECTED", genre.id);
                   }}
                 >
-                  {decision === "REJECTED" ? "Rejected" : "Reject"}
+                  {saving === "REJECTED"
+                    ? "Saving…"
+                    : decision === "REJECTED"
+                      ? "Rejected"
+                      : "Reject"}
                 </Button>
               </div>
             </div>
@@ -95,10 +112,8 @@ export function GenreProposals({
           No supported genre suggestions. Choose manually.
         </p>
       )}
-      {dirty && state?.proposal && (
-        <p className="text-xs text-foreground-muted">
-          Save edits before reviewing suggestions.
-        </p>
+      {genreBlockReason && state?.proposal && (
+        <p className="text-xs text-foreground-muted">{genreBlockReason}</p>
       )}
     </div>
   );

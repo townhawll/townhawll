@@ -437,8 +437,8 @@ describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
       .mockImplementation((key) =>
         key ? `https://media.example.test/${key}` : null,
       );
-    const detail = await findPublicTitleDetail(db, movie.slug).finally(() =>
-      artworkUrl.mockRestore(),
+    const detail = await findPublicTitleDetail(db, movie.slug, "MOVIE").finally(
+      () => artworkUrl.mockRestore(),
     );
     expect(detail).toMatchObject({
       kind: "MOVIE",
@@ -478,7 +478,10 @@ describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
       "youtube-nocookie.com/embed/abcdefghijk",
     );
     expect(detail?.credits[0]?.person).not.toHaveProperty("biography");
-    expect(await findPublicTitleDetail(db, series.slug)).toMatchObject({
+    expect(await findPublicTitleDetail(db, movie.slug, "GAME")).toBeNull();
+    expect(
+      await findPublicTitleDetail(db, series.slug, "SERIES"),
+    ).toMatchObject({
       kind: "SERIES",
       isAnime: true,
       series: {
@@ -495,7 +498,7 @@ describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
         ],
       },
     });
-    expect(await findPublicTitleDetail(db, game.slug)).toMatchObject({
+    expect(await findPublicTitleDetail(db, game.slug, "GAME")).toMatchObject({
       kind: "GAME",
       game: {
         releaseStatus: "RELEASED",

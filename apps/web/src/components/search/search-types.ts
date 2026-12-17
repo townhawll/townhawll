@@ -9,10 +9,17 @@ export interface SearchFilterOption {
   value: SearchFilter;
 }
 
+export interface SearchTitleMatch {
+  id: string;
+  kind: "VERSION" | "EDITION" | "ADD_ON";
+  name: string;
+}
+
 export interface SearchTitleResult {
   id: string;
   item: CatalogueTitleItem;
   kind: "title";
+  matchedContent?: readonly SearchTitleMatch[] | undefined;
 }
 
 export interface SearchPersonResult {

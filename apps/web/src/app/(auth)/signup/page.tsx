@@ -1,3 +1,4 @@
+import { DEFAULT_AUTHENTICATED_DESTINATION } from "@townhawll/auth/redirects";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -13,7 +14,7 @@ export default function SignupPage() {
       <p className="mt-2 text-sm leading-6 text-foreground-secondary">
         Join TownHawll to track and discuss the stories you love.
       </p>
-      <GoogleAuthButton callbackUrl="/settings/profile" />
+      <GoogleAuthButton callbackUrl={DEFAULT_AUTHENTICATED_DESTINATION} />
       <SignupForm />
       <p className="mt-5 text-center text-sm text-foreground-secondary">
         Already have an account?{" "}

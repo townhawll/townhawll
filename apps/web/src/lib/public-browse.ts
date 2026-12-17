@@ -1,6 +1,8 @@
 import {
   browsePublicCatalogue,
   findPublicFranchise,
+  type FranchiseTitleFilters,
+  type FranchiseViewer,
   listPublicCategories,
   listPublicFranchises,
   listPublicGenres,
@@ -120,11 +122,20 @@ export async function getPublicFranchisesDirectory(): Promise<
   }));
 }
 
-export async function getPublicFranchiseDetail(franchiseId: string, page = 1) {
-  const franchise = await findPublicFranchise(db, franchiseId, {
-    page,
-    pageSize: DEFAULT_BROWSE_PAGE_SIZE,
-  });
+export async function getPublicFranchiseDetail(
+  franchiseId: string,
+  filters: FranchiseTitleFilters = {},
+  viewer: FranchiseViewer = null,
+) {
+  const franchise = await findPublicFranchise(
+    db,
+    franchiseId,
+    {
+      ...filters,
+      pageSize: DEFAULT_BROWSE_PAGE_SIZE,
+    },
+    viewer,
+  );
 
   if (!franchise) return null;
 
@@ -134,6 +145,7 @@ export async function getPublicFranchiseDetail(franchiseId: string, page = 1) {
 
   return {
     artworkUrl: franchise.artworkUrl,
+    description: franchise.description,
     id: franchise.id,
     items: franchise.titles.items.map(toCatalogueTitleItem),
     kinds: franchise.kinds,
@@ -171,11 +183,41 @@ export async function browsePublicDirectory(
   const singleKind: CatalogueMediaKind | undefined =
     filters.types.length === 1 ? filters.types[0] : undefined;
 
-  const [genreRows, categoryGroups, franchiseRows] = await Promise.all([
-    listPublicGenres(db, { kind: singleKind, pageSize: 200 }),
-    listPublicCategories(db, { kind: singleKind, pageSize: 200 }),
-    listPublicFranchises(db, { kind: singleKind, pageSize: 200 }),
-  ]);
+  const requestedGenre = filters.genres[0]?.trim();
+  const requestedCategory = filters.categories[0]?.trim();
+  const requestedFranchise = filters.franchises[0]?.trim();
+  const requestedLanguage = filters.languages[0]?.trim();
+  const requestedCountry = filters.countries[0]?.trim().toUpperCase();
+  const invalidLocale = Boolean(
+    (requestedLanguage &&
+      !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(requestedLanguage)) ||
+    (requestedCountry && !/^[A-Z]{2}$/.test(requestedCountry)),
+  );
+  const browseInput: PublicBrowseInput = {
+    ageRating: filters.ageRatings[0]?.trim() || undefined,
+    country: requestedCountry,
+    isAnime: filters.animeOnly ? true : undefined,
+    kind: singleKind,
+    language: requestedLanguage,
+    page: filters.page,
+    pageSize: DEFAULT_BROWSE_PAGE_SIZE,
+    platformSlug: filters.platforms[0]?.trim() || undefined,
+    query: filters.query.trim().slice(0, 150) || undefined,
+    sort: mapBrowseSort(filters.sort),
+    year: filters.year ?? undefined,
+  };
+  const [genreRows, categoryGroups, franchiseRows, unfilteredByFacet] =
+    await Promise.all([
+      listPublicGenres(db, { kind: singleKind, pageSize: 200 }),
+      listPublicCategories(db, { kind: singleKind, pageSize: 200 }),
+      listPublicFranchises(db, { kind: singleKind, pageSize: 200 }),
+      !invalidLocale &&
+      !requestedGenre &&
+      !requestedCategory &&
+      !requestedFranchise
+        ? browsePublicCatalogue(db, browseInput)
+        : null,
+    ]);
 
   const categoryRows = categoryGroups.flatMap((group) => group.items);
 
@@ -221,9 +263,8 @@ export async function browsePublicDirectory(
     watchProviders: [],
   };
 
-  let impossibleFilter = false;
+  let impossibleFilter = invalidLocale;
 
-  const requestedGenre = filters.genres[0]?.trim();
   let genreId: string | undefined;
   if (requestedGenre) {
     const match = genreRows.find(
@@ -238,7 +279,6 @@ export async function browsePublicDirectory(
     }
   }
 
-  const requestedCategory = filters.categories[0]?.trim();
   let categoryId: string | undefined;
   if (requestedCategory) {
     const parsedCat = parseCategoryFilterValue(requestedCategory);
@@ -256,7 +296,6 @@ export async function browsePublicDirectory(
     }
   }
 
-  const requestedFranchise = filters.franchises[0]?.trim();
   let franchiseId: string | undefined;
   if (requestedFranchise) {
     const match = franchiseRows.find(
@@ -271,19 +310,6 @@ export async function browsePublicDirectory(
     }
   }
 
-  const requestedLanguage = filters.languages[0]?.trim();
-  if (
-    requestedLanguage &&
-    !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(requestedLanguage)
-  ) {
-    impossibleFilter = true;
-  }
-
-  const requestedCountry = filters.countries[0]?.trim().toUpperCase();
-  if (requestedCountry && !/^[A-Z]{2}$/.test(requestedCountry)) {
-    impossibleFilter = true;
-  }
-
   if (impossibleFilter) {
     return {
       facets,
@@ -296,23 +322,14 @@ export async function browsePublicDirectory(
     };
   }
 
-  const query = filters.query.trim().slice(0, 150) || undefined;
-  const result = await browsePublicCatalogue(db, {
-    ageRating: filters.ageRatings[0]?.trim() || undefined,
-    categoryId,
-    country: requestedCountry,
-    franchiseId,
-    genreId,
-    isAnime: filters.animeOnly ? true : undefined,
-    kind: singleKind,
-    language: requestedLanguage,
-    page: filters.page,
-    pageSize: DEFAULT_BROWSE_PAGE_SIZE,
-    platformSlug: filters.platforms[0]?.trim() || undefined,
-    query,
-    sort: mapBrowseSort(filters.sort),
-    year: filters.year ?? undefined,
-  });
+  const result =
+    unfilteredByFacet ??
+    (await browsePublicCatalogue(db, {
+      ...browseInput,
+      categoryId,
+      franchiseId,
+      genreId,
+    }));
 
   const totalPages =
     result.total === 0 ? 0 : Math.ceil(result.total / result.pageSize);

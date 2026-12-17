@@ -1,3 +1,7 @@
+import {
+  cleanCoversFixture,
+  processCoverFixture,
+} from "./cover-processing.fixture.ts";
 import { randomUUID } from "node:crypto";
 import { getEffectivePermissions } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -140,7 +144,9 @@ describe.skipIf(!enabled)("editorial collections PostgreSQL", () => {
     ).rejects.toThrow();
     expect(objects.size).toBe(0);
     const uploaded = await admin.updateCover(actor, input, reason, storage);
-    expect(uploaded.coverUrl).toBeTruthy();
+    expect(await processCoverFixture(db, storage, uploaded)).toMatchObject({
+      outcome: "ACTIVATED",
+    });
     expect(await admin.cover(actor, id, storage)).toMatchObject({
       contentType: "image/webp",
     });
@@ -195,7 +201,9 @@ describe.skipIf(!enabled)("editorial collections PostgreSQL", () => {
     );
     await admin.mutate(actor, id, { action: "publish" }, reason);
     const replacement = await admin.updateCover(actor, input, reason, storage);
-    expect(replacement.coverUrl).not.toBe(uploaded.coverUrl);
+    expect(await processCoverFixture(db, storage, replacement)).toMatchObject({
+      outcome: "ACTIVATED",
+    });
     expect(objects.size).toBe(1);
     expect(await readCollectionCover(db, id, null, storage)).toMatchObject({
       contentType: "image/webp",
@@ -264,6 +272,7 @@ describe.skipIf(!enabled)("editorial collections PostgreSQL", () => {
     expect(await listCollectionItems(db, { id })).toBeNull();
     expect(await readCollectionCover(db, id, null, storage)).toBeNull();
     await admin.updateCover(actor, { collectionId: id }, reason, storage);
+    await cleanCoversFixture(db, storage);
     expect(objects.size).toBe(0);
     expect(await admin.cover(actor, id, storage)).toBeNull();
     expect(

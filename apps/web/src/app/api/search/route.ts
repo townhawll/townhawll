@@ -28,11 +28,14 @@ export async function GET(request: Request) {
   const limit = filter === "all" ? 12 : 24;
 
   try {
+    const needsViewer =
+      rawQuery &&
+      (filter === "all" || filter === "users" || filter === "collections");
     const bundle = await runPublicSearchBundle(
       rawQuery,
       filter,
       limit,
-      await getCurrentSession(),
+      needsViewer ? await getCurrentSession() : null,
     );
     return NextResponse.json(bundle, {
       headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },

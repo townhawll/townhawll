@@ -344,6 +344,15 @@ export function materializeEditorial(
     changes.genres ?? editorialField([], source.title.mappings[0]!);
   materialized.keywords =
     changes.keywords ?? editorialField([], source.title.mappings[0]!);
+  const excludedSeasons = excludedSeasonKeySet(document.edits);
+  if (excludedSeasons.size && materialized.seasons.state === "known") {
+    materialized.seasons = {
+      ...materialized.seasons,
+      value: materialized.seasons.value.filter(
+        (season) => !excludedSeasons.has(providerIdentityKey(season.identity)),
+      ),
+    };
+  }
   // Only an explicit editorial choice is authoritative. Legacy provider
   // inferences remain in source evidence but must never preselect the control.
   materialized.title.isAnime = changes.title?.isAnime ?? missing;
@@ -726,21 +735,34 @@ export function currentEditorialEdits(
       };
     }
   }
-  if (hasMultipleSeasons(document.source)) return edits;
-  const seasonKeys = new Set(
-    values(document.source.seasons).flatMap((season) =>
-      values(season.media).map(mediaCandidateKey),
-    ),
+  const excluded = excludedSeasonKeySet(edits);
+  const multi = hasMultipleSeasons(document.source, excluded);
+  const droppedSeasonKeys = new Set(
+    values(document.source.seasons)
+      .filter(
+        (season) =>
+          !multi || excluded.has(providerIdentityKey(season.identity)),
+      )
+      .flatMap((season) => values(season.media).map(mediaCandidateKey)),
   );
-  return {
-    ...edits,
-    selectedMedia: edits.selectedMedia.filter(
-      (selected) => !seasonKeys.has(selected.key),
-    ),
-  };
+  return droppedSeasonKeys.size
+    ? {
+        ...edits,
+        selectedMedia: edits.selectedMedia.filter(
+          (selected) => !droppedSeasonKeys.has(selected.key),
+        ),
+      }
+    : edits;
+}
+
+export function excludedSeasonKeySet(
+  edits: Pick<EditorialEdits, "excludedSeasons">,
+) {
+  return new Set((edits.excludedSeasons ?? []).map(providerIdentityKey));
 }
 export function editorialMediaOptions(
   source: EditorialCandidate,
+  excludedSeasonKeys?: ReadonlySet<string>,
 ): EditorialMediaOption[] {
   const result: EditorialMediaOption[] = [];
   const retiredArtwork = assessedTitleLogoKeys(source.recommendations);
@@ -773,12 +795,15 @@ export function editorialMediaOptions(
   const images = [
     ...values(source.title.media),
     ...source.people.flatMap((p) => values(p.media)),
-    ...values(source.seasons).flatMap((s) => values(s.media)),
+    ...values(source.seasons)
+      .filter((s) => !excludedSeasonKeys?.has(providerIdentityKey(s.identity)))
+      .flatMap((s) => values(s.media)),
   ];
   for (const image of images) {
     if (
       !image.purpose ||
-      (image.owner.kind === "SEASON" && !hasMultipleSeasons(source)) ||
+      (image.owner.kind === "SEASON" &&
+        !hasMultipleSeasons(source, excludedSeasonKeys)) ||
       (image.owner.kind === "TITLE" && source.recommendations)
     )
       continue;
@@ -830,15 +855,20 @@ export function optionalEditorialArtwork(
   source: EditorialCandidate,
   edits: EditorialEdits,
 ) {
+  const excludedSeasons = excludedSeasonKeySet(edits);
   const seasons = new Set(
     values(source.seasons)
-      .filter(({ seasonNumber }) => seasonNumber > 0)
+      .filter(
+        ({ identity, seasonNumber }) =>
+          seasonNumber > 0 &&
+          !excludedSeasons.has(providerIdentityKey(identity)),
+      )
       .map(({ identity }) => providerIdentityKey(identity)),
   );
   const excluded = new Set(edits.excludedArtworkSlots);
   const selected = new Set(edits.selectedMedia.map(({ key }) => key));
   const choices = new Map<string, EditorialMediaOption>();
-  for (const option of editorialMediaOptions(source)) {
+  for (const option of editorialMediaOptions(source, excludedSeasons)) {
     const { image, slot, purpose } = option;
     if (
       !option.eligible ||
@@ -936,9 +966,16 @@ export function validateEditorialEdits(
     )
   )
     throw new EditorialDraftError("INVALID_INPUT");
+  const sourceSeasons = new Set(
+    values(source.seasons).map((s) => providerIdentityKey(s.identity)),
+  );
   if (
     (source.title.type !== "MOVIE" && changes.movie) ||
-    (source.title.type !== "SERIES" && (changes.series || changes.seasons)) ||
+    (source.title.type !== "SERIES" &&
+      (changes.series || changes.seasons || edits.excludedSeasons?.length)) ||
+    edits.excludedSeasons?.some(
+      (identity) => !sourceSeasons.has(providerIdentityKey(identity)),
+    ) ||
     (source.title.type === "GAME" &&
       (changes.watchProviders || edits.manualWatchProviders?.length)) ||
     (source.title.type !== "GAME" &&
@@ -979,7 +1016,7 @@ export function validateEditorialEdits(
       throw new EditorialDraftError("INVALID_INPUT");
     availabilityKeys.add(key);
   }
-  const options = editorialMediaOptions(source),
+  const options = editorialMediaOptions(source, excludedSeasonKeySet(edits)),
     slots = new Set<string>();
   for (const selected of edits.selectedMedia) {
     const option = options.find(
@@ -1204,10 +1241,17 @@ export function acceptedEditorialSubmission(document: EditorialDocument) {
         source.seasons.state === "known"
           ? {
               ...source.seasons,
-              value: source.seasons.value.map((s) => ({
-                ...s,
-                media: images(s.media),
-              })),
+              value: source.seasons.value
+                .filter(
+                  (s) =>
+                    !excludedSeasonKeySet(edits).has(
+                      providerIdentityKey(s.identity),
+                    ),
+                )
+                .map((s) => ({
+                  ...s,
+                  media: images(s.media),
+                })),
             }
           : source.seasons,
     },
@@ -1316,6 +1360,7 @@ export function editorialRequirements(
 }
 export function editorialIssueStep(path: string): number {
   if (path === "duplicates") return 7;
+  if (path.includes("gameChildren")) return 8;
   if (path.startsWith("canonicalTaxonomy")) return 3;
   if (/aliases|isAnime/.test(path)) return 1;
   if (

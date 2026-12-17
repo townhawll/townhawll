@@ -3,6 +3,8 @@ import path from "node:path";
 import { config as loadDotenv } from "dotenv";
 import { defineConfig } from "prisma/config";
 
+import { resolveDatabaseUrl } from "./src/database-url.ts";
+
 loadDotenv({
   path: path.resolve(import.meta.dirname, "../../.env"),
   quiet: true,
@@ -19,7 +21,7 @@ export default defineConfig({
     ? {}
     : {
         datasource: {
-          url: databaseUrl,
+          url: resolveDatabaseUrl(databaseUrl),
         },
       }),
 });

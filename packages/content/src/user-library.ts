@@ -35,11 +35,13 @@ const ownershipInput = z.strictObject({
   titleId: canonicalIdSchema,
   owned: z.boolean(),
 });
+const listSortSchema = z.enum(["updated", "added", "title", "release"]);
 const listInput = z.strictObject({
   query: z.string().trim().max(150).optional(),
   kind: z.enum(["GAME", "MOVIE", "SERIES"]).optional(),
   status: statusSchema.nullable().optional(),
   owned: z.boolean().optional(),
+  sort: listSortSchema.default("updated"),
   page: z.number().int().min(1).max(100_000).default(1),
   pageSize: z.number().int().min(1).max(100).default(24),
 });
@@ -82,7 +84,7 @@ type EntryState = Prisma.LibraryEntryGetPayload<{
 export function libraryCardTitleSelect(userId: string) {
   return {
     ...cardSelect,
-    ratings: { where: { userId }, select: { category: true } },
+    ratings: { where: { userId, seasonKey: "" }, select: { category: true } },
   } satisfies Prisma.TitleSelect;
 }
 
@@ -344,12 +346,31 @@ export async function listUserLibrary(
   db: PrismaClient,
   session: Session,
   input: ListUserLibraryInput = {},
+  includeKindCounts = false,
 ) {
   const { id: userId } = requireVerifiedUser(session);
-  const { query, kind, status, owned, page, pageSize } = listInput.parse(input);
-  const visible = {
+  const { query, kind, status, owned, sort, page, pageSize } =
+    listInput.parse(input);
+  const orderBy: Prisma.LibraryEntryOrderByWithRelationInput[] =
+    sort === "added"
+      ? [{ createdAt: "desc" }, { titleId: "asc" }]
+      : sort === "title"
+        ? [{ title: { title: "asc" } }, { titleId: "asc" }]
+        : sort === "release"
+          ? [
+              {
+                title: { primaryReleaseDate: { sort: "desc", nulls: "last" } },
+              },
+              { updatedAt: "desc" },
+              { titleId: "asc" },
+            ]
+          : [{ updatedAt: "desc" }, { titleId: "asc" }];
+  const owner = {
     userId,
     user: publicAccountWhere(),
+  };
+  const visible = {
+    ...owner,
     title: publicCatalogueVisibility,
   };
   const where: Prisma.LibraryEntryWhereInput = {
@@ -368,7 +389,7 @@ export async function listUserLibrary(
       const total = await tx.libraryEntry.count({ where });
       const entries = await tx.libraryEntry.findMany({
         where,
-        orderBy: [{ updatedAt: "desc" }, { titleId: "asc" }],
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {
@@ -383,6 +404,16 @@ export async function listUserLibrary(
         by: ["status", "owned"],
         _count: { _all: true },
       });
+      const kinds = includeKindCounts
+        ? await tx.title.groupBy({
+            by: ["type"],
+            where: {
+              ...publicCatalogueVisibility,
+              libraryEntries: { some: owner },
+            },
+            _count: { _all: true },
+          })
+        : [];
       const counts = {
         total: 0,
         owned: 0,
@@ -395,6 +426,8 @@ export async function listUserLibrary(
           WATCHED: 0,
         } satisfies Record<LibraryStatus, number>,
       };
+      const byKind = { GAME: 0, MOVIE: 0, SERIES: 0 };
+      for (const { type, _count } of kinds) byKind[type] = _count._all;
       for (const group of groups) {
         counts.total += group._count._all;
         if (group.owned) counts.owned += group._count._all;
@@ -412,7 +445,7 @@ export async function listUserLibrary(
         total,
         page,
         pageSize,
-        counts,
+        counts: { ...counts, ...(includeKindCounts && { byKind }) },
       };
     },
     { isolationLevel: "RepeatableRead" },

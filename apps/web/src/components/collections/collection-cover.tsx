@@ -29,6 +29,7 @@ export function CollectionCover({
           fill
           unoptimized
           loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
           src={src}
           className="object-cover"
           onError={() => setFailed(src)}

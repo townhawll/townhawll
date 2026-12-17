@@ -10,9 +10,27 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./game-child-admin": {
+      "browser": null,
+      "default": "./src/game-child-admin.ts"
+    },
+    "./game-child-contracts": "./src/game-child-contracts.ts",
+    "./admin-dashboard": {
+      "browser": null,
+      "default": "./src/admin-dashboard.ts"
+    },
+    "./admin-dashboard-format": "./src/admin-dashboard-format.ts",
     "./catalogue-operations": {
       "browser": null,
       "default": "./src/catalogue-operations.ts"
+    },
+    "./franchise-covers": {
+      "browser": null,
+      "default": "./src/franchise-covers.ts"
+    },
+    "./franchise-admin": {
+      "browser": null,
+      "default": "./src/franchise-admin.ts"
     },
     "./catalogue-admin": {
       "browser": null,
@@ -68,6 +86,7 @@
       "browser": null,
       "default": "./src/collection-discovery.ts"
     },
+    "./season-engagement": "./src/season-engagement.ts",
     "./audience-pulse": {
       "browser": null,
       "default": "./src/audience-pulse.ts"

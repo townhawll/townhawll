@@ -1,28 +1,25 @@
 import { getLoginUrl } from "@townhawll/auth";
-import { cn } from "@townhawll/ui";
+import { Suspense } from "react";
 
 import { CatalogueRow, getCatalogueTitleHref } from "@/components/catalogue";
 import { ReportDialog } from "@/components/reporting/report-dialog";
-import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
-import type { LibraryEntryState } from "@/components/library";
+import { getCurrentSession } from "@/lib/current-user";
 import { CastCrewRow } from "./cast-crew-row";
 import { TitleAudiencePulse } from "./title-audience-pulse";
 import type { TitleDetailData } from "./title-detail-types";
-import { CompanyTagList, TitleFactsPanel } from "./title-facts-panel";
+import { TitleFactsPanel, CompanyTagList } from "./title-facts-panel";
+import { TitleGameContentSections } from "./title-game-content-section";
 import { TitleHero } from "./title-hero";
 import { TitleOverviewSection } from "./title-overview-section";
 import { TitleReviews, type TitleReviewSearchParams } from "./title-reviews";
+import { TitleSeasonsSection } from "./title-seasons-section";
 
 export function TitleDetailPage({
   data,
-  initialLibraryState,
-  isAuthenticated = false,
   isLibraryBackendAvailable = false,
   reviewQuery,
 }: {
   data: TitleDetailData;
-  initialLibraryState?: LibraryEntryState | undefined;
-  isAuthenticated?: boolean | undefined;
   isLibraryBackendAvailable?: boolean | undefined;
   reviewQuery?: TitleReviewSearchParams | undefined;
 }) {
@@ -37,18 +34,18 @@ export function TitleDetailPage({
     <div className="w-full">
       <TitleHero
         data={data}
-        initialLibraryState={initialLibraryState}
-        isAuthenticated={isAuthenticated}
         isLibraryBackendAvailable={isLibraryBackendAvailable}
       />
 
-      <div className={cn("pt-8 lg:pt-10", PUBLIC_CONTAINER_CLASS)}>
+      <div className="pt-8 lg:pt-10">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-9">
             <TitleOverviewSection
               overview={data.overview}
               taxonomyLinks={data.taxonomyLinks}
             />
+
+            <TitleSeasonsSection data={data} />
 
             {cast.length > 0 ? (
               <div className="border-t border-border-subtle pt-8">
@@ -70,6 +67,17 @@ export function TitleDetailPage({
               </div>
             ) : null}
 
+            {data.kind === "GAME" ? (
+              <TitleGameContentSections
+                addOns={data.gameAddOns ?? []}
+                baseRequirements={data.gameRequirements ?? []}
+                editions={data.gameEditions ?? []}
+                key={data.id}
+                titleId={data.id}
+                versions={data.gameVersions ?? []}
+              />
+            ) : null}
+
             <TitleAudiencePulse data={data} />
             <TitleReviews data={data} query={reviewQuery} />
 
@@ -85,14 +93,9 @@ export function TitleDetailPage({
             className="min-w-0 space-y-8 border-t border-border-subtle pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
           >
             <TitleFactsPanel data={data} />
-            <ReportDialog
-              target={{ targetType: "TITLE", targetId: data.id }}
-              signInHref={
-                isAuthenticated
-                  ? undefined
-                  : getLoginUrl(getCatalogueTitleHref(data.kind, data.slug))
-              }
-            />
+            <Suspense>
+              <TitleReport data={data} />
+            </Suspense>
 
             {data.kind === "GAME" ? (
               <>
@@ -118,5 +121,19 @@ export function TitleDetailPage({
         </div>
       </div>
     </div>
+  );
+}
+
+async function TitleReport({ data }: { data: TitleDetailData }) {
+  const session = await getCurrentSession();
+  return (
+    <ReportDialog
+      target={{ targetType: "TITLE", targetId: data.id }}
+      signInHref={
+        session?.user.id
+          ? undefined
+          : getLoginUrl(getCatalogueTitleHref(data.kind, data.slug))
+      }
+    />
   );
 }

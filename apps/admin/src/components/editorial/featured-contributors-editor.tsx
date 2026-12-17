@@ -36,6 +36,7 @@ export function FeaturedContributorsEditor(props: SectionProps) {
           <div className="flex justify-end">
             <Button
               variant="secondary"
+              disabled={props.contributorRequestsDisabled}
               onClick={() => void props.onPrepareBiographies?.()}
             >
               Update generated biographies
@@ -55,6 +56,7 @@ function FeaturedContributorSelection({
   onChange,
   onReviewBiography,
   biographiesPreparing = false,
+  savingBiography,
   onAddFeatured,
   kind,
 }: SectionProps & { kind: "cast" | "crew" }) {
@@ -239,6 +241,7 @@ function FeaturedContributorSelection({
                     edits={edits}
                     onChange={onChange}
                     biographiesPreparing={biographiesPreparing}
+                    savingBiography={savingBiography}
                     {...(onReviewBiography ? { onReviewBiography } : {})}
                   />
                 )}

@@ -1,4 +1,4 @@
-import { getPostAuthDestination } from "@townhawll/auth/onboarding";
+import { getOnboardedDestination } from "@townhawll/auth/onboarding";
 import { getProfileAvatarUrl } from "@townhawll/profile/avatar";
 import { getOnboardingProfile } from "@townhawll/profile/repository";
 import { getInitialOnboardingStep } from "@townhawll/profile/onboarding";
@@ -17,14 +17,13 @@ export default async function OnboardingPage({
   searchParams: Promise<{ callbackUrl?: string }>;
 }>) {
   const { callbackUrl } = await searchParams;
-  const user = await requireCurrentVerifiedUser("/onboarding");
+  const destination = getOnboardedDestination(callbackUrl);
+  const user = await requireCurrentVerifiedUser(destination);
   const record = await getOnboardingProfile(user.id);
   const profile = record?.profile;
 
   if (profile?.onboardingCompletedAt) {
-    redirect(
-      getPostAuthDestination(profile.onboardingCompletedAt, callbackUrl),
-    );
+    redirect(destination);
   }
 
   const avatarUrl = getProfileAvatarUrl(profile?.avatarUrl);
@@ -40,6 +39,7 @@ export default async function OnboardingPage({
       <section className="rounded-xl border border-border-default bg-surface-1 p-6 sm:p-8">
         <OnboardingForm
           avatarUrl={avatarUrl}
+          callbackUrl={destination}
           initialStep={initialStep}
           initialValues={{
             username: profile?.username ?? "",

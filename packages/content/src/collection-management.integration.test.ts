@@ -1,3 +1,7 @@
+import {
+  cleanCoversFixture,
+  processCoverFixture,
+} from "./cover-processing.fixture.ts";
 import { randomUUID } from "node:crypto";
 import {
   isPublicMediaObjectKey,
@@ -365,11 +369,10 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
       replaceCollectionCover(db, other, input, storage),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(
-      removeCollectionCover(db, other, collectionId, storage),
+      removeCollectionCover(db, other, collectionId),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     for (const invalid of [
       { ...input, bytes: new Uint8Array([1, 2, 3]) },
-      { ...input, bytes: await coverBytes(32, 18) },
       { ...input, bytes: new Uint8Array(5 * 1024 * 1024 + 1) },
       { ...input, claimedContentType: "image/jpeg" },
     ]) {
@@ -378,8 +381,28 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
       ).rejects.toMatchObject({ code: "INVALID_FILE" });
     }
     expect(storage.uploadObject).not.toHaveBeenCalled();
+    const invalidSize = await replaceCollectionCover(
+      db,
+      owner,
+      { ...input, bytes: await coverBytes(32, 18) },
+      storage,
+    );
+    expect(await processCoverFixture(db, storage, invalidSize)).toMatchObject({
+      ok: false,
+      code: "INVALID_COVER_IMAGE",
+      retryable: false,
+    });
+    await cleanCoversFixture(db, storage);
+    expect(objects.size).toBe(0);
     const original = await replaceCollectionCover(db, owner, input, storage);
+    expect(
+      await readCollectionCover(db, collectionId, owner, storage),
+    ).toBeNull();
+    expect(await processCoverFixture(db, storage, original)).toMatchObject({
+      outcome: "ACTIVATED",
+    });
     const [key] = objects.keys();
+    storage.readObject.mockClear();
     expect(isPublicMediaObjectKey(key!)).toBe(false);
     expect(
       await readCollectionCover(db, collectionId, null, storage),
@@ -388,8 +411,8 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
     const image = await readCollectionCover(db, collectionId, owner, storage);
     expect(await sharp(image!.body).metadata()).toMatchObject({
       format: "webp",
-      width: 1280,
-      height: 720,
+      width: 320,
+      height: 180,
     });
 
     await updateCollection(db, owner, {
@@ -414,15 +437,23 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
       image,
     );
     const replacement = await replaceCollectionCover(db, owner, input, storage);
-    expect(replacement.coverUrl).not.toBe(original.coverUrl);
+    expect(replacement.jobId).not.toBe(original.jobId);
+    expect(await readCollectionCover(db, collectionId, owner, storage)).toEqual(
+      image,
+    );
+    expect(await processCoverFixture(db, storage, replacement)).toMatchObject({
+      outcome: "ACTIVATED",
+    });
     expect(storage.deleteObject).toHaveBeenCalledWith(key);
     expect(objects.size).toBe(1);
-    expect(
-      await removeCollectionCover(db, owner, collectionId, storage),
-    ).toEqual({ removed: true, coverUrl: null, cleanupFailed: false });
+    expect(await removeCollectionCover(db, owner, collectionId)).toEqual({
+      removed: true,
+      coverUrl: null,
+    });
     expect(
       await readCollectionCover(db, collectionId, owner, storage),
     ).toBeNull();
+    await cleanCoversFixture(db, storage);
     expect(objects.size).toBe(0);
   });
 
@@ -438,14 +469,71 @@ describe.skipIf(!enabled)("collection management PostgreSQL", () => {
         body: upload.body,
         contentType: upload.contentType,
       });
-      await replaceCollectionCover(db, owner, input, storage);
+      const winner = await replaceCollectionCover(db, owner, input, storage);
+      expect(await processCoverFixture(db, storage, winner)).toMatchObject({
+        outcome: "ACTIVATED",
+      });
     });
-    await expect(
-      replaceCollectionCover(db, owner, input, storage),
-    ).rejects.toThrow("The collection cover changed");
+    const superseded = await replaceCollectionCover(db, owner, input, storage);
+    expect(await processCoverFixture(db, storage, superseded)).toMatchObject({
+      outcome: "STALE",
+    });
+    await db.coverMediaJob.update({
+      where: { id: superseded.jobId },
+      data: { cleanupAfter: new Date() },
+    });
+    await cleanCoversFixture(db, storage);
     expect(objects.size).toBe(1);
     expect(
       await readCollectionCover(db, collectionId, owner, storage),
     ).not.toBeNull();
+  });
+  it("retries transient optimizer failures and fences activation after removal", async () => {
+    const owner = await account();
+    const { id: collectionId } = await createCollection(db, owner, {
+      name: "Fenced cover",
+    });
+    const { storage, objects } = coverStorage();
+    const input = { collectionId, bytes: await coverBytes() };
+    const upload = await replaceCollectionCover(db, owner, input, storage);
+    storage.uploadObject.mockRejectedValueOnce(
+      new Error("Storage unavailable"),
+    );
+    expect(await processCoverFixture(db, storage, upload)).toMatchObject({
+      ok: false,
+      retryable: true,
+    });
+    expect(
+      await readCollectionCover(db, collectionId, owner, storage),
+    ).toBeNull();
+    expect(objects.size).toBe(1);
+    expect(await processCoverFixture(db, storage, upload)).toMatchObject({
+      outcome: "ACTIVATED",
+    });
+    expect(await processCoverFixture(db, storage, upload)).toMatchObject({
+      outcome: "STALE",
+    });
+    expect(objects.size).toBe(1);
+
+    const replacement = await replaceCollectionCover(db, owner, input, storage);
+    storage.uploadObject.mockImplementationOnce(async (image) => {
+      objects.set(image.key, {
+        body: image.body,
+        contentType: image.contentType,
+      });
+      await removeCollectionCover(db, owner, collectionId);
+    });
+    expect(await processCoverFixture(db, storage, replacement)).toMatchObject({
+      outcome: "STALE",
+    });
+    expect(
+      await readCollectionCover(db, collectionId, owner, storage),
+    ).toBeNull();
+    await db.coverMediaJob.update({
+      where: { id: replacement.jobId },
+      data: { cleanupAfter: new Date() },
+    });
+    await cleanCoversFixture(db, storage);
+    expect(objects.size).toBe(0);
   });
 });

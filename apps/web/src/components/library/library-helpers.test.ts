@@ -5,10 +5,10 @@ import {
   computeLibraryCounts,
   filterLibraryEntries,
   getAvailableStatusesForTitle,
-  getContextualStatusFilters,
   inferIsTitleReleased,
-  resolveInitialLibraryTab,
+  parseLibraryViewParam,
   sanitizeLibraryFilterState,
+  toReleaseDateSortKey,
 } from "./library-helpers";
 import type { LibraryEntryItem } from "./library-types";
 
@@ -25,6 +25,7 @@ const SAMPLE_ENTRIES: LibraryEntryItem[] = [
     },
     owned: true,
     rating: null,
+    releaseDateSortKey: "2022-02-25",
     status: "COMPLETED",
     updatedAt: "2026-12-09T10:00:00.000Z",
   },
@@ -40,6 +41,7 @@ const SAMPLE_ENTRIES: LibraryEntryItem[] = [
     },
     owned: true,
     rating: null,
+    releaseDateSortKey: "2023-08-03",
     status: null,
     updatedAt: "2026-12-08T10:00:00.000Z",
   },
@@ -55,6 +57,7 @@ const SAMPLE_ENTRIES: LibraryEntryItem[] = [
     },
     owned: false,
     rating: null,
+    releaseDateSortKey: "2024-03-01",
     status: "WATCHED",
     updatedAt: "2026-12-07T10:00:00.000Z",
   },
@@ -70,15 +73,32 @@ const SAMPLE_ENTRIES: LibraryEntryItem[] = [
     },
     owned: false,
     rating: null,
+    releaseDateSortKey: "2027-06-01",
     status: "INTERESTED_IN",
     updatedAt: "2026-12-06T10:00:00.000Z",
+  },
+  {
+    id: "lib-5",
+    isReleased: false,
+    item: {
+      id: "t-5",
+      kind: "MOVIE",
+      releaseYear: 2026,
+      slug: "dune-part-three",
+      title: "Dune: Part Three",
+    },
+    owned: false,
+    rating: null,
+    releaseDateSortKey: "2026-12-18",
+    status: "INTERESTED_IN",
+    updatedAt: "2026-12-05T10:00:00.000Z",
   },
 ];
 
 test("enforces title kind and release-state eligibility for tracking statuses", () => {
   expect(getAvailableStatusesForTitle("GAME", true)).toStrictEqual([
-    "WANT_TO_PLAY",
     "PLAYING",
+    "WANT_TO_PLAY",
     "COMPLETED",
     "ABANDONED",
   ]);
@@ -111,50 +131,73 @@ test("infers release status from DAY, MONTH, YEAR, and null dates", () => {
     false,
   );
   expect(inferIsTitleReleased(null, now)).toBe(false);
+  expect(toReleaseDateSortKey({ date: "2026-12-18", precision: "DAY" })).toBe(
+    "2026-12-18",
+  );
 });
 
-test("counts owned-only games without status and filters contextually", () => {
+test("counts owned-only games, views, and sorts upcoming by nearest release", () => {
   const counts = computeLibraryCounts(SAMPLE_ENTRIES);
-  expect(counts.all).toBe(4);
+  expect(counts.all).toBe(5);
   expect(counts.games).toBe(2);
   expect(counts.ownedGames).toBe(2);
-  expect(counts.movies).toBe(1);
+  expect(counts.movies).toBe(2);
   expect(counts.shows).toBe(1);
+  expect(counts.upcoming).toBe(2);
   expect(counts.byStatus.COMPLETED).toBe(1);
 
-  const ownedNoStatus = filterLibraryEntries(SAMPLE_ENTRIES, {
-    ownedOnly: true,
+  const ownedSearch = filterLibraryEntries(SAMPLE_ENTRIES, {
     page: 1,
     query: "baldur",
-    status: null,
-    tab: "games",
+    sort: "updated",
+    view: "owned",
   });
-  expect(ownedNoStatus.items.map((e) => e.id)).toStrictEqual(["lib-2"]);
+  expect(ownedSearch.items.map((e) => e.id)).toStrictEqual(["lib-2"]);
 
-  expect(getContextualStatusFilters("games")).not.toContain("WATCHED");
-  expect(getContextualStatusFilters("movies")).toStrictEqual([
-    "INTERESTED_IN",
-    "WATCHED",
-  ]);
-
-  const sanitized = sanitizeLibraryFilterState({
-    ownedOnly: true,
+  const byTitle = filterLibraryEntries(SAMPLE_ENTRIES, {
     page: 1,
     query: "",
-    status: "PLAYING",
-    tab: "movies",
+    sort: "title",
+    view: "all",
   });
-  expect(sanitized.ownedOnly).toBe(false);
-  expect(sanitized.status).toBeNull();
+  expect(byTitle.items.map((e) => e.item.title)).toStrictEqual([
+    "Baldur's Gate 3",
+    "Dune: Part Three",
+    "Dune: Part Two",
+    "Dune: Prophecy",
+    "Elden Ring",
+  ]);
+
+  const upcoming = filterLibraryEntries(SAMPLE_ENTRIES, {
+    page: 1,
+    query: "",
+    sort: "updated",
+    view: "upcoming",
+  });
+  expect(upcoming.items.map((e) => e.id)).toStrictEqual(["lib-5", "lib-4"]);
 });
 
-test("respects saved ContentFocus defaults and explicit URL tab overrides", () => {
-  expect(resolveInitialLibraryTab(undefined, null)).toBe("all");
-  expect(resolveInitialLibraryTab(undefined, "GAMES")).toBe("games");
-  expect(resolveInitialLibraryTab(undefined, "SCREEN")).toBe("screen");
-  expect(resolveInitialLibraryTab("shows", "GAMES")).toBe("shows");
-  expect(resolveInitialLibraryTab("movies", "SCREEN")).toBe("movies");
-  expect(buildLibraryHref({ ownedOnly: true, tab: "games" }, "games")).toBe(
-    "/library?owned=1",
-  );
+test("parses view params, legacy URLs, and builds clean library URLs", () => {
+  expect(parseLibraryViewParam(undefined)).toBe("all");
+  expect(parseLibraryViewParam("upcoming")).toBe("upcoming");
+  expect(parseLibraryViewParam(undefined, "games")).toBe("games");
+  expect(parseLibraryViewParam(undefined, "games", "playing")).toBe("playing");
+  expect(parseLibraryViewParam(undefined, "games", null, "1")).toBe("owned");
+  expect(
+    sanitizeLibraryFilterState({
+      page: 0,
+      query: "",
+      sort: "title",
+      view: "playing",
+    }),
+  ).toStrictEqual({
+    page: 1,
+    query: "",
+    sort: "title",
+    view: "playing",
+  });
+  expect(
+    buildLibraryHref({ view: "owned", sort: "title", query: "elden" }),
+  ).toBe("/library?view=owned&sort=title&q=elden");
+  expect(buildLibraryHref({ view: "all" })).toBe("/library");
 });

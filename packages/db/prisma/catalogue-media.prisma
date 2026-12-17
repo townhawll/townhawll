@@ -163,3 +163,39 @@ model VideoAsset {
   @@index([titleId, selected, type])
   @@map("video_assets")
 }
+
+enum CoverMediaState {
+  STAGING
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+  CANCELLED
+}
+
+enum CoverMediaScope {
+  collections
+  franchises
+}
+
+// Entity references are intentionally logical. Cleanup receipts must survive entity deletion.
+model CoverMediaJob {
+  id            String          @id @db.Uuid
+  scope         CoverMediaScope
+  ownerId       String          @map("owner_id")
+  selected      Boolean         @default(true)
+  state         CoverMediaState @default(STAGING)
+  attempts      Int             @default(0)
+  leaseUntil    DateTime?       @map("lease_until")
+  leaseToken    String?         @map("lease_token") @db.Uuid
+  dispatchAfter DateTime?       @map("dispatch_after")
+  cleanupAfter  DateTime?       @map("cleanup_after")
+  obsoleteKey   String?         @map("obsolete_key")
+  failureCode   String?         @map("failure_code")
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  @@index([scope, ownerId, selected])
+  @@index([dispatchAfter])
+  @@index([cleanupAfter])
+  @@map("cover_media_jobs")
+}

@@ -149,8 +149,12 @@ export function AudiencePulseCard({
       try {
         const result =
           category === null
-            ? await removeTitleRatingAction(pulse.titleId)
-            : await setTitleRatingAction({ titleId: pulse.titleId, category });
+            ? await removeTitleRatingAction(pulse.titleId, pulse.seasonId)
+            : await setTitleRatingAction({
+                titleId: pulse.titleId,
+                seasonId: pulse.seasonId,
+                category,
+              });
         if (!result.ok) {
           setError(result.error);
           return;

@@ -23,6 +23,7 @@ import {
   publicCatalogueVisibility,
   readCatalogueRelease as release,
 } from "./public-catalogue.ts";
+import { touchFranchises } from "./franchise-membership.ts";
 import { lockTaxonomy } from "./taxonomy/repository.ts";
 import { watchUrlError } from "./watch-availability.ts";
 import { isSeasonPromotion } from "@townhawll/integrations/selection";
@@ -43,6 +44,11 @@ import {
   createManualCatalogueFranchise,
   searchCatalogueFranchises,
 } from "./editorial/franchise-discovery.ts";
+import {
+  findUnifiedPublishGameChildren,
+  publishUnifiedGameChildren,
+} from "./game-child-admin.ts";
+import { GameChildError } from "./game-child-persistence.ts";
 
 type Tx = Prisma.TransactionClient;
 type Release = NonNullable<NonNullable<CatalogueEdit["details"]>["release"]>;
@@ -495,6 +501,15 @@ async function view(tx: Tx, row: RecordView, blockers: Blocker[]) {
       watchProviderName: watchProvider.name,
     })),
     videos: row.videos,
+    unifiedPublishCandidates:
+      type === "GAME"
+        ? await findUnifiedPublishGameChildren(
+            tx,
+            id,
+            reviewStatus,
+            publicationStatus,
+          )
+        : [],
   };
 }
 
@@ -811,11 +826,21 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
       await tx.titleFranchise.deleteMany({
         where: { titleId, franchiseId: { in: removed } },
       });
+    if (
+      added.length &&
+      (await tx.franchise.count({
+        where: { id: { in: added }, archivedAt: null },
+      })) !== added.length
+    )
+      invalid("One or more selected franchises are unavailable.");
     if (added.length)
       await tx.titleFranchise.createMany({
         data: added.map((franchiseId) => ({ titleId, franchiseId })),
       });
-    if (added.length || removed.length) changed.push("franchises");
+    if (added.length || removed.length) {
+      await touchFranchises(tx, [...added, ...removed]);
+      changed.push("franchises");
+    }
   }
   if (edit.relations?.some((item) => item.targetTitleId === titleId))
     invalid("A title cannot relate to itself.");
@@ -837,6 +862,8 @@ async function applyRelations(tx: Tx, row: RecordView, edit: CatalogueEdit) {
           },
         }),
       async (data) => {
+        if (["DLC", "EDITION"].includes(data.type))
+          invalid("Use game content management to add DLC or editions.");
         if (
           !(await tx.title.count({
             where: { id: data.targetTitleId, deletedAt: null },
@@ -873,6 +900,20 @@ async function applyReleases(tx: Tx, row: RecordView, edit: CatalogueEdit) {
       async (ids) => {
         if (await tx.mediaAsset.count({ where: { seasonId: { in: ids } } }))
           invalid("A season with managed artwork cannot be removed.");
+        if (
+          await tx.season.count({
+            where: {
+              seriesTitleId: titleId,
+              id: { in: ids },
+              OR: [
+                { ratings: { some: {} } },
+                { reviews: { some: {} } },
+                { watches: { some: {} } },
+              ],
+            },
+          })
+        )
+          invalid("A season with community activity cannot be removed.");
         return tx.season.deleteMany({
           where: { seriesTitleId: titleId, id: { in: ids } },
         });
@@ -1230,6 +1271,7 @@ export async function mutateCatalogueTitle(
         (mutation.action === "save" &&
           (mutation.changes.genres ||
             mutation.changes.keywords ||
+            mutation.changes.franchises ||
             mutation.changes.manualFranchises?.length ||
             mutation.changes.details?.isAnime !== undefined))
       )
@@ -1425,6 +1467,25 @@ export async function mutateCatalogueTitle(
           "Resolve the publication requirements first.",
           blockers,
         );
+      const unifiedChildren =
+        publish && row.type === "GAME"
+          ? await findUnifiedPublishGameChildren(
+              tx,
+              id,
+              row.reviewStatus,
+              row.publicationStatus,
+            )
+          : [];
+      if (publish && mutation.expectedImportedChildIds !== undefined) {
+        const actualIds = unifiedChildren.map((item) => item.id).sort();
+        const expectedIds = [...mutation.expectedImportedChildIds].sort();
+        if (!isDeepStrictEqual(actualIds, expectedIds)) {
+          throw new CatalogueEditError(
+            "STALE",
+            "The eligible additional content changed before publication. Reload to review the updated list.",
+          );
+        }
+      }
       const publicationStatus = publish ? "PUBLISHED" : "DRAFT";
       await tx.title.update({
         where: { id },
@@ -1442,6 +1503,31 @@ export async function mutateCatalogueTitle(
           },
         },
       });
+      if (publish && unifiedChildren.length) {
+        try {
+          await publishUnifiedGameChildren(
+            tx,
+            staff,
+            requestId,
+            id,
+            unifiedChildren,
+          );
+        } catch (error) {
+          if (error instanceof GameChildError) {
+            if (error.code === "CONFLICT") {
+              throw new CatalogueEditError(
+                "STALE",
+                "The eligible additional content changed before publication. Reload to review the updated list.",
+              );
+            }
+            throw new CatalogueEditError(
+              "NOT_READY",
+              "One or more reviewed children cannot be published because of invalid or unavailable references.",
+            );
+          }
+          throw error;
+        }
+      }
       return view(tx, await loadTitle(tx, id), blockers);
     });
   } catch (error) {

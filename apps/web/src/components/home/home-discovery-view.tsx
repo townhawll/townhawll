@@ -1,5 +1,6 @@
 "use client";
 
+import type { UpcomingWindow } from "@townhawll/content/public-discovery";
 import { buttonVariants, cn } from "@townhawll/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,6 +19,7 @@ export interface HomeDiscoveryViewProps {
   defaultFocus?: HomeContentFocus | undefined;
   initialFocus: HomeContentFocus;
   isAuthenticated: boolean;
+  upcomingWindow?: UpcomingWindow | undefined;
 }
 
 export function HomeDiscoveryView({
@@ -25,6 +27,7 @@ export function HomeDiscoveryView({
   defaultFocus = "all",
   initialFocus,
   isAuthenticated,
+  upcomingWindow = "all",
 }: HomeDiscoveryViewProps) {
   const router = useRouter();
   const [prevInitialFocus, setPrevInitialFocus] = useState(initialFocus);
@@ -45,6 +48,19 @@ export function HomeDiscoveryView({
       params.delete("focus");
     } else {
       params.set("focus", nextFocus);
+    }
+    const query = params.toString();
+    router.replace(query ? `/?${query}` : "/", { scroll: false });
+  }
+
+  function handleWindowChange(nextWindow: UpcomingWindow) {
+    const params = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : "",
+    );
+    if (nextWindow === "all") {
+      params.delete("window");
+    } else {
+      params.set("window", nextWindow);
     }
     const query = params.toString();
     router.replace(query ? `/?${query}` : "/", { scroll: false });
@@ -106,7 +122,7 @@ export function HomeDiscoveryView({
   );
   const discoverMoreItems = filterCatalogueByFocus(data.discoverMore, focus);
   const comingSoonItems = filterCatalogueByFocus(data.comingSoon, focus);
-  const hasSidebar = comingSoonItems.length > 0;
+  const hasSidebar = comingSoonItems.length > 0 || upcomingWindow !== "all";
 
   return (
     <div className="relative space-y-6">
@@ -147,7 +163,12 @@ export function HomeDiscoveryView({
         </div>
 
         {hasSidebar ? (
-          <HomeSidebar comingSoon={comingSoonItems} focus={focus} />
+          <HomeSidebar
+            comingSoon={comingSoonItems}
+            focus={focus}
+            onWindowChange={handleWindowChange}
+            upcomingWindow={upcomingWindow}
+          />
         ) : null}
       </div>
     </div>

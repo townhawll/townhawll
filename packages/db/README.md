@@ -95,6 +95,31 @@ prove these rules survive. Database integration tests exercise them directly.
 
 ## Verification
 
+### Hosted PostgreSQL TLS
+
+For the Supabase project that uses the checked-in
+`certificates/prod-ca-2021.crt`, use this `DATABASE_URL` in both Vercel projects
+and optionally on Windows, macOS, or Linux:
+
+```dotenv
+DATABASE_URL=postgresql://<user>:<encoded-password>@<supabase-host>:<port>/<database>?sslmode=verify-full&sslrootcert=bundled
+```
+
+The Prisma adapter and CLI resolve `bundled` to the checked-in CA. Next.js
+includes that CA in both apps' server deployment traces. Keep the existing
+endpoint, port, and database. `verify-full` verifies both the certificate chain
+and the database hostname.
+
+Existing local URLs can keep `sslrootcert=<URL-encoded-absolute-path>`. Use that
+form for a different Supabase project's CA or when the local Worker shares the
+hosted development database. In Worker shared mode, the application URL and the
+local Hyperdrive connection setting must remain identical and use the physical
+CA path.
+
+Local Docker PostgreSQL keeps its loopback `DATABASE_URL`, such as
+`postgresql://<local-user>:<local-password>@localhost:5433/<local-database>`,
+without TLS parameters.
+
 Normal schema/client checks:
 
 ```bash

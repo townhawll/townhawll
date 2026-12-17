@@ -94,6 +94,7 @@ function failure(code: SourceFailure["code"]) {
 
 export async function validateSourceImage(
   input: Uint8Array,
+  pixelLimit = maxSourcePixels,
 ): Promise<ValidatedSource | { ok: false; failure: SourceFailure }> {
   if (input.byteLength === 0) return failure("EMPTY_INPUT");
   if (input.byteLength > maxSourceBytes) return failure("BYTE_LIMIT_EXCEEDED");
@@ -115,8 +116,7 @@ export async function validateSourceImage(
     const { width, height, orientation, pages } = metadata;
     if (metadata.format !== format || !width || !height)
       return failure("INVALID_IMAGE");
-    if (width * height > maxSourcePixels)
-      return failure("PIXEL_LIMIT_EXCEEDED");
+    if (width * height > pixelLimit) return failure("PIXEL_LIMIT_EXCEEDED");
     if (
       (pages ?? 1) > 1 ||
       (format !== "png" && hasMultipleImages(bytes, format))
@@ -125,7 +125,7 @@ export async function validateSourceImage(
 
     const { data, info } = await sharp(bytes, {
       failOn: "warning",
-      limitInputPixels: maxSourcePixels,
+      limitInputPixels: pixelLimit,
     })
       .autoOrient()
       .toColourspace("srgb")

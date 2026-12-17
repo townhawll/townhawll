@@ -24,7 +24,13 @@ export function createEditorialHandler(
     | "replaceMedia"
     | "rollbackMedia"
     | "retryMedia"
-  >,
+  > &
+    Partial<
+      Pick<
+        ReturnType<typeof createEditorialService>,
+        "gameImport" | "gameChildren"
+      >
+    >,
 ) {
   return async function POST(request: Request) {
     const requestId = getOrCreateRequestId(request.headers),
@@ -73,6 +79,15 @@ export function createEditorialHandler(
         biographyReviews: draft.document.biographyReviews,
       });
       let data: unknown;
+      if (
+        value.action === "draftGameChildren" ||
+        value.action === "refreshDraftGameChildren"
+      ) {
+        if (!service.gameChildren)
+          throw new EditorialDraftError("INVALID_INPUT");
+        const gameChildren = await service.gameChildren(value, requestId);
+        return Response.json({ ok: true, data: gameChildren }, { headers });
+      }
       if (value.action === "mediaStatus") {
         const status = await service.mediaStatus(value.id, requestId);
         return Response.json({ ok: true, data: status }, { headers });
@@ -85,7 +100,17 @@ export function createEditorialHandler(
         );
         return Response.json({ ok: true, data: history }, { headers });
       }
-      if (value.action === "retryMedia")
+      if (
+        value.action === "gameImportPlan" ||
+        value.action === "classifyGame" ||
+        value.action === "saveGameChild" ||
+        value.action === "reviewGameChild" ||
+        value.action === "submitGameChild" ||
+        value.action === "discardGameChild"
+      ) {
+        if (!service.gameImport) throw new EditorialDraftError("INVALID_INPUT");
+        data = await service.gameImport(value, requestId);
+      } else if (value.action === "retryMedia")
         data = await service.retryMedia(value.id, value.operationId, requestId);
       else if (value.action === "replaceMedia")
         data = await service.replaceMedia(value, requestId);
@@ -144,6 +169,12 @@ export function createEditorialHandler(
                         "IMPORTED",
                         "IMPORT_DUPLICATE",
                         "IMPORT_RELATION_CONFLICT",
+                        "GAME_CLASSIFICATION_REQUIRED",
+                        "GAME_BUNDLE_UNSUPPORTED",
+                        "GAME_MOD_UNSUPPORTED",
+                        "GAME_PARENT_REQUIRED",
+                        "GAME_CHILD_INVALID",
+                        "GAME_CHILD_REFERENCE_INVALID",
                         "FRANCHISE_NAME_EXISTS",
                         "MEDIA_RETRY_UNAVAILABLE",
                         "MEDIA_SELECTION_CONFLICT",

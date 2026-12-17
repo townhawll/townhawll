@@ -8,6 +8,7 @@ import {
   acceptedEditorialSubmission,
   editorialField,
   missing,
+  values,
   editorialRequirements,
   editorialIssueStep,
   editorialContentChanged,
@@ -316,7 +317,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "allows saving an unfinished %s but requires an explicit anime decision at final review",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       expect(validateEditorialEdits(document, document.edits)).toEqual(
         document.edits,
       );
@@ -349,7 +353,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "requires an explicit %s editorial choice regardless of provider metadata",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const provenance = document.source.title.mappings[0]!;
       const genreIdentity =
         type === "GAME"
@@ -481,7 +488,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES"] as const)(
     "retains normalized %s country codes through save parsing and accepted handoff",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const source = document.source.title.mappings[0]!;
       const original = structuredClone(document.source);
       for (const { codes, expected } of [
@@ -536,7 +546,10 @@ describe("editorial documents", () => {
     },
   );
   it("normalizes and deduplicates manual audio selections without evidence, including legacy game drafts", () => {
-    const document = initialEditorialDocument(handoff("GAME"));
+    const candidateHandoff = handoff("GAME");
+    if (candidateHandoff.candidate.title.type === "GAME")
+      candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+    const document = initialEditorialDocument(candidateHandoff);
     const source = document.source.title.mappings[0]!;
     document.edits = validateEditorialEdits(document, {
       ...document.edits,
@@ -591,7 +604,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES"] as const)(
     "allows %s audio-language edits without an evidence URL and retains them through draft serialization",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       const source = document.source.title.mappings[0]!;
       const original = structuredClone(document.source);
       for (const codes of [["hi"], ["ta", "te"], []]) {
@@ -892,7 +908,10 @@ describe("editorial documents", () => {
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
     "initializes %s without pretending recommendations are accepted",
     (type) => {
-      const document = initialEditorialDocument(handoff(type));
+      const candidateHandoff = handoff(type);
+      if (candidateHandoff.candidate.title.type === "GAME")
+        candidateHandoff.candidate.title.metadata.gameType = "MAIN_GAME";
+      const document = initialEditorialDocument(candidateHandoff);
       expect(document.source.title.type).toBe(type);
       expect(document.edits.canonical.title).toBeTruthy();
       expect(document.edits.selectedMedia).toEqual([]);
@@ -1059,5 +1078,142 @@ describe("editorial documents", () => {
       isAnime: editorialField(false, provenance),
     };
     expect(reviewEditorialDocument(document, clear).ready).toBe(true);
+  });
+
+  it("excludes unwanted series seasons from materialization, poster selection, and submission while preserving original season numbers", () => {
+    const document = initialEditorialDocument(handoff("SERIES"));
+    const provenance = document.source.title.mappings[0]!;
+    const season0 = {
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "100",
+      },
+      seriesIdentity: document.source.title.identity,
+      seasonNumber: 0,
+      name: "Specials",
+      overview: missing,
+      airDate: missing,
+      episodeCount: editorialField(4, provenance),
+      averageEpisodeRuntime: missing,
+      media: editorialField(
+        [
+          {
+            provenance,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "100",
+              },
+            },
+            purpose: "POSTER" as const,
+            sourceType: "POSTER" as const,
+            providerAssetId: "100",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s0.jpg",
+            width: 500,
+            height: 750,
+            aspectRatio: 0.67,
+            languageCode: null,
+            rankHint: null,
+          },
+        ],
+        provenance,
+      ),
+      provenance,
+    };
+    const season1 = {
+      ...season0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "101",
+      },
+      seasonNumber: 1,
+      name: "Season 1",
+      media: editorialField(
+        [
+          {
+            ...values(season0.media)[0]!,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "101",
+              },
+            },
+            providerAssetId: "101",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s1.jpg",
+          },
+        ],
+        provenance,
+      ),
+    };
+    const season2 = {
+      ...season0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "102",
+      },
+      seasonNumber: 2,
+      name: "Season 2",
+      media: editorialField(
+        [
+          {
+            ...values(season0.media)[0]!,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "102",
+              },
+            },
+            providerAssetId: "102",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s2.jpg",
+          },
+        ],
+        provenance,
+      ),
+    };
+    document.source.seasons = editorialField(
+      [season0, season1, season2],
+      provenance,
+    );
+
+    const excludedEdits = validateEditorialEdits(document, {
+      ...document.edits,
+      excludedSeasons: [season0.identity],
+    });
+    const materialized = materializeEditorial({
+      ...document,
+      edits: excludedEdits,
+    });
+    expect(values(materialized.seasons).map((s) => s.seasonNumber)).toEqual([
+      1, 2,
+    ]);
+    expect(
+      editorialMediaOptions(document.source, new Set(["TMDB:season:100"])).some(
+        (option) => option.image.owner.identity.id === "100",
+      ),
+    ).toBe(false);
+
+    // Reject unknown season identities and non-SERIES exclusions
+    expect(() =>
+      validateEditorialEdits(document, {
+        ...document.edits,
+        excludedSeasons: [{ provider: "TMDB", entity: "season", id: "999" }],
+      }),
+    ).toThrow();
+    const movieDoc = initialEditorialDocument(handoff("MOVIE"));
+    expect(() =>
+      validateEditorialEdits(movieDoc, {
+        ...movieDoc.edits,
+        excludedSeasons: [season0.identity],
+      }),
+    ).toThrow();
   });
 });

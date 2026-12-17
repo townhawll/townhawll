@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import { PERMISSION } from "@townhawll/auth/permissions";
 import { parseCatalogueFilters } from "@townhawll/content/catalogue-library";
 import { catalogueAdmin } from "@townhawll/content/catalogue-admin";
@@ -44,7 +45,11 @@ export default async function CataloguePage({
           </Link>
         )}
       </div>
-      <form className="grid items-end gap-3 rounded-lg border border-border-default bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Form
+        action={path}
+        key={JSON.stringify(filters)}
+        className="grid items-end gap-3 rounded-lg border border-border-default bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <label className="grid gap-1.5 text-sm sm:col-span-2">
           Search titles
           <Input
@@ -142,7 +147,7 @@ export default async function CataloguePage({
             Clear
           </Link>
         </div>
-      </form>
+      </Form>
       <div className="overflow-auto rounded-lg border border-border-default">
         <table className="w-full min-w-[36rem] text-left text-sm">
           <thead className="border-b border-border-default bg-surface-1 text-foreground-secondary">

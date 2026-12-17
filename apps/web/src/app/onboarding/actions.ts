@@ -1,6 +1,7 @@
 "use server";
 
 import * as Sentry from "@sentry/nextjs";
+import { getOnboardedDestination } from "@townhawll/auth/onboarding";
 import {
   onboardingFocusSchema,
   onboardingProfileSchema,
@@ -9,7 +10,6 @@ import {
   completeOnboarding,
   saveOnboardingProfile,
 } from "@townhawll/profile/repository";
-import { getContentFocusDestination } from "@townhawll/profile/onboarding";
 import {
   createLogger,
   getOrCreateRequestId,
@@ -53,7 +53,10 @@ export async function saveOnboardingProfileAction(
   previousState: OnboardingProfileActionState,
   formData: FormData,
 ): Promise<OnboardingProfileActionState> {
-  const user = await requireCurrentVerifiedUser("/onboarding");
+  const destination = getOnboardedDestination(
+    getString(formData, "callbackUrl"),
+  );
+  const user = await requireCurrentVerifiedUser(destination);
   const values = {
     username: getString(formData, "username"),
     displayName: getString(formData, "displayName"),
@@ -86,7 +89,7 @@ export async function saveOnboardingProfileAction(
       version: previousState.version,
     };
   }
-  if (result === "already_completed") redirect("/settings/profile");
+  if (result === "already_completed") redirect(destination);
   return {
     saved: true,
     values: parsed.data,
@@ -98,7 +101,10 @@ export async function completeOnboardingAction(
   _previousState: OnboardingFocusActionState,
   formData: FormData,
 ): Promise<OnboardingFocusActionState> {
-  const user = await requireCurrentVerifiedUser("/onboarding");
+  const destination = getOnboardedDestination(
+    getString(formData, "callbackUrl"),
+  );
+  const user = await requireCurrentVerifiedUser(destination);
   const parsed = onboardingFocusSchema.safeParse({
     contentFocus: formData.get("contentFocus"),
   });
@@ -121,11 +127,5 @@ export async function completeOnboardingAction(
       error: "Save your profile before choosing your TownHawll.",
     };
   }
-  if (result === "already_completed") redirect("/settings/profile");
-
-  const intendedDestination = getContentFocusDestination(
-    parsed.data.contentFocus,
-  );
-  // Games and Screen landing pages arrive in later build steps.
-  redirect(intendedDestination === "/" ? intendedDestination : "/");
+  redirect(destination);
 }

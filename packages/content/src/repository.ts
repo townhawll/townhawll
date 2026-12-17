@@ -1,7 +1,11 @@
 import { appendAuditEvent } from "@townhawll/audit/server";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { Prisma } from "@townhawll/db";
-import { providerMappingKey } from "@townhawll/integrations/identity";
+import { lookupCatalogueProviderMappings } from "./provider-identity-repository.ts";
+import type {
+  GameChildDestination,
+  GameChildReference,
+} from "./game-child-contracts.ts";
 
 import {
   transitionInputSchema,
@@ -49,17 +53,69 @@ export async function checkCatalogueDuplicates(
   const mappings = [
     ...input.candidate.title.mappings.map((mapping) => mapping.identity),
     ...(input.gameSupplement ? [input.gameSupplement.identity] : []),
-  ].map(providerMappingKey);
-  const exactMappings = await transaction.titleProviderMapping.findMany({
-    where: { OR: mappings },
+  ];
+  const childParent = { select: { title: { select: titleSelect } } };
+  const childSelect = {
     select: {
+      id: true,
+      name: true,
+      deletedAt: true,
+      publicationStatus: true,
+      parentGame: childParent,
+    },
+  };
+  const exactMappings = await lookupCatalogueProviderMappings(
+    transaction,
+    mappings,
+    {
       provider: true,
       providerId: true,
       title: { select: titleSelect },
+      gameVersion: childSelect,
+      gameEdition: childSelect,
+      gameAddOn: childSelect,
     },
-    orderBy: [{ provider: "asc" }, { providerId: "asc" }],
-  });
-  const exactIds = new Set(exactMappings.map((mapping) => mapping.title.id));
+  );
+  const exact = new Map<string, DuplicateCheckResult["exact"][number]>();
+  for (const mapping of exactMappings) {
+    // Existing duplicate consumers link to the canonical parent. A claim on a
+    // child still blocks reuse of that exact identity for a new Title.
+    const title =
+      mapping.title ??
+      mapping.gameVersion?.parentGame.title ??
+      mapping.gameEdition?.parentGame.title ??
+      mapping.gameAddOn?.parentGame.title;
+    if (!title) continue;
+    const evidence = {
+      kind: "PROVIDER_MAPPING" as const,
+      value: `${mapping.provider}:${mapping.providerId}`,
+    };
+    const match = exact.get(title.id) ?? {
+      titleId: title.id,
+      title: title.title,
+      type: title.type,
+      deleted: title.deletedAt !== null,
+      publicationStatus: title.publicationStatus,
+      evidence: [],
+    };
+    match.evidence.push(evidence);
+    const child =
+      mapping.gameVersion ?? mapping.gameEdition ?? mapping.gameAddOn;
+    if (child && !match.children?.some(({ id }) => id === child.id)) {
+      (match.children ??= []).push({
+        id: child.id,
+        name: child.name,
+        publicationStatus: child.publicationStatus,
+        deleted: child.deletedAt !== null,
+        destination: mapping.gameVersion
+          ? "GAME_VERSION"
+          : mapping.gameEdition
+            ? "GAME_EDITION"
+            : "GAME_ADD_ON",
+      });
+    }
+    exact.set(title.id, match);
+  }
   const names = importNames(input),
     bounded = names.slice(0, 100);
   const matches = await transaction.$queryRaw<{ id: string }[]>`
@@ -77,28 +133,9 @@ export async function checkCatalogueDuplicates(
       })
     : [];
   return {
-    exact: [
-      ...new Map(
-        exactMappings.map((mapping) => [
-          mapping.title.id,
-          {
-            titleId: mapping.title.id,
-            title: mapping.title.title,
-            type: mapping.title.type,
-            deleted: mapping.title.deletedAt !== null,
-            publicationStatus: mapping.title.publicationStatus,
-            evidence: [
-              {
-                kind: "PROVIDER_MAPPING" as const,
-                value: `${mapping.provider}:${mapping.providerId}`,
-              },
-            ],
-          },
-        ]),
-      ).values(),
-    ],
+    exact: [...exact.values()],
     possible: possibleDuplicateMatches(input, rows).filter(
-      (row) => !exactIds.has(row.titleId),
+      (row) => !exact.has(row.titleId),
     ),
     truncated: names.length > 100 || matches.length > 100,
   };
@@ -111,18 +148,41 @@ export async function createImportOperation(
   idempotencyKey: string,
   requestId: string,
 ) {
-  requireImportCreation(staff);
   const identity = input.candidate.title.identity;
-  const operation = await tx.catalogueImportOperation.create({
-    data: {
-      actorId: staff.userId,
-      idempotencyKey,
+  return createCatalogueImportRecord(
+    tx,
+    staff,
+    {
       provider: identity.provider,
       providerEntity: identity.entity,
       providerExternalId: identity.id,
       titleType: input.canonical.type,
       requestHash: importRequestHash(input),
+      idempotencyKey,
     },
+    requestId,
+  );
+}
+
+export async function createCatalogueImportRecord(
+  tx: Transaction,
+  staff: StaffContext,
+  input: Pick<
+    Prisma.CatalogueImportOperationUncheckedCreateInput,
+    | "provider"
+    | "providerEntity"
+    | "providerExternalId"
+    | "titleType"
+    | "requestHash"
+    | "idempotencyKey"
+    | "destination"
+    | "parentTitleId"
+  >,
+  requestId: string,
+) {
+  requireImportCreation(staff);
+  const operation = await tx.catalogueImportOperation.create({
+    data: { ...input, actorId: staff.userId },
   });
   await appendAuditEvent(tx, {
     actorId: staff.userId,
@@ -219,6 +279,7 @@ export async function transitionImportOperation(
   staff: StaffContext,
   input: ImportTransitionInput,
   requestId: string,
+  child?: { destination: GameChildDestination; result?: GameChildReference },
 ) {
   requireImportInspection(staff);
   const parsed = transitionInputSchema.safeParse(input);
@@ -229,16 +290,21 @@ export async function transitionImportOperation(
   });
   if (!current) throw new CatalogueImportError("NOT_FOUND");
   requireImportTransition(staff, current, input);
+  if (current.destination !== (child?.destination ?? "TITLE"))
+    throw new CatalogueImportError("INVALID_TRANSITION");
   if (current.version !== input.expectedVersion)
     throw new CatalogueImportError("CONCURRENT_MODIFICATION");
-  assertImportTransition(current.status, input);
+  assertImportTransition(current.status, input, Boolean(child?.result));
   if (
     current.status === "FAILED" &&
     input.status === "PENDING" &&
     !current.failureRetryable
   )
     throw new CatalogueImportError("INVALID_TRANSITION");
-  if (input.status === "SUCCEEDED") {
+  if (input.status === "SUCCEEDED" && child) {
+    if (input.resultTitleId || child.result?.destination !== child.destination)
+      throw new CatalogueImportError("INVALID_TRANSITION");
+  } else if (input.status === "SUCCEEDED") {
     if (!input.resultTitleId)
       throw new CatalogueImportError("INVALID_TRANSITION");
     const target = await tx.title.findUnique({
@@ -282,6 +348,15 @@ export async function transitionImportOperation(
         ? now
         : null,
       resultTitleId: input.resultTitleId ?? null,
+      ...(child?.result?.destination === "GAME_VERSION" && {
+        resultGameVersionId: child.result.id,
+      }),
+      ...(child?.result?.destination === "GAME_EDITION" && {
+        resultGameEditionId: child.result.id,
+      }),
+      ...(child?.result?.destination === "GAME_ADD_ON" && {
+        resultGameAddOnId: child.result.id,
+      }),
       failureCode: input.failureCode ?? null,
       failureRetryable:
         input.failureCode === "PROVIDER_UNAVAILABLE" ||
@@ -308,6 +383,13 @@ export async function transitionImportOperation(
         before: current.resultTitleId,
         after: input.resultTitleId ?? null,
       },
+      ...(child?.result && {
+        gameImport: {
+          destination: child.destination,
+          parentTitleId: current.parentTitleId,
+          resultId: child.result.id,
+        },
+      }),
       failureCode: {
         before: current.failureCode,
         after: input.failureCode ?? null,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, ImageUploader, Input, Label } from "@townhawll/ui";
+import { Check, Film, Gamepad2, Layers } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import { SubmitButton } from "../(auth)/_components/submit-button";
@@ -30,10 +31,12 @@ function FieldError({ errors }: Readonly<{ errors: string[] | undefined }>) {
 
 export function OnboardingForm({
   avatarUrl,
+  callbackUrl,
   initialStep,
   initialValues,
 }: Readonly<{
   avatarUrl: string | null;
+  callbackUrl: string;
   initialStep: 1 | 2;
   initialValues: {
     username: string;
@@ -83,6 +86,7 @@ export function OnboardingForm({
             Choose the name people will see on TownHawll.
           </p>
           <form action={profileAction} className="mt-6 grid gap-5" noValidate>
+            <input name="callbackUrl" type="hidden" value={callbackUrl} />
             <div className="grid gap-2">
               <Label htmlFor="username">Username</Label>
               <Input
@@ -157,31 +161,57 @@ export function OnboardingForm({
             way.
           </p>
           <form action={focusAction} className="mt-6 grid gap-5" noValidate>
+            <input name="callbackUrl" type="hidden" value={callbackUrl} />
             <fieldset aria-describedby="focus-error" className="grid gap-3">
               <legend className="mb-3 text-sm font-medium text-foreground">
                 Content focus
               </legend>
-              {focusOptions.map((option) => (
-                <label
-                  className="flex cursor-pointer items-center gap-3 rounded-md border border-border-default bg-surface-1 p-3 text-sm hover:border-border-strong has-[:checked]:border-accent has-[:checked]:bg-accent-muted"
-                  key={option.value}
-                >
-                  <input
-                    className="size-4 shrink-0 accent-accent"
-                    defaultChecked={initialValues.contentFocus === option.value}
-                    name="contentFocus"
-                    required
-                    type="radio"
-                    value={option.value}
-                  />
-                  <span>
-                    <span className="block font-medium">{option.label}</span>
-                    <span className="block text-xs text-foreground-secondary">
-                      {option.description}
+              {focusOptions.map((option) => {
+                const Icon =
+                  option.value === "GAMES"
+                    ? Gamepad2
+                    : option.value === "SCREEN"
+                      ? Film
+                      : Layers;
+
+                return (
+                  <label
+                    className="group relative flex cursor-pointer items-center gap-3 rounded-lg border border-border-default bg-surface-1 p-3.5 text-sm transition-colors duration-fast hover:border-border-strong has-[:checked]:border-foreground/50 has-[:checked]:bg-surface-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-foreground/30"
+                    key={option.value}
+                  >
+                    <input
+                      className="peer sr-only"
+                      defaultChecked={
+                        initialValues.contentFocus === option.value
+                      }
+                      name="contentFocus"
+                      required
+                      type="radio"
+                      value={option.value}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="grid size-8 shrink-0 place-items-center rounded-md border border-border-subtle bg-surface-2 text-foreground-muted transition-colors peer-checked:border-border-strong peer-checked:bg-surface-3 peer-checked:text-foreground"
+                    >
+                      <Icon className="size-4" />
                     </span>
-                  </span>
-                </label>
-              ))}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-foreground">
+                        {option.label}
+                      </span>
+                      <span className="block text-xs text-foreground-secondary">
+                        {option.description}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="grid size-4 shrink-0 place-items-center rounded-full border border-border-strong bg-transparent text-background transition-colors peer-checked:border-foreground peer-checked:bg-foreground"
+                    >
+                      <Check className="size-2.5 opacity-0 transition-opacity group-has-[:checked]:opacity-100" />
+                    </span>
+                  </label>
+                );
+              })}
               <div id="focus-error">
                 <FieldError errors={focusState.fields?.contentFocus} />
               </div>

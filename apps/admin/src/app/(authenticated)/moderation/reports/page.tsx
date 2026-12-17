@@ -1,6 +1,7 @@
 import { PERMISSION } from "@townhawll/auth/permissions";
 import { moderationAdmin } from "@townhawll/content/moderation-admin";
 import { Button, Input } from "@townhawll/ui";
+import Form from "next/form";
 import Link from "next/link";
 
 import { FilterSelect } from "@/components/filter-select";
@@ -63,8 +64,9 @@ export default async function ReportsPage({
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
       </header>
-      <form
+      <Form
         action={reportsPath}
+        key={JSON.stringify(query)}
         className="grid items-end gap-3 rounded-lg border border-border-default bg-surface-1 p-4 sm:grid-cols-2 xl:grid-cols-4"
       >
         <label className="grid gap-1.5 text-sm">
@@ -128,7 +130,7 @@ export default async function ReportsPage({
             Clear
           </Link>
         </div>
-      </form>
+      </Form>
       {invalidRange && (
         <p role="alert" className="text-sm text-danger">
           The end date must be on or after the start date.

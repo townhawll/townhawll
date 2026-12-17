@@ -343,7 +343,7 @@ describe.skipIf(!enabled)("public discovery", () => {
           type: franchise.type,
           titleCount: 2,
           kinds: ["GAME", "MOVIE"],
-          artworkUrl: `https://media.example.test/${objectKey}`,
+          artworkUrl: null,
         },
       ]);
     } finally {

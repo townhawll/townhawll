@@ -13,6 +13,7 @@ import { bootstrapSnapshot } from "../../../../../packages/content/src/taxonomy/
 import type { EditorialAiControls } from "./use-editorial-ai";
 import { useEditorialAi } from "./use-editorial-ai";
 import { EditorialWizard } from "./editorial-wizard";
+import { reconcileGenreReviewEdits } from "./genre-review-edits";
 import type {
   EditorialDraft,
   EditorialEdits,
@@ -98,6 +99,488 @@ async function click(text: string) {
     await Promise.resolve();
   });
 }
+function goToClassification() {
+  container
+    .querySelector<HTMLButtonElement>(
+      '[aria-label="3. Taxonomy & Classification"]',
+    )!
+    .click();
+}
+
+function setOriginalTitle(value: string) {
+  const input = [...container.querySelectorAll("label")].find(
+    (node) => node.textContent?.trim() === "Original title",
+  )?.control;
+  if (!(input instanceof HTMLInputElement))
+    throw new Error("Missing original title field.");
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+async function mountGenreWizard({
+  step = 3,
+  failWith,
+  failOnce = false,
+  waitForDecision,
+  stale = false,
+  secondGenre = false,
+}: {
+  step?: number;
+  failWith?: "revision" | "superseded" | "network" | "receipt";
+  failOnce?: boolean;
+  waitForDecision?: Promise<void>;
+  stale?: boolean;
+  secondGenre?: boolean;
+} = {}) {
+  const document = data();
+  const proposal = controls().state!;
+  if (secondGenre)
+    proposal.proposal?.genres.suggestions.push({
+      id: "genres:comedy",
+      rationale: "Separate suggestion.",
+      evidenceIds: ["TMDB:movie:123:overview"],
+    });
+  const initial: EditorialDraft = {
+    id: crypto.randomUUID(),
+    creatorId: "editor",
+    revision: 4,
+    currentStep: step,
+    status: "WORKING",
+    document,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  let state = stale
+    ? { ...proposal, stale: true, actionable: false }
+    : proposal;
+  let saved = document.edits;
+  let revision = initial.revision;
+  let currentStep = initial.currentStep;
+  let nextFailure = failWith;
+  const mutations: {
+    action: string;
+    revision: number;
+    edits?: EditorialEdits;
+  }[] = [];
+  const mockFetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+    if (typeof init?.body !== "string") throw new Error("Missing request.");
+    const request = JSON.parse(init.body) as {
+      action: string;
+      revision: number;
+      currentStep?: number;
+      decision: "ACCEPTED" | "REJECTED";
+      genreId?: `genres:${string}`;
+      edits?: EditorialEdits;
+    };
+    if (request.action === "status")
+      return Response.json({ ok: true, data: { state } });
+    if (request.action === "mediaStatus")
+      return Response.json({ ok: true, data: null });
+    mutations.push(request);
+    if (request.action === "decide") {
+      await waitForDecision;
+      const failure = nextFailure;
+      if (failOnce) nextFailure = undefined;
+      if (failure === "network") throw new Error("Network interrupted.");
+      if (failure === "receipt")
+        return Response.json({
+          ok: true,
+          data: {
+            state,
+            draft: {
+              id: initial.id,
+              revision: initial.revision,
+              edits: saved,
+            },
+          },
+        });
+      if (failure) {
+        if (failure === "superseded")
+          state = { ...state, operationId: crypto.randomUUID() };
+        return Response.json({ ok: false, code: "CONFLICT" }, { status: 409 });
+      }
+      revision += 1;
+      const genreId = request.genreId ?? "genres:drama";
+      const prior = saved.aiReviews?.find(
+        (review) => review.operationId === proposal.operationId,
+      );
+      saved = {
+        ...saved,
+        ...(request.decision === "ACCEPTED" && {
+          canonicalTaxonomy: {
+            genreIds: [...(saved.canonicalTaxonomy?.genreIds ?? []), genreId],
+            keywordIds: [],
+            keywordEvidence: [],
+          },
+        }),
+        aiReviews: [
+          {
+            operationId: proposal.operationId,
+            revision,
+            overview: null,
+            genres: [
+              ...(prior?.genres ?? []),
+              { id: genreId, decision: request.decision },
+            ],
+            keywords: [],
+          },
+        ],
+      };
+    } else if (request.action === "save" && request.edits) {
+      revision += 1;
+      saved = request.edits;
+      currentStep = request.currentStep ?? currentStep;
+    } else if (request.action === "review") {
+      revision += 1;
+      return Response.json({
+        ok: true,
+        data: {
+          draft: {
+            id: initial.id,
+            revision,
+            currentStep: 7,
+            status: "READY",
+            updatedAt: initial.updatedAt,
+            edits: saved,
+          },
+          review: {
+            ready: true,
+            errors: [],
+            warnings: [],
+            missing: [],
+            duplicates: { exact: [], possible: [], truncated: false },
+            duplicateFingerprint: "checked",
+          },
+        },
+      });
+    } else if (request.action === "submit") {
+      return Response.json({
+        ok: true,
+        data: {
+          id: "title-id",
+          title: "Imported title",
+          slug: "imported-title",
+        },
+      });
+    } else {
+      throw new Error("Unexpected request.");
+    }
+    const receipt = {
+      id: initial.id,
+      revision,
+      currentStep,
+      status: "WORKING",
+      updatedAt: initial.updatedAt,
+      edits: saved,
+    };
+    return Response.json({
+      ok: true,
+      data:
+        url === "/api/content/enrichment" ? { state, draft: receipt } : receipt,
+    });
+  });
+  vi.stubGlobal("fetch", mockFetch);
+  await update(() =>
+    root.render(
+      <EditorialWizard initial={initial} initialTaxonomy={bootstrapSnapshot} />,
+    ),
+  );
+  return { mutations, savedEdits: () => saved };
+}
+
+describe("AI genre decisions in the draft wizard", () => {
+  it.each([
+    ["Add", "ACCEPTED", "Selected"],
+    ["Reject", "REJECTED", "Rejected"],
+  ] as const)(
+    "saves %s immediately on a clean draft",
+    async (button, decision, label) => {
+      const { mutations } = await mountGenreWizard();
+      await click(button);
+      expect(mutations).toEqual([
+        expect.objectContaining({ action: "decide", revision: 4, decision }),
+      ]);
+      expect(container.textContent).toContain(label);
+      expect(container.textContent).not.toContain("Unsaved changes");
+    },
+  );
+
+  it.each([
+    ["Add", "ACCEPTED"],
+    ["Reject", "REJECTED"],
+  ] as const)(
+    "saves %s without saving a pending metadata edit",
+    async (button, decision) => {
+      const { mutations, savedEdits } = await mountGenreWizard({ step: 1 });
+      await update(() => setOriginalTitle("Local original title"));
+      await update(goToClassification);
+      await click(button);
+      expect(mutations.map(({ action }) => action)).toEqual(["decide"]);
+      expect(savedEdits().changes.title?.originalTitle).toBeUndefined();
+      expect(container.textContent).toContain("Unsaved changes");
+      await click("Save draft");
+      expect(mutations[1]).toMatchObject({
+        action: "save",
+        revision: 5,
+        edits: {
+          changes: {
+            title: { originalTitle: { value: "Local original title" } },
+          },
+          ...(decision === "ACCEPTED" && {
+            canonicalTaxonomy: { genreIds: ["genres:drama"] },
+          }),
+          aiReviews: [{ genres: [{ id: "genres:drama", decision }] }],
+        },
+      });
+    },
+  );
+
+  it("keeps the saved genre if local changes are discarded by leaving the page", async () => {
+    const { mutations, savedEdits } = await mountGenreWizard({ step: 1 });
+    await update(() => setOriginalTitle("Discard this title"));
+    await update(goToClassification);
+    await click("Add");
+    const link = container.querySelector<HTMLAnchorElement>("a[href]")!;
+    await update(() => link.click());
+    expect(
+      container
+        .querySelector('dialog[aria-labelledby="leave-title"]')
+        ?.hasAttribute("open"),
+    ).toBe(true);
+    await click("Leave Without Saving");
+    expect(mutations.map(({ action }) => action)).toEqual(["decide"]);
+    expect(savedEdits().canonicalTaxonomy?.genreIds).toEqual(["genres:drama"]);
+    expect(savedEdits().changes.title?.originalTitle).toBeUndefined();
+  });
+
+  it("blocks AI review while the anime classification is unsaved", async () => {
+    const { mutations } = await mountGenreWizard({ step: 1 });
+    await update(() =>
+      container
+        .querySelector<HTMLInputElement>('input[type="radio"][value="false"]')!
+        .click(),
+    );
+    await update(goToClassification);
+    expect(container.textContent).toContain(
+      "Save the anime classification change",
+    );
+    await click("Add");
+    await click("Reject");
+    expect(mutations).toEqual([]);
+  });
+
+  it("blocks AI review while manual genres are unsaved", async () => {
+    const { mutations } = await mountGenreWizard();
+    const manualAdd = [...container.querySelectorAll("button")].find(
+      (button) =>
+        button.textContent?.trim() === "Add" &&
+        !button.closest("div")?.textContent?.includes("Reject"),
+    )!;
+    await update(() => manualAdd.click());
+    expect(container.textContent).toContain("Save the manual genre changes");
+    await click("Reject");
+    expect(mutations).toEqual([]);
+  });
+
+  it("does not send a decision for a stale proposal", async () => {
+    const { mutations } = await mountGenreWizard({ stale: true });
+    expect(container.textContent).toContain("older draft or taxonomy");
+    await click("Add");
+    await click("Reject");
+    expect(mutations).toEqual([]);
+  });
+
+  it.each(["revision", "superseded", "network"] as const)(
+    "preserves local changes after a %s failure without retrying",
+    async (failWith) => {
+      const { mutations } = await mountGenreWizard({ step: 1, failWith });
+      await update(() => setOriginalTitle("Keep my local edit"));
+      await update(goToClassification);
+      await click("Add");
+      expect(mutations.map(({ action }) => action)).toEqual(["decide"]);
+      expect(container.textContent).toContain(
+        failWith === "network"
+          ? "Network interrupted."
+          : "Your unsaved edits are still here.",
+      );
+      expect(container.textContent).toContain("Unsaved changes");
+      await click("Back");
+      await click("Back");
+      expect(
+        [...container.querySelectorAll("input")].some(
+          ({ value }) => value === "Keep my local edit",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it("serializes decisions, saves and catalogue submission", async () => {
+    let release: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { mutations } = await mountGenreWizard({
+      waitForDecision: wait,
+    });
+    const buttons = [...container.querySelectorAll("button")];
+    await update(() => {
+      for (const label of ["Add", "Reject", "Save draft"])
+        buttons.find((button) => button.textContent === label)!.click();
+    });
+    expect(mutations.map(({ action }) => action)).toEqual(["decide"]);
+    expect(container.textContent).toContain("Saving genre decision…");
+    const reviewStep = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="7. Final Review"]',
+    )!;
+    await update(() => reviewStep.click());
+    const check = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Check draft"),
+    );
+    expect(check?.disabled).toBe(true);
+    await update(() => check?.click());
+    expect(mutations.map(({ action }) => action)).toEqual(["decide"]);
+    await update(() =>
+      container.querySelector<HTMLAnchorElement>("a[href]")!.click(),
+    );
+    expect(container.querySelector("dialog[open]")?.textContent).toContain(
+      "Draft request in progress",
+    );
+    await click("Keep Editing");
+    await update(goToClassification);
+    await click("Back");
+    await click("Back");
+    await update(() => setOriginalTitle("Edited during AI review"));
+    await update(() => reviewStep.click());
+    await update(release);
+    await click("Save draft");
+    expect(mutations[1]).toMatchObject({
+      action: "save",
+      revision: 5,
+      edits: {
+        changes: {
+          title: { originalTitle: { value: "Edited during AI review" } },
+        },
+      },
+    });
+    await click("Check draft");
+    await click("Save to catalogue");
+    expect(mutations.slice(-2)).toMatchObject([
+      { action: "review", revision: 6 },
+      { action: "submit", revision: 7 },
+    ]);
+  });
+
+  it.each(["network", "receipt"] as const)(
+    "retries after %s without advancing the local revision early",
+    async (failWith) => {
+      const { mutations } = await mountGenreWizard({
+        failWith,
+        failOnce: true,
+      });
+      await click("Add");
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        failWith === "network" ? "Network interrupted." : "outdated draft",
+      );
+      await click("Reject");
+      expect(mutations).toMatchObject([
+        { action: "decide", revision: 4, decision: "ACCEPTED" },
+        { action: "decide", revision: 4, decision: "REJECTED" },
+      ]);
+      await click("Save draft");
+      expect(mutations[2]).toMatchObject({ action: "save", revision: 5 });
+    },
+  );
+
+  it("preserves manual keyword and overview edits alongside an AI receipt", () => {
+    const document = data();
+    const before = document.edits;
+    const source = document.source.title.mappings[0]!;
+    const localOverview = editorialField("Local overview", source);
+    const local: EditorialEdits = {
+      ...before,
+      changes: { title: { overview: localOverview } },
+      canonicalTaxonomy: {
+        genreIds: [],
+        keywordIds: ["keywords:adventure"],
+        keywordEvidence: [],
+      },
+    };
+    const receipt: EditorialEdits = {
+      ...before,
+      changes: { title: { overview: editorialField("AI overview", source) } },
+      overviewSelection: { source: "AI", operationId: crypto.randomUUID() },
+      canonicalTaxonomy: {
+        genreIds: [],
+        keywordIds: ["keywords:magic"],
+        keywordEvidence: [],
+      },
+    };
+    expect(reconcileGenreReviewEdits(before, local, receipt)).toMatchObject({
+      changes: { title: { overview: localOverview } },
+      overviewSelection: { source: "CUSTOM", operationId: null },
+      canonicalTaxonomy: {
+        keywordIds: ["keywords:magic", "keywords:adventure"],
+      },
+    });
+  });
+
+  it("accepts and rejects different suggestions using each confirmed revision", async () => {
+    const { mutations, savedEdits } = await mountGenreWizard({
+      secondGenre: true,
+    });
+    await click("Add");
+    const other = [...container.querySelectorAll("p")].find(
+      (row) => row.textContent === "Separate suggestion.",
+    );
+    await update(() =>
+      other?.parentElement?.querySelectorAll("button")[1]?.click(),
+    );
+    expect(mutations).toMatchObject([
+      { action: "decide", revision: 4, decision: "ACCEPTED" },
+      { action: "decide", revision: 5, decision: "REJECTED" },
+    ]);
+    expect(savedEdits().aiReviews?.[0]?.genres).toEqual([
+      { id: "genres:drama", decision: "ACCEPTED" },
+      { id: "genres:comedy", decision: "REJECTED" },
+    ]);
+  });
+
+  it("reconciles nested and artwork edits made after the request starts", () => {
+    const document = data();
+    const before = document.edits;
+    const source = document.source.title.mappings[0]!;
+    const lateEdits: EditorialEdits = {
+      ...before,
+      selectedMedia: [{ key: "local-artwork", purpose: "POSTER" }],
+      changes: {
+        title: { originalTitle: editorialField("Late edit", source) },
+      },
+    };
+    const receipt: EditorialEdits = {
+      ...before,
+      canonicalTaxonomy: {
+        genreIds: ["genres:drama"],
+        keywordIds: [],
+        keywordEvidence: [],
+      },
+      changes: {
+        title: {
+          overview: editorialField("Normalized saved overview", source),
+        },
+      },
+    };
+    expect(reconcileGenreReviewEdits(before, lateEdits, receipt)).toEqual({
+      ...receipt,
+      selectedMedia: lateEdits.selectedMedia,
+      changes: {
+        title: { ...receipt.changes.title, ...lateEdits.changes.title },
+      },
+    });
+  });
+});
 describe("overview comparison interactions", () => {
   it("saves an unsaved anime choice before accepting the existing AI overview", async () => {
     const document = data(),

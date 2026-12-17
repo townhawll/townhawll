@@ -35,12 +35,14 @@ export default async function PersonPage({
           <ArtworkZoom
             src={person.imageUrl}
             label={`Portrait of ${person.name}`}
+            size="portrait"
           >
             <Avatar
               alt={`Portrait of ${person.name}`}
               fallback={person.name}
+              imageClassName="object-top"
               src={person.imageUrl}
-              className="size-24 rounded-full text-5xl sm:size-36 sm:text-7xl"
+              className="h-32 w-24 rounded-lg text-5xl ring-1 ring-white/10 sm:h-44 sm:w-32 sm:text-6xl"
             />
           </ArtworkZoom>
         </div>

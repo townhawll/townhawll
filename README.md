@@ -91,6 +91,14 @@ fails validation rather than silently using a different driver.
     pnpm format:check
     pnpm build
 
+Run `pnpm build` from the repository root. It loads the root `.env` when present
+before Turborepo evaluates build inputs. Environment variables set by CI or the
+hosting provider take precedence, so those environments can build with their
+injected configuration alone.
+
+Web and admin production builds use webpack to avoid a Turbopack PostCSS worker
+crash observed on Windows. Development still uses the default Next.js bundler.
+
 Use pnpm format to format supported repository files.
 
 `pnpm install` also initializes Husky Git hooks. Before each commit, lint-staged

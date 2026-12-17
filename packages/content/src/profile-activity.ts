@@ -100,7 +100,11 @@ async function reviewItems(
 ) {
   const ratings = rows.length
     ? await tx.rating.findMany({
-        where: { userId, titleId: { in: rows.map(({ title }) => title.id) } },
+        where: {
+          userId,
+          seasonKey: "",
+          titleId: { in: rows.map(({ title }) => title.id) },
+        },
         select: { titleId: true, category: true },
       })
     : [];
@@ -135,8 +139,12 @@ async function readActivity(
     ...(query.kind && { type: query.kind }),
   };
   const trackedCount = await tx.libraryEntry.count({ where: tracked });
-  const rated = await tx.rating.count({ where: visible });
-  const visibleReviews = { ...visible, moderationHiddenAt: null };
+  const rated = await tx.rating.count({ where: { ...visible, seasonKey: "" } });
+  const visibleReviews = {
+    ...visible,
+    seasonKey: "",
+    moderationHiddenAt: null,
+  };
   const written = await tx.review.count({ where: visibleReviews });
   const stats = { tracked: trackedCount, rated, reviews: written };
 
@@ -179,9 +187,12 @@ async function readActivity(
       const where = {
         userId,
         title: filteredTitle,
+        seasonKey: "",
         ...(query.category && { category: query.category }),
       } satisfies Prisma.RatingWhereInput;
-      const paging = paginate(await tx.rating.count({ where }), query.page);
+      const total =
+        query.kind || query.category ? await tx.rating.count({ where }) : rated;
+      const paging = paginate(total, query.page);
       const rows = await tx.rating.findMany({
         where,
         orderBy: [...recentTitleOrder],
@@ -230,7 +241,7 @@ async function readActivity(
         take: previewSize,
       });
       const ratingRows = await tx.rating.findMany({
-        where: visible,
+        where: { ...visible, seasonKey: "" },
         select: ratingSelect,
         orderBy: [...recentTitleOrder],
         take: previewSize,

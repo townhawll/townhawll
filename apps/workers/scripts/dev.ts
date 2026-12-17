@@ -8,7 +8,11 @@ import { aiRecoveryCron, mediaDispatchCron } from "../src/schedules.ts";
 
 const logger = createLogger("workers.dev");
 async function main() {
-  requireLocalDevelopmentDatabase(process.env);
+  const { mode } = requireLocalDevelopmentDatabase(process.env);
+  logger.info(
+    { event: "ai.dev.starting", mode },
+    `Starting Worker development runtime in ${mode} mode.`,
+  );
   const worker = await unstable_dev("src/index.ts", {
     config: "wrangler.jsonc",
     local: true,
@@ -61,10 +65,11 @@ async function main() {
     await stop();
   }
 }
-void main().catch(() => {
-  logger.error(
-    { event: "ai.dev.failed" },
-    "Local Worker could not start. Verify matching local database settings and apps/workers/.dev.vars.",
-  );
+void main().catch((error: unknown) => {
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : "Local Worker could not start. Verify database settings and apps/workers/.dev.vars.";
+  logger.error({ event: "ai.dev.failed" }, message);
   process.exitCode = 1;
 });

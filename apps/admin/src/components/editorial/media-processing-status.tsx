@@ -176,10 +176,12 @@ export function MediaProcessingStatus({
   request,
   allowProviderUrl = false,
   onPosterReady,
+  onPublish,
 }: {
   draftId: string;
   request: <T>(body: object) => Promise<T>;
   allowProviderUrl?: boolean;
+  onPublish?: (() => Promise<void>) | undefined;
   onPosterReady?:
     | ((ready: boolean, previewUrl: string | null, pending: boolean) => void)
     | undefined;
@@ -198,6 +200,9 @@ export function MediaProcessingStatus({
     rows: EditorialArtworkHistory;
   }>();
   const [waitingForHistory, setWaitingForHistory] = useState<string>();
+  const readyToPublish =
+    result?.posterReady === true &&
+    result.items.every((item) => item.state === "ACTIVE");
 
   useEffect(() => {
     let active = true;
@@ -288,6 +293,22 @@ export function MediaProcessingStatus({
       );
     } finally {
       setWaitingForHistory(undefined);
+    }
+  }
+
+  async function publish() {
+    if (!onPublish || !readyToPublish || working || error) return;
+    setWorking("publish");
+    try {
+      await onPublish();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The title could not be published.",
+      );
+    } finally {
+      setWorking(undefined);
     }
   }
 
@@ -631,6 +652,25 @@ export function MediaProcessingStatus({
           {...comparison}
           onClose={() => setComparison(undefined)}
         />
+      )}
+      {onPublish && result && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-4">
+          <EditorButton
+            type="button"
+            disabled={!readyToPublish || !!working || !!error}
+            onClick={() => {
+              if (window.confirm("Publish this title to the public catalogue?"))
+                void publish();
+            }}
+          >
+            {working === "publish" ? "Publishing…" : "Publish title"}
+          </EditorButton>
+          {!readyToPublish && (
+            <p className="text-sm text-foreground-muted">
+              All selected artwork must finish processing before publication.
+            </p>
+          )}
+        </div>
       )}
     </section>
   );

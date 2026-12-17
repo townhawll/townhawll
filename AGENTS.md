@@ -77,6 +77,11 @@ Keep transport/UI code thin. Shared business rules belong in shared server-side 
 - Cloudflare Worker runtimes.
 - Owns queue consumers, cron handlers, and background processing.
 
+`apps/media-processor`
+- Internal Node.js HTTP media processing service (`@townhawll/media-processor`).
+- Downloads provider source artwork, validates dimensions/formats, generates WebP variants (`CARD`, `MASTER`, `OPTIMIZED`) with `sharp`, uploads objects to R2 via `@townhawll/storage`, and activates, cleans up, or reconciles `MediaAssetVersion` / `MediaVariant` state in PostgreSQL.
+- Invoked by `apps/workers` via `/internal/media/*` endpoints; not exposed directly to browser code.
+
 Do not introduce microservices or duplicate domain logic between apps.
 
 ## Project Structure
@@ -85,32 +90,27 @@ Do not introduce microservices or duplicate domain logic between apps.
 apps/
 ├── web/
 ├── admin/
-└── workers/
+├── workers/
+└── media-processor/
 
 packages/
-├── database/
-├── auth/
-├── ui/
-├── config/
-├── validators/
-├── cache/
-├── queue/
-├── storage/
-├── email/
-├── notifications/
-├── content/
-├── reviews/
-├── collections/
-├── gamification/
-├── moderation/
-├── integrations/
-├── search/
 ├── ai/
+├── audit/
+├── auth/
+├── cache/
+├── config/
+├── content/
+├── db/
+├── email/
+├── eslint-config/
+├── integrations/
+├── notifications/
 ├── observability/
+├── profile/
+├── storage/
 ├── typescript-config/
-└── eslint-config/
+└── ui/
 
-tooling/
 docs/
 .github/
 ```
@@ -299,14 +299,20 @@ When fixing a meaningful bug, add a regression test when practical.
 
 ## Commands
 
-Use the actual repository scripts once bootstrap is complete. Expected root commands will generally be:
+Use the actual root scripts in `package.json`:
 
 ```bash
 pnpm dev
+pnpm dev:workers
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:e2e
 pnpm build
+pnpm format:check
+pnpm infra:up
+pnpm db:generate
+pnpm db:migrate
 ```
 
 Do not invent commands here that do not exist in `package.json`.

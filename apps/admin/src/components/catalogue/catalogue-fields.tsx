@@ -105,12 +105,18 @@ function EntityPicker({
   field,
   values,
   endpoint,
+  searchEntities,
   disabled,
   onChange,
 }: {
   field: Field;
   values: Values;
   endpoint: string;
+  searchEntities?: (
+    kind: string,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<Entity[]>;
   disabled: boolean;
   onChange: (values: Values) => void;
 }) {
@@ -144,12 +150,18 @@ function EntityPicker({
         kind: field.entity ?? "",
         q: search,
       });
-      void fetch(`${endpoint}?${params}`, { signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok) throw new Error();
-          const body = (await response.json()) as { data: Entity[] };
-          if (!controller.signal.aborted)
-            setResult({ query: search, items: body.data });
+      const request = searchEntities
+        ? searchEntities(field.entity ?? "", search, controller.signal)
+        : fetch(`${endpoint}?${params}`, { signal: controller.signal }).then(
+            async (response) => {
+              if (!response.ok) throw new Error();
+              const body = (await response.json()) as { data: Entity[] };
+              return body.data;
+            },
+          );
+      void request
+        .then((items) => {
+          if (!controller.signal.aborted) setResult({ query: search, items });
         })
         .catch(() => {
           if (!controller.signal.aborted) setResult({ query: search });
@@ -159,7 +171,7 @@ function EntityPicker({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [endpoint, field.entity, open, search]);
+  }, [endpoint, field.entity, open, search, searchEntities]);
   return (
     <div
       className={
@@ -286,12 +298,18 @@ export function CatalogueFields({
   fields,
   values,
   endpoint,
+  searchEntities,
   disabled,
   onChange,
 }: {
   fields: readonly Field[];
   values: Values;
   endpoint: string;
+  searchEntities?: (
+    kind: string,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<Entity[]>;
   disabled: boolean;
   onChange: (values: Values) => void;
 }) {
@@ -303,7 +321,14 @@ export function CatalogueFields({
           return (
             <EntityPicker
               key={field.key}
-              {...{ field, values, endpoint, disabled, onChange }}
+              {...{
+                field,
+                values,
+                endpoint,
+                ...(searchEntities && { searchEntities }),
+                disabled,
+                onChange,
+              }}
             />
           );
         const value = values[field.key];
@@ -473,21 +498,31 @@ export function CatalogueRows({
   rows,
   fields,
   endpoint,
+  searchEntities,
   disabled,
   addLabel,
   layout,
   renderPortrait,
   renderExtra,
+  rowSummary,
+  rowDetail,
   onChange,
 }: {
   rows: readonly EditableRow[];
   fields: readonly Field[];
   endpoint: string;
+  searchEntities?: (
+    kind: string,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<Entity[]>;
   disabled: boolean;
   addLabel: string;
   layout?: "people" | "relationships" | undefined;
   renderPortrait?: ((values: Values) => ReactNode) | undefined;
   renderExtra?: ((values: Values) => ReactNode) | undefined;
+  rowSummary?: ((values: Values) => string | undefined) | undefined;
+  rowDetail?: ((values: Values) => string | undefined) | undefined;
   onChange: (rows: EditableRow[]) => void;
 }) {
   const [expanded, setExpanded] = useState<string>();
@@ -506,17 +541,20 @@ export function CatalogueRows({
         const role =
           values.role ?? values.job ?? values.characterName ?? values.type;
         const season = fieldText(values.seasonNumber);
-        const label = [
-          fieldText(name) ||
-            (season
-              ? `Season ${season}`
-              : readable(fieldText(values.platform))) ||
-            "New entry",
-          readable(fieldText(role)),
-          readable(fieldText(values.tier)),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const label =
+          rowSummary?.(values) ||
+          [
+            fieldText(name) ||
+              (season
+                ? `Season ${season}`
+                : readable(fieldText(values.platform))) ||
+              "New entry",
+            readable(fieldText(role)),
+            readable(fieldText(values.tier)),
+          ]
+            .filter(Boolean)
+            .join(" · ");
+        const detail = rowDetail?.(values);
         const visibleFields =
           layout === "people" && values.personId
             ? fields.filter((field) => {
@@ -533,7 +571,11 @@ export function CatalogueRows({
           <>
             <CatalogueFields
               fields={visibleFields}
-              {...{ endpoint, disabled }}
+              {...{
+                endpoint,
+                ...(searchEntities && { searchEntities }),
+                disabled,
+              }}
               values={values}
               onChange={(next) =>
                 onChange(
@@ -615,8 +657,13 @@ export function CatalogueRows({
             open={row.isNew}
             className="space-y-3 rounded-md border border-border-subtle p-3"
           >
-            <summary className="cursor-pointer text-sm font-medium">
-              {label}
+            <summary className="cursor-pointer">
+              <span className="text-sm font-medium">{label}</span>
+              {detail && (
+                <span className="ml-2 text-xs text-foreground-secondary">
+                  {detail}
+                </span>
+              )}
             </summary>
             {editor}
           </details>

@@ -311,7 +311,9 @@ describe.skipIf(!enabled)("public profile PostgreSQL", () => {
         ),
       ).toEqual(expected);
     };
-    const where = { userId_titleId: { userId, titleId } };
+    const where = {
+      userId_titleId_seasonKey: { userId, titleId, seasonKey: "" },
+    };
     await checkLibraries("HOOKED");
     await db.rating.update({ where, data: { category: "ON_EDGE" } });
     await checkLibraries("ON_EDGE");
@@ -373,7 +375,9 @@ describe.skipIf(!enabled)("public profile PostgreSQL", () => {
       },
     });
     expect(JSON.stringify(result)).not.toContain(spoilerSuffix);
-    await db.rating.delete({ where: { userId_titleId: { userId, titleId } } });
+    await db.rating.delete({
+      where: { userId_titleId_seasonKey: { userId, titleId, seasonKey: "" } },
+    });
     expect(
       await getProfileActivity(db, userId, null, { tab: "reviews" }),
     ).toMatchObject({ data: { items: [{ rating: null }] } });

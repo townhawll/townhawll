@@ -1,3 +1,10 @@
+enum CatalogueImportDestination {
+  TITLE
+  GAME_VERSION
+  GAME_EDITION
+  GAME_ADD_ON
+}
+
 enum CatalogueImportType {
   IMPORT_TITLE
 }
@@ -18,60 +25,86 @@ enum EditorialDraftStatus {
 
 // A resumable editorial working copy, never a canonical Title or execution job.
 model EditorialImportDraft {
-  id                   String                  @id @default(uuid()) @db.Uuid
-  creatorId            String                  @map("creator_id")
-  lastEditorId         String                  @map("last_editor_id")
-  provider             String                  @db.VarChar(32)
-  providerEntity       String                  @map("provider_entity") @db.VarChar(32)
-  providerExternalId   String                  @map("provider_external_id") @db.VarChar(128)
-  titleType            TitleType               @map("title_type")
-  status               EditorialDraftStatus    @default(WORKING)
-  revision             Int                     @default(0)
-  currentStep          Int                     @default(1) @map("current_step")
-  data                 Json
-  createdAt            DateTime                @default(now()) @map("created_at")
-  updatedAt            DateTime                @updatedAt @map("updated_at")
-  discardedAt          DateTime?               @map("discarded_at")
-  importedTitleId      String?                 @unique @map("imported_title_id")
-  importedTitle        Title?                  @relation(fields: [importedTitleId], references: [id], onDelete: Restrict)
-  creator              User                    @relation("EditorialDraftCreator", fields: [creatorId], references: [id], onDelete: Restrict)
-  lastEditor           User                    @relation("EditorialDraftEditor", fields: [lastEditorId], references: [id], onDelete: Restrict)
-  enrichmentOperations AiEnrichmentOperation[]
+  id                    String                     @id @default(uuid()) @db.Uuid
+  creatorId             String                     @map("creator_id")
+  lastEditorId          String                     @map("last_editor_id")
+  provider              String                     @db.VarChar(32)
+  providerEntity        String                     @map("provider_entity") @db.VarChar(32)
+  providerExternalId    String                     @map("provider_external_id") @db.VarChar(128)
+  destination           CatalogueImportDestination @default(TITLE)
+  parentTitleId         String?                    @map("parent_title_id")
+  parentGame            GameMetadata?              @relation(fields: [parentTitleId], references: [titleId], onDelete: Restrict)
+  titleType             TitleType                  @map("title_type")
+  status                EditorialDraftStatus       @default(WORKING)
+  revision              Int                        @default(0)
+  currentStep           Int                        @default(1) @map("current_step")
+  data                  Json
+  createdAt             DateTime                   @default(now()) @map("created_at")
+  updatedAt             DateTime                   @updatedAt @map("updated_at")
+  discardedAt           DateTime?                  @map("discarded_at")
+  importedTitleId       String?                    @unique @map("imported_title_id")
+  importedTitle         Title?                     @relation(fields: [importedTitleId], references: [id], onDelete: Restrict)
+  creator               User                       @relation("EditorialDraftCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  lastEditor            User                       @relation("EditorialDraftEditor", fields: [lastEditorId], references: [id], onDelete: Restrict)
+  enrichmentOperations  AiEnrichmentOperation[]
+  importedGameVersionId String?                    @unique @map("imported_game_version_id")
+  importedGameVersion   GameVersion?               @relation(fields: [importedGameVersionId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+  importedGameEditionId String?                    @unique @map("imported_game_edition_id")
+  importedGameEdition   GameEdition?               @relation(fields: [importedGameEditionId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+  importedGameAddOnId   String?                    @unique @map("imported_game_add_on_id")
+  importedGameAddOn     GameAddOn?                 @relation(fields: [importedGameAddOnId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
 
+  @@unique([importedGameVersionId, parentTitleId])
+  @@unique([importedGameEditionId, parentTitleId])
+  @@unique([importedGameAddOnId, parentTitleId])
   // The migration adds a partial unique index for active provider identities.
   @@index([creatorId, status, updatedAt])
   @@index([lastEditorId])
+  @@index([parentTitleId])
   @@map("editorial_import_drafts")
 }
 
 // Execution tracking only: no provider payload, editorial draft or media status.
 model CatalogueImportOperation {
-  id                 String                @id @default(cuid())
-  type               CatalogueImportType   @default(IMPORT_TITLE)
-  status             CatalogueImportStatus @default(PENDING)
-  actorId            String                @map("actor_id")
-  provider           String
-  providerEntity     String                @map("provider_entity")
-  providerExternalId String                @map("provider_external_id")
-  titleType          TitleType             @map("title_type")
-  idempotencyKey     String                @map("idempotency_key") @db.VarChar(128)
-  requestHash        String                @map("request_hash") @db.Char(64)
-  version            Int                   @default(0)
-  attemptCount       Int                   @default(0) @map("attempt_count")
-  startedAt          DateTime?             @map("started_at")
-  completedAt        DateTime?             @map("completed_at")
-  failureCode        String?               @map("failure_code") @db.VarChar(64)
-  failureRetryable   Boolean               @default(false) @map("failure_retryable")
-  resultTitleId      String?               @map("result_title_id")
-  createdAt          DateTime              @default(now()) @map("created_at")
-  updatedAt          DateTime              @updatedAt @map("updated_at")
-  actor              User                  @relation(fields: [actorId], references: [id], onDelete: Restrict)
-  resultTitle        Title?                @relation(fields: [resultTitleId], references: [id], onDelete: Restrict)
+  id                  String                     @id @default(cuid())
+  type                CatalogueImportType        @default(IMPORT_TITLE)
+  status              CatalogueImportStatus      @default(PENDING)
+  actorId             String                     @map("actor_id")
+  provider            String
+  providerEntity      String                     @map("provider_entity")
+  providerExternalId  String                     @map("provider_external_id")
+  destination         CatalogueImportDestination @default(TITLE)
+  parentTitleId       String?                    @map("parent_title_id")
+  parentGame          GameMetadata?              @relation(fields: [parentTitleId], references: [titleId], onDelete: Restrict)
+  titleType           TitleType                  @map("title_type")
+  idempotencyKey      String                     @map("idempotency_key") @db.VarChar(128)
+  requestHash         String                     @map("request_hash") @db.Char(64)
+  version             Int                        @default(0)
+  attemptCount        Int                        @default(0) @map("attempt_count")
+  startedAt           DateTime?                  @map("started_at")
+  completedAt         DateTime?                  @map("completed_at")
+  failureCode         String?                    @map("failure_code") @db.VarChar(64)
+  failureRetryable    Boolean                    @default(false) @map("failure_retryable")
+  resultTitleId       String?                    @map("result_title_id")
+  createdAt           DateTime                   @default(now()) @map("created_at")
+  updatedAt           DateTime                   @updatedAt @map("updated_at")
+  actor               User                       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  resultTitle         Title?                     @relation(fields: [resultTitleId], references: [id], onDelete: Restrict)
+  resultGameVersionId String?                    @map("result_game_version_id")
+  resultGameVersion   GameVersion?               @relation(fields: [resultGameVersionId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+  resultGameEditionId String?                    @map("result_game_edition_id")
+  resultGameEdition   GameEdition?               @relation(fields: [resultGameEditionId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
+  resultGameAddOnId   String?                    @map("result_game_add_on_id")
+  resultGameAddOn     GameAddOn?                 @relation(fields: [resultGameAddOnId, parentTitleId], references: [id, parentTitleId], onDelete: Restrict)
 
   @@unique([actorId, type, idempotencyKey])
   @@index([provider, providerEntity, providerExternalId])
   @@index([status, updatedAt])
   @@index([actorId, createdAt])
   @@index([resultTitleId])
+  @@index([resultGameVersionId, parentTitleId])
+  @@index([resultGameEditionId, parentTitleId])
+  @@index([resultGameAddOnId, parentTitleId])
+  @@index([parentTitleId])
   @@map("catalogue_import_operations")
 }

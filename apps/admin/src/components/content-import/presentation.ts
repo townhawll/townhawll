@@ -6,6 +6,19 @@ export const CONTENT_LABELS = {
   MOVIE: "Movies",
   SERIES: "Series",
 } as const;
+const gameCategoryLabels: Record<string, string> = {
+  MAIN_GAME: "Main game",
+  DLC: "DLC",
+  EXPANSION: "Expansion",
+  STANDALONE_EXPANSION: "Standalone expansion",
+  REMAKE: "Remake",
+  REMASTER: "Remaster",
+  EDITION: "Edition",
+  BUNDLE: "Commercial bundle · Unsupported",
+  OTHER: "Game · Classification to review",
+};
+export const gameCategoryLabel = (category: string) =>
+  gameCategoryLabels[category] ?? category;
 
 export function certificationLabels(
   certifications: readonly {
@@ -37,6 +50,7 @@ export function catalogueStatus(result: DuplicateCheckResult): string {
   if (result.exact.length) {
     if (result.exact.some((match) => match.deleted)) return "Deleted";
     if (result.exact.length > 1) return "Existing Matches";
+    if (result.exact[0]?.children?.length) return "Existing Game Content";
     const value = result.exact[0]!.publicationStatus;
     return value[0] + value.slice(1).toLowerCase();
   }

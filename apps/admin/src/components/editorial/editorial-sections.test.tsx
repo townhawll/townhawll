@@ -6,6 +6,7 @@ import {
   initialEditorialDocument,
   materializeEditorial,
   editorialField,
+  missing,
 } from "@townhawll/content/editorial";
 import {
   EDITORIAL_STEPS,
@@ -17,6 +18,7 @@ import { AdditionalSection } from "./additional-section";
 import { MediaSection } from "./media-section";
 import { EditorialWizard } from "./editorial-wizard";
 import { ReviewSection } from "./review-section";
+import { SavedDrafts } from "./saved-drafts";
 import { RelationshipsSection } from "./relationships-section";
 import { TaxonomySection } from "./taxonomy-section";
 import { VideoEditor } from "./video-editor";
@@ -262,6 +264,14 @@ describe("editorial review UI", () => {
     expect(html).toContain("Save draft");
     expect(html).toContain("Check draft");
     expect(html).not.toContain("Save to Catalogue");
+    expect(html).not.toContain("Change classification");
+  });
+  it("shows Content type in Basics instead of Change classification in the header", () => {
+    const html = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("GAME").draft} />,
+    );
+    expect(html).not.toContain("Change classification");
+    expect(html).toContain("Content type:");
   });
   it("shows provider taxonomy as unselected suggestions", () => {
     const data = fixture(),
@@ -391,7 +401,7 @@ describe("editorial review UI", () => {
     expect(html).toContain("Save draft");
     expect(html).toContain("Continue");
     expect(html).toContain("Discard this draft?");
-    expect(html).toContain("Leave unsaved changes?");
+    expect(html).toContain('aria-labelledby="leave-title"');
     expect(html).not.toContain("Moving between sections keeps");
   });
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
@@ -481,5 +491,196 @@ describe("editorial review UI", () => {
     expect(html).not.toContain("CANONICAL_TITLE_REQUIRED");
     expect(html).not.toContain("canonical.title");
     expect(html).not.toContain("candidate.title.originalTitle");
+  });
+  it("shows the Versions, Editions & DLC step and updated game labels only for GAME drafts", () => {
+    const gameHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("GAME").draft} />,
+    );
+    const movieHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("MOVIE").draft} />,
+    );
+    const seriesHtml = renderToStaticMarkup(
+      <EditorialWizard initial={fixture("SERIES").draft} />,
+    );
+    expect(gameHtml).toContain("Genres &amp; Ratings");
+    expect(gameHtml).toContain("Languages &amp; Platforms");
+    expect(gameHtml).toContain("People &amp; Relationships");
+    expect(gameHtml).toContain("Additional Details");
+    expect(gameHtml).toContain("Versions, Editions &amp; DLC");
+    expect(movieHtml).not.toContain("Versions, Editions &amp; DLC");
+    expect(seriesHtml).not.toContain("Versions, Editions &amp; DLC");
+  });
+  it("summarizes selected game versions, editions, add-ons and expansions in final review", () => {
+    const data = fixture("GAME");
+    data.props.edits = {
+      ...data.props.edits,
+      gameChildren: [
+        {
+          localId: "ver-1",
+          content: {
+            destination: "GAME_VERSION",
+            name: "Next-Gen Upgrade",
+            kind: "ENHANCED",
+            platforms: [],
+            requirements: [],
+          },
+          addOnLocalIds: [],
+        },
+        {
+          localId: "addon-1",
+          content: {
+            destination: "GAME_ADD_ON",
+            name: "Soundtrack Pack",
+            kind: "DLC",
+          },
+          addOnLocalIds: [],
+        },
+        {
+          localId: "ed-1",
+          content: {
+            destination: "GAME_EDITION",
+            name: "Deluxe Edition",
+            platformIds: [],
+            expansionIds: ["exp-1"],
+          },
+          versionLocalId: "ver-1",
+          addOnLocalIds: ["addon-1"],
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <ReviewSection
+        {...data.props}
+        onStep={vi.fn()}
+        review={null}
+        gameChildrenData={{
+          candidates: [],
+          matches: [],
+          eligibleExpansions: [{ id: "exp-1", name: "Story Expansion" }],
+        }}
+      />,
+    );
+    expect(html).toContain("Versions, Editions &amp; DLC");
+    expect(html).toContain("1 version · 1 edition · 1 DLC");
+    expect(html).toContain("Deluxe Edition");
+    expect(html).toContain(
+      "Includes base game, Next-Gen Upgrade, Soundtrack Pack, Story Expansion",
+    );
+    expect(html).toContain("Edit related content");
+  });
+  it("renders GAME draft progress out of 8 steps in SavedDrafts", () => {
+    const html = renderToStaticMarkup(
+      <SavedDrafts
+        drafts={[
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            title: "Example Game",
+            type: "GAME",
+            revision: 1,
+            currentStep: 8,
+            status: "WORKING",
+            updatedAt: "2026-12-14T10:00:00.000Z",
+          },
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            title: "Example Movie",
+            type: "MOVIE",
+            revision: 1,
+            currentStep: 7,
+            status: "READY",
+            updatedAt: "2026-12-14T10:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain("GAME · 7/8");
+    expect(html).toContain("MOVIE · 7/7");
+  });
+  it("excludes lightweight child relationships from Explicit related titles while preserving independent titles", () => {
+    const data = fixture("GAME");
+    const source = data.props.document.source.title.mappings[0]!;
+    const selfIdentity = data.props.document.source.title.identity;
+    if ("game" in data.props.candidate) {
+      data.props.candidate.game.relationships = editorialField(
+        [
+          {
+            sourceIdentity: { provider: "IGDB", entity: "game", id: "334254" },
+            targetIdentity: selfIdentity,
+            sourceField: "expanded_games",
+            type: "EDITION",
+            relatedName: editorialField("Grand Theft Auto V Enhanced", source),
+            provenance: source,
+          },
+          {
+            sourceIdentity: { provider: "IGDB", entity: "game", id: "134710" },
+            targetIdentity: selfIdentity,
+            sourceField: "standalone_expansions",
+            type: "STANDALONE_EXPANSION",
+            relatedName: editorialField("Grand Theft Auto Online", source),
+            provenance: source,
+          },
+        ],
+        source,
+      );
+    }
+    const html = renderToStaticMarkup(<RelationshipsSection {...data.props} />);
+    expect(html).not.toContain("Grand Theft Auto V Enhanced");
+  });
+  it("supports excluding and restoring series seasons without renumbering remaining seasons", () => {
+    const data = fixture("SERIES");
+    const provenance = data.props.document.source.title.mappings[0]!;
+    const s0 = {
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "100",
+      },
+      seriesIdentity: data.props.document.source.title.identity,
+      seasonNumber: 0,
+      name: "Specials",
+      overview: missing,
+      airDate: missing,
+      episodeCount: editorialField(2, provenance),
+      averageEpisodeRuntime: missing,
+      media: missing,
+      provenance,
+    };
+    const s1 = {
+      ...s0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "101",
+      },
+      seasonNumber: 1,
+      name: "Season 1",
+    };
+    const s2 = {
+      ...s0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "102",
+      },
+      seasonNumber: 2,
+      name: "Season 2",
+    };
+    data.props.document.source.seasons = editorialField(
+      [s0, s1, s2],
+      provenance,
+    );
+    data.props.edits = {
+      ...data.props.edits,
+      excludedSeasons: [s0.identity],
+    };
+    data.props.candidate = materializeEditorial({
+      ...data.props.document,
+      edits: data.props.edits,
+    });
+
+    const reviewHtml = renderToStaticMarkup(
+      <ReviewSection {...data.props} review={null} onStep={() => {}} />,
+    );
+    expect(reviewHtml).toContain("Seasons: 2");
   });
 });

@@ -8,34 +8,65 @@ import { requireCurrentPermission } from "@/lib/current-staff";
 import { editorialDrafts } from "@/lib/editorial-drafts";
 import { EditorialWizard } from "@/components/editorial/editorial-wizard";
 import { deletedTitleCatalogueHref } from "@/lib/catalogue-links";
+import { GameImportEditor } from "@/components/game-content/game-import-editor";
+import { gameChildHref } from "@/components/game-content/game-content-client";
 
 export const metadata = { title: "Editorial Review | TownHawll Admin" };
 export default async function EditorialDraftPage({
   params,
-}: Readonly<{ params: Promise<{ draftId: string }> }>) {
+  searchParams,
+}: Readonly<{
+  params: Promise<{ draftId: string }>;
+  searchParams: Promise<{ classify?: string }>;
+}>) {
   const { draftId } = await params;
-  await requireCurrentPermission(
+  const staff = await requireCurrentPermission(
     PERMISSION.CONTENT_CREATE,
     `/content/drafts/${draftId}`,
   );
-  const draft = await editorialDrafts
-    .get(draftId, getOrCreateRequestId(await headers()))
+  const [requestHeaders, { classify }] = await Promise.all([
+    headers(),
+    searchParams,
+  ]);
+  const requestId = getOrCreateRequestId(requestHeaders);
+  const { draft, plan } = await editorialDrafts
+    .draftPage(draftId, classify === "1", requestId)
     .catch((error: unknown) => {
-      if (
-        error instanceof EditorialDraftError &&
-        (error.code === "NOT_FOUND" || error.code === "INVALID_INPUT")
-      )
+      if (error instanceof EditorialDraftError && error.code === "NOT_FOUND")
         notFound();
       throw error;
     });
+  if (plan?.result)
+    redirect(gameChildHref(plan.result.parentTitleId, plan.result));
+  if (
+    plan &&
+    !plan.importedTitleId &&
+    plan.status !== "DISCARDED" &&
+    (classify === "1" || plan.destination !== "TITLE" || !plan.canonicalReady)
+  )
+    return (
+      <GameImportEditor
+        plan={plan}
+        canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
+        forceClassify={classify === "1"}
+        backHref={
+          classify === "1" ? `/content/drafts/${draftId}` : "/content/new"
+        }
+      />
+    );
+  if (!draft) notFound();
   if (draft.importedTitle?.deleted)
     redirect(deletedTitleCatalogueHref(draft.importedTitle.title));
-  const watchProviderOptions = await editorialDrafts.watchProviders(
-    getOrCreateRequestId(await headers()),
-  );
+  const [watchProviderOptions, initialTaxonomy] = await Promise.all([
+    editorialDrafts.watchProviders(requestId),
+    taxonomyManagement.vocabulary(),
+  ]);
   return (
     <EditorialWizard
-      initialTaxonomy={await taxonomyManagement.vocabulary()}
+      canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
+      canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
+      gameImportPlan={plan ?? undefined}
+      initialTaxonomy={initialTaxonomy}
       initial={draft}
       watchProviderOptions={watchProviderOptions}
     />

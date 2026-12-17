@@ -9,6 +9,19 @@ export function change<T extends z.ZodType>(value: T) {
 }
 // Extend this allowlist with each actual domain action; never accept arbitrary raw payloads.
 export const auditChangesSchema = z.strictObject({
+  franchise: z
+    .strictObject({
+      nameChanged: z.boolean().optional(),
+      descriptionChanged: z.boolean().optional(),
+      type: change(
+        z.enum(["FRANCHISE", "SERIES", "SHARED_UNIVERSE"]),
+      ).optional(),
+      titleCount: z.number().int().nonnegative().optional(),
+      hasCover: z.boolean().optional(),
+      providerMappingCount: z.number().int().nonnegative().optional(),
+      titleIds: z.array(id).max(100).optional(),
+    })
+    .optional(),
   editorialCollection: z
     .strictObject({
       nameChanged: z.boolean().optional(),
@@ -138,6 +151,19 @@ export const auditChangesSchema = z.strictObject({
     z.number().int().nonnegative().max(2_147_483_647),
   ).optional(),
   resultTitleId: change(id).optional(),
+  gameImport: z
+    .strictObject({
+      destination: z.enum([
+        "TITLE",
+        "GAME_VERSION",
+        "GAME_EDITION",
+        "GAME_ADD_ON",
+      ]),
+      parentTitleId: id.nullable(),
+      resultId: id.optional(),
+      draftId: z.uuid().optional(),
+    })
+    .optional(),
   mediaVersionId: change(id).optional(),
   mediaPaused: change(z.boolean()).optional(),
   failureCode: change(z.string().regex(/^[A-Z][A-Z_]{1,63}$/)).optional(),

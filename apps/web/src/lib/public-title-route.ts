@@ -1,4 +1,7 @@
-import { findPublicTitleDetail } from "@townhawll/content/public-catalogue";
+import {
+  findPublicTitleDetail,
+  findPublicTitleSummary,
+} from "@townhawll/content/public-catalogue";
 import { db } from "@townhawll/db";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -12,15 +15,20 @@ import type { LibraryEntryState } from "@/components/library";
 import { getTitleLibraryState } from "@/lib/library";
 import { toTitleDetailData } from "@/lib/public-catalogue-adapters";
 
-export const readPublicTitleBySlug = cache((slug: string) =>
-  findPublicTitleDetail(db, slug),
+const readPublicTitleBySlug = cache((slug: string, kind: CatalogueMediaKind) =>
+  findPublicTitleDetail(db, slug, kind),
+);
+const readPublicTitleSummary = cache((slug: string) =>
+  findPublicTitleSummary(db, slug),
 );
 
 export async function getCanonicalTitleMetadata(
   slug: string,
   expectedKind?: CatalogueMediaKind,
 ): Promise<Metadata> {
-  const detail = await readPublicTitleBySlug(slug);
+  const detail =
+    (expectedKind ? await readPublicTitleBySlug(slug, expectedKind) : null) ??
+    (await readPublicTitleSummary(slug));
   if (!detail) {
     return {
       robots: { follow: false, index: false },
@@ -49,17 +57,13 @@ export async function resolveCanonicalTitleData(
   slug: string,
   expectedKind?: CatalogueMediaKind,
 ) {
-  const detail = await readPublicTitleBySlug(slug);
-  if (!detail) {
-    notFound();
+  if (expectedKind) {
+    const detail = await readPublicTitleBySlug(slug, expectedKind);
+    if (detail) return toTitleDetailData(detail);
   }
-
-  const canonicalHref = getCatalogueTitleHref(detail.kind, detail.slug);
-  if (!expectedKind || detail.kind !== expectedKind || detail.slug !== slug) {
-    permanentRedirect(canonicalHref);
-  }
-
-  return toTitleDetailData(detail);
+  const summary = await readPublicTitleSummary(slug);
+  if (!summary) notFound();
+  permanentRedirect(getCatalogueTitleHref(summary.kind, summary.slug));
 }
 
 export async function resolveTitleLibraryState(

@@ -3,6 +3,7 @@ export interface UploadObjectInput {
   body: Uint8Array;
   contentType: string;
   cacheControl?: string;
+  signal?: AbortSignal;
 }
 
 export interface StoredObject {

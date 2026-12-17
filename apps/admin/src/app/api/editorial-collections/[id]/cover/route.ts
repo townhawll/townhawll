@@ -1,12 +1,14 @@
 import { PERMISSION, hasPermission } from "@townhawll/auth/permissions";
-import {
-  collectionCoverMaxBytes,
-  CollectionCoverConflictError,
-} from "@townhawll/content/collection-covers";
+import { CollectionCoverConflictError } from "@townhawll/content/collection-covers";
 import { CollectionOperationError } from "@townhawll/content/collections";
 import { editorialCollectionsAdmin } from "@townhawll/content/editorial-collections";
 import { createLogger, serializeSafeError } from "@townhawll/observability";
 
+import {
+  CoverBodyTooLargeError,
+  EmptyCoverBodyError,
+  readCoverUpload,
+} from "@/lib/cover-upload-request";
 import { getCurrentStaff } from "@/lib/current-staff";
 
 export const runtime = "nodejs";
@@ -29,11 +31,21 @@ async function authorizedStaff() {
     : null;
 }
 
-export async function GET(_request: Request, { params }: Route) {
+export async function GET(request: Request, { params }: Route) {
   const staff = await authorizedStaff();
   const { id } = await params;
   if (!staff || !/^[a-z0-9_-]{1,128}$/i.test(id))
     return new Response(null, { status: 404, headers });
+  if (new URL(request.url).searchParams.has("status")) {
+    try {
+      return Response.json(
+        await editorialCollectionsAdmin.coverProgress(staff, id),
+        { headers },
+      );
+    } catch {
+      return failure("Collection unavailable.", 404);
+    }
+  }
   const object = await editorialCollectionsAdmin.cover(staff, id);
   if (!object) return new Response(null, { status: 404, headers });
   return new Response(new Blob([Uint8Array.from(object.body)]), {
@@ -61,41 +73,25 @@ async function change(request: Request, { params }: Route, remove: boolean) {
     if (remove) {
       await editorialCollectionsAdmin.updateCover(
         staff,
-        { collectionId: id },
+        {
+          collectionId: id,
+          cancelOnly: new URL(request.url).searchParams.has("cancel"),
+        },
         "Removed the editorial collection cover.",
       );
     } else {
-      const reader = request.body?.getReader();
-      if (!reader) return failure("Choose an image to upload.", 400);
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > collectionCoverMaxBytes) {
-            await reader.cancel();
-            return failure("Choose an image up to 5 MB.", 413);
-          }
-          chunks.push(value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      const type = request.headers.get("content-type");
       await editorialCollectionsAdmin.updateCover(
         staff,
-        {
-          collectionId: id,
-          bytes: Buffer.concat(chunks),
-          ...(type && { claimedContentType: type }),
-        },
+        { collectionId: id, ...(await readCoverUpload(request)) },
         "Uploaded an editorial collection cover.",
       );
     }
-    return new Response(null, { status: 204, headers });
+    return new Response(null, { status: remove ? 204 : 202, headers });
   } catch (error) {
+    if (error instanceof CoverBodyTooLargeError)
+      return failure(error.message, 413);
+    if (error instanceof EmptyCoverBodyError)
+      return failure(error.message, 400);
     if (error instanceof CollectionOperationError)
       return failure("Collection unavailable.", 404);
     if (error instanceof CollectionCoverConflictError)

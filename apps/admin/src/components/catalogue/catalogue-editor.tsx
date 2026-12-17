@@ -3,10 +3,20 @@
 import { ArrowLeft, Check, ExternalLink, RefreshCw, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Badge, Button } from "@townhawll/ui";
 import type { CatalogueEditor as Title } from "@townhawll/content/catalogue-editor";
 import type { TaxonomyTerm } from "@townhawll/content/taxonomy";
+import type { GameChildReference } from "@townhawll/content/game-child-contracts";
+import { GameChildManager } from "../game-content/game-child-manager";
+import { useGameContentLeaveGuard } from "../game-content/use-game-content-leave-guard";
+import { gameContentTab } from "../game-content/game-content-client";
 import { MediaProcessingStatus } from "../editorial/media-processing-status";
 import { TaxonomySelector } from "../editorial/taxonomy-selector";
 import { PreviewImage } from "../content-import/preview-image";
@@ -107,6 +117,9 @@ export function CanonicalCatalogueEditor({
   canPublish,
   canDelete,
   publicUrl,
+  canCreateChildren = false,
+  showGameContent = false,
+  initialGameChild,
 }: {
   initial: Title;
   taxonomy: readonly TaxonomyTerm[];
@@ -116,10 +129,25 @@ export function CanonicalCatalogueEditor({
   canPublish: boolean;
   canDelete: boolean;
   publicUrl: string;
+  canCreateChildren?: boolean;
+  showGameContent?: boolean;
+  initialGameChild?: GameChildReference | undefined;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initial);
-  const [tab, setTab] = useState<Tab>("Overview");
+  const [tab, setTab] = useState<Tab>(
+    initial.type === "GAME" && showGameContent ? gameContentTab : "Overview",
+  );
+  const [childDirty, setChildDirty] = useState(false);
+  useGameContentLeaveGuard(childDirty);
+  function navigateTab(name: Tab) {
+    if (
+      name === tab ||
+      (childDirty && !window.confirm("Discard unsaved game content changes?"))
+    )
+      return;
+    setTab(name);
+  }
   const [taxonomyKind, setTaxonomyKind] = useState<"genres" | "keywords">(
     "genres",
   );
@@ -128,10 +156,15 @@ export function CanonicalCatalogueEditor({
     {},
   );
   const [working, setWorking] = useState<string>();
+  const writeInFlight = useRef(false);
+  const readinessRequest = useRef<AbortController>(undefined);
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [override, setOverride] = useState(false);
+  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [childRefreshKey, setChildRefreshKey] = useState(0);
   const endpoint = `/api/content/catalogue/${title.id}`;
   const dirtySections = Object.values(sections)
     .flat()
@@ -170,14 +203,14 @@ export function CanonicalCatalogueEditor({
       : title.blockers;
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || childDirty) return;
     function confirmNavigation(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = "";
     }
     window.addEventListener("beforeunload", confirmNavigation);
     return () => window.removeEventListener("beforeunload", confirmNavigation);
-  }, [dirty]);
+  }, [dirty, childDirty]);
 
   const request = useCallback(
     async <T,>(body: object): Promise<T> => {
@@ -236,6 +269,9 @@ export function CanonicalCatalogueEditor({
   );
 
   async function execute(body: object, label: string) {
+    if (writeInFlight.current) return;
+    writeInFlight.current = true;
+    readinessRequest.current?.abort();
     setWorking(label);
     setError(undefined);
     setMessage(undefined);
@@ -244,16 +280,23 @@ export function CanonicalCatalogueEditor({
       setChanges({});
       setBiographyEdits({});
       setOverride(false);
+      setPublishDialogOpen(false);
+      if (label === "Publishing…" || label === "Unpublishing…") {
+        setChildRefreshKey((current) => current + 1);
+      }
       if (label === "Deleting…") {
         router.replace("/content/catalogue?visibility=deleted");
         router.refresh();
         return;
       }
+      const unifiedCount = title.unifiedPublishCandidates.length;
       setMessage(
         label === "Saving…"
           ? "Catalogue changes saved."
           : label === "Publishing…"
-            ? "Title published."
+            ? unifiedCount > 0
+              ? "Title and reviewed additional content published."
+              : "Title published."
             : label === "Approving…"
               ? "Editorial review approved."
               : "Title moved to draft.",
@@ -306,6 +349,7 @@ export function CanonicalCatalogueEditor({
         }
       }
     } finally {
+      writeInFlight.current = false;
       setWorking(undefined);
     }
   }
@@ -383,7 +427,7 @@ export function CanonicalCatalogueEditor({
       };
       if (!response.ok || !result.data)
         throw new Error(result.error ?? "Readiness could not be checked.");
-      if (signal?.aborted) return false;
+      if (signal?.aborted || writeInFlight.current) return false;
       const updated = result.data;
       if (updated.revision !== title.revision) {
         setConflict(true);
@@ -401,7 +445,7 @@ export function CanonicalCatalogueEditor({
   );
 
   useEffect(() => {
-    if (dirty || working || conflict) return;
+    if (dirty || working || checkingReadiness || conflict) return;
     const controller = new AbortController();
     let checking = false;
     async function refresh() {
@@ -427,22 +471,35 @@ export function CanonicalCatalogueEditor({
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [dirty, working, conflict, readReadiness, title.posterPending]);
+  }, [
+    dirty,
+    working,
+    checkingReadiness,
+    conflict,
+    readReadiness,
+    title.posterPending,
+  ]);
+
+  useEffect(() => () => readinessRequest.current?.abort(), []);
 
   async function refreshReadiness() {
+    if (writeInFlight.current || readinessRequest.current) return;
     if (missingTitle) {
       setTab("Overview");
       return;
     }
-    setWorking("Checking…");
+    const controller = new AbortController();
+    readinessRequest.current = controller;
+    setCheckingReadiness(true);
     setError(undefined);
     try {
-      if (await readReadiness())
+      if (await readReadiness(controller.signal))
         setMessage("Publication requirements checked.");
     } catch (error) {
-      setError(requestFailure(error));
+      if (!controller.signal.aborted) setError(requestFailure(error));
     } finally {
-      setWorking(undefined);
+      readinessRequest.current = undefined;
+      setCheckingReadiness(false);
     }
   }
 
@@ -454,6 +511,7 @@ export function CanonicalCatalogueEditor({
         onClick={(event) => {
           if (
             dirty &&
+            !childDirty &&
             !window.confirm("Discard your unsaved catalogue changes?")
           )
             event.preventDefault();
@@ -467,7 +525,7 @@ export function CanonicalCatalogueEditor({
           type="button"
           aria-label="Open artwork and media"
           className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-          onClick={() => setTab("Media")}
+          onClick={() => navigateTab("Media")}
         >
           <PreviewImage
             src={title.posterUrl}
@@ -542,7 +600,7 @@ export function CanonicalCatalogueEditor({
                         <button
                           type="button"
                           className="ml-2 font-medium text-foreground underline underline-offset-2"
-                          onClick={() => setTab(destination)}
+                          onClick={() => navigateTab(destination)}
                         >
                           Open {destination}
                         </button>
@@ -564,16 +622,14 @@ export function CanonicalCatalogueEditor({
             <Button
               type="button"
               variant="secondary"
-              disabled={!!working || conflict}
+              disabled={!!working || checkingReadiness || conflict}
               onClick={() => void refreshReadiness()}
             >
               <RefreshCw
-                className={
-                  working === "Checking…" ? "size-4 animate-spin" : "size-4"
-                }
+                className={checkingReadiness ? "size-4 animate-spin" : "size-4"}
                 aria-hidden="true"
               />
-              {working === "Checking…" ? "Checking…" : "Check readiness"}
+              {checkingReadiness ? "Checking…" : "Check readiness"}
             </Button>
             {canReview &&
               title.publicationStatus === "DRAFT" &&
@@ -625,6 +681,10 @@ export function CanonicalCatalogueEditor({
                   }
                   onClick={() => {
                     const publish = title.publicationStatus === "DRAFT";
+                    if (publish && title.unifiedPublishCandidates.length > 0) {
+                      setPublishDialogOpen(true);
+                      return;
+                    }
                     if (
                       window.confirm(
                         publish
@@ -692,31 +752,49 @@ export function CanonicalCatalogueEditor({
         aria-label="Catalogue editor sections"
         className="flex gap-1 overflow-auto border-b border-border-default"
       >
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-current={tab === name ? "true" : undefined}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === name ? "border-accent font-medium" : "border-transparent text-foreground-secondary hover:text-foreground"}`}
-            onClick={() => setTab(name)}
-          >
-            {name}
-            {(sections[name].some((section) =>
-              dirtySections.includes(section),
-            ) ||
-              (name === "People" && personBiographies.length > 0)) && (
-              <span
-                aria-hidden="true"
-                title="Unsaved changes"
-                className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle"
-              />
-            )}
-          </button>
-        ))}
+        {tabs
+          .filter((name) => name !== gameContentTab || title.type === "GAME")
+          .map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={tab === name ? "true" : undefined}
+              className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === name ? "border-accent font-medium" : "border-transparent text-foreground-secondary hover:text-foreground"}`}
+              onClick={() => navigateTab(name)}
+            >
+              {name}
+              {(sections[name].some((section) =>
+                dirtySections.includes(section),
+              ) ||
+                (name === "People" && personBiographies.length > 0)) && (
+                <span
+                  aria-hidden="true"
+                  title="Unsaved changes"
+                  className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle"
+                />
+              )}
+            </button>
+          ))}
       </nav>
       <p className="text-sm text-foreground-secondary">
         {tabDescriptions[tab]}
       </p>
+      {tab === gameContentTab && (
+        <GameChildManager
+          key={`${title.id}:${childRefreshKey}`}
+          parentTitleId={title.id}
+          initialChild={initialGameChild}
+          canCreate={
+            canCreateChildren &&
+            ["DRAFT", "PUBLISHED"].includes(title.publicationStatus)
+          }
+          canEdit={canEdit}
+          canPublish={canPublish}
+          canDelete={canDelete}
+          onDirtyChange={setChildDirty}
+          onNavigateToRelationships={() => navigateTab("Relationships")}
+        />
+      )}
       {error && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-border-default p-3 text-sm">
           <p role="alert">{error}</p>
@@ -773,7 +851,11 @@ export function CanonicalCatalogueEditor({
           </ul>
         </section>
       )}
-      <form onSubmit={save} className="space-y-4">
+      <form
+        onSubmit={save}
+        className="space-y-4"
+        hidden={tab === gameContentTab}
+      >
         {tab === "Classification" && (
           <div
             className="flex gap-1 border-b border-border-subtle pb-2"
@@ -964,6 +1046,103 @@ export function CanonicalCatalogueEditor({
           </div>
         )}
       </form>
+      {publishDialogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unified-publish-heading"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="w-full max-w-lg rounded-md border border-border-default bg-surface-base p-5 shadow-xl">
+            <h2
+              id="unified-publish-heading"
+              className="text-base font-semibold text-foreground-primary"
+            >
+              Publish {title.details.title}
+            </h2>
+            <p className="mt-1.5 text-sm text-foreground-secondary">
+              This will publish the game and its reviewed additional content.
+            </p>
+            <ul className="mt-3 max-h-60 space-y-1.5 overflow-y-auto rounded-md border border-border-subtle bg-surface-subtle/40 p-3 text-sm text-foreground-primary">
+              {title.unifiedPublishCandidates.map((item) => {
+                const kindLabel =
+                  item.destination === "GAME_VERSION"
+                    ? "Version"
+                    : item.destination === "GAME_EDITION"
+                      ? "Edition"
+                      : "DLC";
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate font-medium">{item.name}</span>
+                    <span className="shrink-0 text-xs text-foreground-secondary">
+                      {kindLabel}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-xs text-foreground-secondary">
+              {(() => {
+                const versions = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_VERSION",
+                ).length;
+                const editions = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_EDITION",
+                ).length;
+                const addOns = title.unifiedPublishCandidates.filter(
+                  (item) => item.destination === "GAME_ADD_ON",
+                ).length;
+                const parts = ["1 game"];
+                if (versions > 0) {
+                  parts.push(
+                    `${versions} ${versions === 1 ? "version" : "versions"}`,
+                  );
+                }
+                if (editions > 0) {
+                  parts.push(
+                    `${editions} ${editions === 1 ? "edition" : "editions"}`,
+                  );
+                }
+                if (addOns > 0) {
+                  parts.push(`${addOns} DLC`);
+                }
+                return parts.join(" · ");
+              })()}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!!working}
+                onClick={() => setPublishDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={!!working}
+                onClick={() =>
+                  void execute(
+                    {
+                      action: "publish",
+                      confirmed: true,
+                      expectedImportedChildIds:
+                        title.unifiedPublishCandidates.map((item) => item.id),
+                    },
+                    "Publishing…",
+                  )
+                }
+              >
+                {working === "Publishing…" ? "Publishing…" : "Publish all"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { CatalogueEditor } from "@townhawll/content/catalogue-editor";
+import { gameContentTab } from "../game-content/game-content-client";
 import {
   isValueList,
   parseRelease,
@@ -12,6 +13,7 @@ export const tabs = [
   "Classification",
   "People",
   "Relationships",
+  gameContentTab,
   "Releases",
   "Media",
 ] as const;
@@ -25,6 +27,8 @@ export const tabDescriptions: Record<Tab, string> = {
     "Manage credited people and companies, and choose which contributors to feature.",
   Relationships:
     "Connect this title to a franchise or to other titles in the catalogue.",
+  [gameContentTab]:
+    "Manage technical versions, commercial editions and add-ons that share this game's community page.",
   Releases:
     "Manage release information, technical details and regional availability.",
   Media: "Manage artwork and choose the videos shown on the public title page.",
@@ -343,6 +347,7 @@ export const sections: Record<Tab, readonly Section[]> = {
       ],
     },
   ],
+  [gameContentTab]: [],
   Media: [
     {
       key: "videos",

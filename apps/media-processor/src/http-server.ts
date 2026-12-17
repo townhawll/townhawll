@@ -16,8 +16,11 @@ import {
   isCatalogueMediaIdentifier,
   isMediaOperationId,
 } from "./catalogue-media-request.js";
+import type { createCoverMediaServices } from "./cover-media.js";
 import type { MediaExecutionServices } from "./execute-catalogue-media.js";
 import { maxConcurrentImages } from "./processor.js";
+
+type CoverServices = ReturnType<typeof createCoverMediaServices>;
 
 const maxBodyBytes = 4096;
 const bodyTimeoutMs = 5_000;
@@ -35,6 +38,7 @@ const schemas = {
   }),
   "/internal/media/process": z.strictObject({
     operationId: z.string().refine(isMediaOperationId),
+    kind: z.literal("COVER").optional(),
   }),
   "/internal/media/cleanup": z.strictObject({
     limit: z.int().min(1).max(20).optional(),
@@ -198,6 +202,7 @@ async function execute(
   signal: AbortSignal,
   reply: Reply,
   mediaEnabled: (key: CatalogueMediaSwitch) => Promise<boolean>,
+  covers?: CoverServices,
 ) {
   switch (path) {
     case "/internal/media/history": {
@@ -235,7 +240,22 @@ async function execute(
       return;
     }
     case "/internal/media/process": {
-      const { operationId } = schemas[path].parse(body);
+      const { operationId, kind } = schemas[path].parse(body);
+      if (kind === "COVER") {
+        if (!covers) {
+          reply(503, {
+            ...failure("PROCESSOR_CONFIGURATION_INVALID", true),
+            operationId,
+          });
+          return;
+        }
+        const cover = await covers.process(operationId, signal);
+        reply(cover.ok ? 200 : failureStatus(cover.code, cover.retryable), {
+          ...cover,
+          operationId,
+        });
+        return;
+      }
       const result = await services.process(operationId, signal);
       const { mediaAssetId } = result;
       const identity = {
@@ -281,6 +301,7 @@ async function execute(
     }
     case "/internal/media/cleanup": {
       const { limit, dryRun } = schemas[path].parse(body);
+      if (!dryRun) await covers?.cleanup(signal, limit);
       const result = await services.cleanup(
         {
           ...(limit !== undefined && { limit }),
@@ -324,6 +345,7 @@ async function execute(
     }
     case "/internal/media/reconcile-interrupted": {
       const { recoverProcessing } = schemas[path].parse(body);
+      await covers?.cleanup(signal);
       const result = await services.reconcileInterrupted(
         recoverProcessing &&
           mediaSwitchEnabled(process.env.MEDIA_PROCESSING_ENABLED) &&
@@ -369,6 +391,7 @@ async function execute(
 export function createMediaHttpServer(options: {
   secret: string;
   services: MediaExecutionServices;
+  covers?: CoverServices;
   executionTimeoutMs?: number;
   mediaEnabled?: (key: CatalogueMediaSwitch) => Promise<boolean>;
 }) {
@@ -515,6 +538,7 @@ export function createMediaHttpServer(options: {
           controller.signal,
           reply,
           mediaEnabled,
+          options.covers,
         );
       } catch (error) {
         if (error instanceof RequestError) {
