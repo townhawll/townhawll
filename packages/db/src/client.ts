@@ -2,10 +2,11 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadDbEnvironment } from "@townhawll/config/server-env";
 
 import { PrismaClient } from "../generated/prisma/client.ts";
+import { resolveDatabaseUrl } from "./database-url.ts";
 
 const environment = loadDbEnvironment();
 const adapter = new PrismaPg({
-  connectionString: environment.DATABASE_URL,
+  connectionString: resolveDatabaseUrl(environment.DATABASE_URL),
   connectionTimeoutMillis: 5_000,
 });
 

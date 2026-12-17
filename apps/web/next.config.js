@@ -1,6 +1,12 @@
+import { resolve } from "node:path";
+
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   agentRules: false,
+  outputFileTracingRoot: resolve(import.meta.dirname, "../.."),
+  outputFileTracingIncludes: {
+    "/*": ["../../certificates/prod-ca-2021.crt"],
+  },
   transpilePackages: [
     "@townhawll/auth",
     "@townhawll/cache",

@@ -97,16 +97,28 @@ prove these rules survive. Database integration tests exercise them directly.
 
 ### Hosted PostgreSQL TLS
 
-For a shared Supabase database, download its server CA certificate from the
-project's **Dashboard → Database Settings**. Add
-`sslmode=verify-full&sslrootcert=<path-to-downloaded-ca>` to `DATABASE_URL`;
-URL-encode the certificate path. The shared Prisma adapter and Prisma CLI use
-this URL, as do the web, admin and media-processor processes. The same URL must
-be supplied to the local Worker's Hyperdrive connection setting in shared mode.
-Use `verify-full` so both the CA chain and database hostname are verified.
+For the Supabase project that uses the checked-in
+`certificates/prod-ca-2021.crt`, use this `DATABASE_URL` in both Vercel projects
+and optionally on Windows, macOS, or Linux:
 
-Local Docker PostgreSQL continues to use its existing loopback URL without TLS
-parameters.
+```dotenv
+DATABASE_URL=postgresql://<user>:<encoded-password>@<supabase-host>:<port>/<database>?sslmode=verify-full&sslrootcert=bundled
+```
+
+The Prisma adapter and CLI resolve `bundled` to the checked-in CA. Next.js
+includes that CA in both apps' server deployment traces. Keep the existing
+endpoint, port, and database. `verify-full` verifies both the certificate chain
+and the database hostname.
+
+Existing local URLs can keep `sslrootcert=<URL-encoded-absolute-path>`. Use that
+form for a different Supabase project's CA or when the local Worker shares the
+hosted development database. In Worker shared mode, the application URL and the
+local Hyperdrive connection setting must remain identical and use the physical
+CA path.
+
+Local Docker PostgreSQL keeps its loopback `DATABASE_URL`, such as
+`postgresql://<local-user>:<local-password>@localhost:5433/<local-database>`,
+without TLS parameters.
 
 Normal schema/client checks:
 

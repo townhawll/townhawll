@@ -48,13 +48,21 @@
     "@townhawll/web#build": {
       "dependsOn": ["^build", "@townhawll/db#generate"],
       "env": ["NEXT_PUBLIC_SENTRY_DSN_WEB"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/certificates/prod-ca-2021.crt"
+      ],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@townhawll/admin#build": {
       "dependsOn": ["^build", "@townhawll/db#generate"],
       "env": ["NEXT_PUBLIC_SENTRY_DSN_ADMIN"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/certificates/prod-ca-2021.crt"
+      ],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@townhawll/media-processor#build": {

@@ -24,7 +24,9 @@ function hasVerifiedRemoteDatabaseTls(value: string): boolean {
   if (LOCAL_DATABASE_HOSTS.has(url.hostname.toLowerCase())) return true;
 
   return (
-    url.searchParams.get("sslmode")?.trim().toLowerCase() === "verify-full" &&
+    url.searchParams.getAll("sslmode").length === 1 &&
+    url.searchParams.get("sslmode") === "verify-full" &&
+    url.searchParams.getAll("sslrootcert").length === 1 &&
     Boolean(url.searchParams.get("sslrootcert")?.trim())
   );
 }
