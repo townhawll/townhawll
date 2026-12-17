@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "next build",
+    "build": "next build --webpack",
     "dev": "next dev --port 3000",
     "lint": "eslint .",
     "test": "vitest run",
@@ -12,6 +12,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@node-rs/argon2": "catalog:",
     "@sentry/nextjs": "catalog:",
     "@townhawll/auth": "workspace:*",
     "@townhawll/cache": "workspace:*",

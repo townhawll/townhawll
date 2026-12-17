@@ -181,6 +181,12 @@ describe.skipIf(!enabled)(
           repository.gameImport.submit(staff, ready, randomUUID()),
         ]);
         expect(first).toEqual(second);
+        expect(
+          await repository.draftPage(staff, draft.id, false),
+        ).toMatchObject({
+          draft: null,
+          plan: { result: first },
+        });
         const row = await admin.get(staff, base.id, {
           id: first.id,
           destination: first.destination,

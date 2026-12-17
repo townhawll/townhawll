@@ -1,5 +1,6 @@
 import type {
   PublicCatalogueCard,
+  PublicCataloguePoster,
   PublicTitleDetail,
 } from "@townhawll/content/public-catalogue";
 
@@ -133,7 +134,7 @@ export function formatStatusLabel(status?: string | null): string | null {
 }
 
 export function toCatalogueTitleItem(
-  card: PublicCatalogueCard & { interestedCount?: number | undefined },
+  card: PublicCataloguePoster & { interestedCount?: number | undefined },
 ): CatalogueTitleItem {
   return {
     artworkUrl: card.artworkUrl,

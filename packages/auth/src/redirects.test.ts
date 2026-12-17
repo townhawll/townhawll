@@ -23,10 +23,15 @@ test("rejects external, protocol-relative, and backslash redirects", () => {
     "https://attacker.example",
     "//attacker.example/path",
     "/\\attacker.example/path",
+    "/safe/%2e%2e//attacker.example/path",
     "javascript:alert(1)",
   ]) {
     expect(getSafeCallbackUrl(value)).toBe(DEFAULT_AUTHENTICATED_DESTINATION);
   }
+});
+
+test("defaults to the homepage when no callback was requested", () => {
+  expect(getSafeCallbackUrl(undefined)).toBe("/");
 });
 
 test("uses the caller-provided safe fallback for logout", () => {

@@ -44,7 +44,11 @@ export function GenreProposals({
           ),
           decision = reviews?.genres.find(
             (row) => row.id === genre.id,
-          )?.decision;
+          )?.decision,
+          saving =
+            enrichment.pendingDecision?.id === genre.id
+              ? enrichment.pendingDecision.decision
+              : undefined;
         if (!term) return null;
         return (
           <div
@@ -67,7 +71,11 @@ export function GenreProposals({
                     void enrichment.onDecide("genre", "ACCEPTED", genre.id);
                   }}
                 >
-                  {decision === "ACCEPTED" || selected ? "Selected" : "Add"}
+                  {saving === "ACCEPTED"
+                    ? "Saving…"
+                    : decision === "ACCEPTED" || selected
+                      ? "Selected"
+                      : "Add"}
                 </Button>
                 <Button
                   variant="ghost"
@@ -81,7 +89,11 @@ export function GenreProposals({
                     void enrichment.onDecide("genre", "REJECTED", genre.id);
                   }}
                 >
-                  {decision === "REJECTED" ? "Rejected" : "Reject"}
+                  {saving === "REJECTED"
+                    ? "Saving…"
+                    : decision === "REJECTED"
+                      ? "Rejected"
+                      : "Reject"}
                 </Button>
               </div>
             </div>

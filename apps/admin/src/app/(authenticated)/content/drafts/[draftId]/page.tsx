@@ -24,13 +24,16 @@ export default async function EditorialDraftPage({
     PERMISSION.CONTENT_CREATE,
     `/content/drafts/${draftId}`,
   );
-  const requestId = getOrCreateRequestId(await headers());
-  const { classify } = await searchParams;
-  const plan = await editorialDrafts
-    .gameImportPlan(draftId, requestId)
+  const [requestHeaders, { classify }] = await Promise.all([
+    headers(),
+    searchParams,
+  ]);
+  const requestId = getOrCreateRequestId(requestHeaders);
+  const { draft, plan } = await editorialDrafts
+    .draftPage(draftId, classify === "1", requestId)
     .catch((error: unknown) => {
       if (error instanceof EditorialDraftError && error.code === "NOT_FOUND")
-        return null;
+        notFound();
       throw error;
     });
   if (plan?.result)
@@ -51,27 +54,19 @@ export default async function EditorialDraftPage({
         }
       />
     );
-  const draft = await editorialDrafts
-    .get(draftId, requestId)
-    .catch((error: unknown) => {
-      if (
-        error instanceof EditorialDraftError &&
-        (error.code === "NOT_FOUND" || error.code === "INVALID_INPUT")
-      )
-        notFound();
-      throw error;
-    });
+  if (!draft) notFound();
   if (draft.importedTitle?.deleted)
     redirect(deletedTitleCatalogueHref(draft.importedTitle.title));
-  const watchProviderOptions = await editorialDrafts.watchProviders(
-    getOrCreateRequestId(await headers()),
-  );
+  const [watchProviderOptions, initialTaxonomy] = await Promise.all([
+    editorialDrafts.watchProviders(requestId),
+    taxonomyManagement.vocabulary(),
+  ]);
   return (
     <EditorialWizard
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
       canOverride={staff.permissions.has(PERMISSION.CONTENT_OVERRIDE)}
       gameImportPlan={plan ?? undefined}
-      initialTaxonomy={await taxonomyManagement.vocabulary()}
+      initialTaxonomy={initialTaxonomy}
       initial={draft}
       watchProviderOptions={watchProviderOptions}
     />

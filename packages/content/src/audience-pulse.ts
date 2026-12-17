@@ -8,7 +8,11 @@ import type {
 } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
-import { findTitleSeason, canEngageWithSeason } from "./season-engagement.ts";
+import {
+  findTitleSeason,
+  canEngageWithSeason,
+  visibleEngagementTitleWhere,
+} from "./season-engagement.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
 import {
@@ -149,8 +153,12 @@ export async function getAudiencePulse(
   const seasonKey = canonicalIdSchema.optional().parse(rawSeasonId) ?? "";
   return db.$transaction(
     async (tx) => {
-      if (!(await findPublicTitle(tx, titleId))) return null;
-      if (seasonKey && !(await findTitleSeason(tx, titleId, seasonKey)))
+      if (
+        !(await tx.title.findUnique({
+          where: visibleEngagementTitleWhere(titleId, seasonKey),
+          select: { id: true },
+        }))
+      )
         return null;
       return distribution(
         tx,
@@ -171,7 +179,13 @@ export async function getViewerTitleRating(
   const titleId = canonicalIdSchema.parse(rawTitleId);
   return db.$transaction(
     async (tx) => {
-      if (!(await findPublicTitle(tx, titleId))) return null;
+      if (
+        !(await tx.title.findUnique({
+          where: visibleEngagementTitleWhere(titleId),
+          select: { id: true },
+        }))
+      )
+        return null;
       return { titleId, category: await viewerRating(tx, session, titleId) };
     },
     { isolationLevel: "RepeatableRead" },

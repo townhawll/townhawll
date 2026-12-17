@@ -1,7 +1,7 @@
 "use server";
 
 import { allowGoogleOAuthStart } from "@townhawll/auth/google";
-import { getSafeCallbackUrl } from "@townhawll/auth/redirects";
+import { getPostAuthDestination } from "@townhawll/auth/onboarding";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -10,9 +10,7 @@ import { getClientIp } from "@/lib/client-ip";
 
 export async function googleSignInAction(formData: FormData) {
   const value = formData.get("callbackUrl");
-  const callbackUrl = getSafeCallbackUrl(
-    typeof value === "string" ? value : null,
-  );
+  const callbackUrl = typeof value === "string" ? value : null;
 
   let allowed = false;
   try {
@@ -22,8 +20,8 @@ export async function googleSignInAction(formData: FormData) {
   }
 
   if (!allowed) redirect("/login?error=rate_limited");
-  // The profile route checks onboarding before honoring the safe return URL.
-  const relay = new URL("https://townhawll.invalid/settings/profile");
-  relay.searchParams.set("callbackUrl", callbackUrl);
-  await signIn("google", { redirectTo: `${relay.pathname}${relay.search}` });
+  // The onboarding route checks the new session before continuing.
+  await signIn("google", {
+    redirectTo: getPostAuthDestination(null, callbackUrl),
+  });
 }

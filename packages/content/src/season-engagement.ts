@@ -10,6 +10,17 @@ import {
   titleEngagementSelect,
 } from "./public-catalogue-policy.ts";
 
+export function visibleEngagementTitleWhere(titleId: string, seasonKey = "") {
+  return {
+    id: titleId,
+    ...publicCatalogueVisibility,
+    ...(seasonKey && {
+      type: "SERIES" as const,
+      seasons: { some: { id: seasonKey } },
+    }),
+  } satisfies Prisma.TitleWhereUniqueInput;
+}
+
 export async function findTitleSeason(
   db: Prisma.TransactionClient,
   titleId: string,

@@ -26,9 +26,13 @@ export function MediaSection({
   edits,
   onChange,
 }: SectionProps) {
+  const excludedSeasons = useMemo(
+    () => new Set((edits.excludedSeasons ?? []).map(providerIdentityKey)),
+    [edits.excludedSeasons],
+  );
   const options = useMemo(
-    () => editorialMediaOptions(document.source),
-    [document.source],
+    () => editorialMediaOptions(document.source, excludedSeasons),
+    [document.source, excludedSeasons],
   );
   const [purpose, setPurpose] = useState<"POSTER" | "HERO_ART">("POSTER"),
     [limit, setLimit] = useState(12),
@@ -45,7 +49,7 @@ export function MediaSection({
   function ownerLabel(option: EditorialMediaOption) {
     const identity = providerIdentityKey(option.image.owner.identity);
     if (option.image.owner.kind === "SEASON") {
-      const season = values(document.source.seasons).find(
+      const season = values(candidate.seasons).find(
         (season) => providerIdentityKey(season.identity) === identity,
       );
       return season ? `Season ${season.seasonNumber}` : "Season";

@@ -35,7 +35,7 @@ const listInput = z.strictObject({
 export type PublicCatalogueListInput = z.input<typeof listInput>;
 
 const taxonomyLabel = { name: true, slug: true } as const;
-export const cardSelect = {
+export const posterCardSelect = {
   id: true,
   slug: true,
   title: true,
@@ -47,6 +47,10 @@ export const cardSelect = {
     where: { purpose: "POSTER", visibility: "PUBLIC" },
     select: titlePosterSelect,
   },
+} satisfies Prisma.TitleSelect;
+
+export const cardSelect = {
+  ...posterCardSelect,
   genres: {
     where: { genre: { status: "ACTIVE" } },
     orderBy: { genre: { slug: "asc" } },
@@ -80,7 +84,9 @@ export function posterUrl(
   );
 }
 
-export function toCard(row: CardRow) {
+export function toPosterCard(
+  row: Prisma.TitleGetPayload<{ select: typeof posterCardSelect }>,
+) {
   const releaseDate = readCatalogueRelease(
     row.primaryReleaseDate,
     row.partialReleaseDate,
@@ -97,6 +103,14 @@ export function toCard(row: CardRow) {
         ? Number(releaseDate.date.slice(0, 4))
         : (releaseDate?.year ?? null),
     artworkUrl: posterUrl(row.id, row.media[0], "CARD"),
+  };
+}
+
+export type PublicCataloguePoster = ReturnType<typeof toPosterCard>;
+
+export function toCard(row: CardRow) {
+  return {
+    ...toPosterCard(row),
     genres: row.genres.map(({ genre }) => genre),
     keywords: row.keywords.map(({ keyword }) => keyword),
     platforms: row.gamePlatforms.map(({ platform }) => platform),
@@ -255,7 +269,7 @@ const detailSelect = {
               { expansion: { title: "asc" } },
               { expansionTitleId: "asc" },
             ],
-            select: { expansion: { select: cardSelect } },
+            select: { expansion: { select: posterCardSelect } },
           },
           addOns: {
             where: { addOn: publicCatalogueVisibility },
@@ -366,7 +380,7 @@ const detailSelect = {
     },
     orderBy: [{ target: { title: "asc" } }, { id: "asc" }],
     take: 24,
-    select: { type: true, target: { select: cardSelect } },
+    select: { type: true, target: { select: posterCardSelect } },
   },
   incomingRelations: {
     where: {
@@ -383,7 +397,7 @@ const detailSelect = {
     },
     orderBy: [{ source: { title: "asc" } }, { id: "asc" }],
     take: 24,
-    select: { type: true, source: { select: cardSelect } },
+    select: { type: true, source: { select: posterCardSelect } },
   },
   watchProviders: {
     orderBy: [
@@ -486,12 +500,12 @@ function toTitleDetail(row: DetailRow) {
         ...row.outgoingRelations.map(({ type, target }) => ({
           direction: "OUTGOING" as const,
           type,
-          title: toCard(target),
+          title: toPosterCard(target),
         })),
         ...row.incomingRelations.map(({ type, source }) => ({
           direction: "INCOMING" as const,
           type,
-          title: toCard(source),
+          title: toPosterCard(source),
         })),
       ].filter((relation) => {
         if (seen.has(relation.title.id)) return false;
@@ -595,7 +609,7 @@ function toTitleDetail(row: DetailRow) {
           includesBaseGame: true as const,
           version,
           includedExpansions: expansions.map(({ expansion }) =>
-            toCard(expansion),
+            toPosterCard(expansion),
           ),
           includedAddOns: addOns.map(({ addOn }) => addOn),
         }),
@@ -615,16 +629,94 @@ function toTitleDetail(row: DetailRow) {
 
 export type PublicTitleDetail = ReturnType<typeof toTitleDetail>;
 
-export async function findPublicTitleDetail(
+const {
+  movie,
+  series,
+  seasons,
+  game,
+  gamePlatforms,
+  completionTime,
+  requirements,
+  ...sharedDetailSelect
+} = detailSelect;
+
+export async function findPublicTitleSummary(
   db: CatalogueDatabase,
   slug: string,
-): Promise<PublicTitleDetail | null> {
+) {
   if (!publicCatalogueSlug.safeParse(slug).success) return null;
   const row = await db.title.findUnique({
     where: { ...publicCatalogueVisibility, slug },
-    select: detailSelect,
+    select: {
+      title: true,
+      slug: true,
+      type: true,
+      overview: true,
+      primaryReleaseDate: true,
+      partialReleaseDate: true,
+    },
   });
-  return row ? toTitleDetail(row) : null;
+  if (!row) return null;
+  const release = readCatalogueRelease(
+    row.primaryReleaseDate,
+    row.partialReleaseDate,
+  );
+  return {
+    kind: row.type,
+    title: row.title,
+    slug: row.slug,
+    overview: row.overview,
+    releaseYear:
+      release?.precision === "DAY"
+        ? Number(release.date.slice(0, 4))
+        : (release?.year ?? null),
+  };
+}
+
+export async function findPublicTitleDetail(
+  db: CatalogueDatabase,
+  slug: string,
+  kind?: DetailRow["type"],
+): Promise<PublicTitleDetail | null> {
+  if (!publicCatalogueSlug.safeParse(slug).success) return null;
+  const where = {
+    ...publicCatalogueVisibility,
+    slug,
+    ...(kind && { type: kind }),
+  };
+  const emptyDetails = {
+    movie: null,
+    series: null,
+    seasons: [],
+    game: null,
+    gamePlatforms: [],
+    completionTime: null,
+    requirements: [],
+  };
+  const row =
+    kind === "GAME"
+      ? await db.title.findUnique({
+          where,
+          select: {
+            ...sharedDetailSelect,
+            game,
+            gamePlatforms,
+            completionTime,
+            requirements,
+          },
+        })
+      : kind === "SERIES"
+        ? await db.title.findUnique({
+            where,
+            select: { ...sharedDetailSelect, series, seasons },
+          })
+        : kind === "MOVIE"
+          ? await db.title.findUnique({
+              where,
+              select: { ...sharedDetailSelect, movie },
+            })
+          : await db.title.findUnique({ where, select: detailSelect });
+  return row ? toTitleDetail({ ...emptyDetails, ...row }) : null;
 }
 
 export async function findPublicPersonDetail(

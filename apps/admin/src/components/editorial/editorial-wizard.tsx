@@ -30,6 +30,10 @@ import {
 } from "@townhawll/content/editorial-contracts";
 import type { DraftGameChild } from "@townhawll/content/game-child-contracts";
 import {
+  providerIdentityKey,
+  type ProviderIdentity,
+} from "@townhawll/integrations/identity";
+import {
   editorialContentChanged,
   editorialIssueStep,
   biographyNeedsPreparation,
@@ -59,6 +63,7 @@ import {
   useEditorialAi,
   type AiDraftReceipt,
   type EditorialAiControls,
+  type PendingAiDecision,
 } from "./use-editorial-ai";
 
 const stepLabels = [
@@ -81,6 +86,51 @@ const gameStepLabels = [
   "Review",
 ] as const;
 const gameStepValues = [1, 2, 3, 4, 5, 6, 8, 7] as const;
+const pendingLabels = {
+  save: "Saving…",
+  review: "Checking…",
+  submit: "Saving to catalogue…",
+  discard: "Discarding…",
+  person: "Loading person…",
+  biographies: "Preparing biographies…",
+  biography: "Saving biography…",
+  genre: "Saving genre decision…",
+  keyword: "Saving keyword decision…",
+  overview: "Saving overview decision…",
+  generate: "Requesting AI suggestions…",
+  gameChildren: "Loading related content…",
+  refreshGameChildren: "Refreshing related content…",
+};
+
+function mergeBiographyEdits(
+  original: EditorialEdits,
+  current: EditorialEdits,
+  saved: EditorialEdits,
+  identity: ProviderIdentity,
+): EditorialEdits {
+  const key = providerIdentityKey(identity);
+  const matches = (person: { identity: ProviderIdentity }) =>
+    providerIdentityKey(person.identity) === key;
+  const before = original.changes.people?.find(matches);
+  const local = current.changes.people?.find(matches);
+  // A text edit made while the decision was saving stays in the working draft.
+  if (JSON.stringify(before) !== JSON.stringify(local)) return current;
+  const accepted = saved.changes.people?.find(matches);
+  if (!accepted) return current;
+  return {
+    ...current,
+    changes: {
+      ...current.changes,
+      people: [
+        ...(current.changes.people ?? []).filter((person) => !matches(person)),
+        accepted,
+      ],
+    },
+    clearedBiographies: (current.clearedBiographies ?? []).filter(
+      (item) => providerIdentityKey(item) !== key,
+    ),
+  };
+}
 
 type GameChildrenReceipt = DraftGameChildrenData & {
   id: string;
@@ -167,18 +217,11 @@ export function EditorialWizard({
     [edits, setEdits] = useState(initial.document.edits),
     [step, setStep] = useState(initial.currentStep),
     [pending, setPending] = useState(false),
+    [editingDuringRequest, setEditingDuringRequest] = useState(false),
+    [pendingDecision, setPendingDecision] = useState<PendingAiDecision>(),
+    [savingBiography, setSavingBiography] = useState<string | null>(null),
     [pendingAction, setPendingAction] = useState<
-      | "save"
-      | "review"
-      | "submit"
-      | "discard"
-      | "person"
-      | "biographies"
-      | "biography"
-      | "genre"
-      | "gameChildren"
-      | "refreshGameChildren"
-      | null
+      keyof typeof pendingLabels | null
     >(null),
     [error, setError] = useState<string | null>(null),
     [conflict, setConflict] = useState(false),
@@ -197,12 +240,22 @@ export function EditorialWizard({
     [leaveUrl, setLeaveUrl] = useState<string | null>(null),
     allowLeave = useRef(false),
     heading = useRef<HTMLHeadingElement>(null);
-  const contentDirty = editorialContentChanged(draft.document.edits, edits);
-  const genreBlockReason = genreReviewBlockReason(draft.document.edits, edits);
+  const contentDirty = useMemo(
+    () => editorialContentChanged(draft.document.edits, edits),
+    [draft.document.edits, edits],
+  );
+  const editingLocked =
+    pending && savingBiography === null && !editingDuringRequest;
+  const genreBlockReason = useMemo(
+    () => genreReviewBlockReason(draft.document.edits, edits),
+    [draft.document.edits, edits],
+  );
+  const editsChanged = useMemo(
+    () => JSON.stringify(edits) !== JSON.stringify(draft.document.edits),
+    [draft.document.edits, edits],
+  );
   const dirty =
-    JSON.stringify(edits) !== JSON.stringify(draft.document.edits) ||
-    step !== draft.currentStep ||
-    gameChildrenLocalDirty;
+    editsChanged || step !== draft.currentStep || gameChildrenLocalDirty;
   const document = useMemo(
     () => ({ ...draft.document, edits }),
     [draft.document, edits],
@@ -216,11 +269,12 @@ export function EditorialWizard({
   }
   function finishRequest() {
     requestInFlight.current = false;
+    setEditingDuringRequest(false);
     setPending(false);
   }
   function appliedDecision(
     receipt: AiDraftReceipt,
-    genreBaseline?: EditorialEdits,
+    baseline = draft.document.edits,
   ) {
     setDraft((old) => ({
       ...old,
@@ -228,16 +282,9 @@ export function EditorialWizard({
       document: { ...old.document, edits: receipt.edits },
     }));
     setEdits((current) =>
-      genreBaseline
-        ? reconcileGenreReviewEdits(genreBaseline, current, receipt.edits)
-        : {
-            ...receipt.edits,
-            visitedSteps: current.visitedSteps,
-            completedSteps: current.completedSteps,
-          },
+      reconcileGenreReviewEdits(baseline, current, receipt.edits),
     );
     setReview(null);
-    setNotice("Editorial decision saved.");
   }
   const ai = useEditorialAi(draft.id, draft.revision, appliedDecision);
   const franchiseAi = useEditorialAi(
@@ -253,16 +300,16 @@ export function EditorialWizard({
     "KEYWORDS",
   );
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !pending) return;
     function unload(event: BeforeUnloadEvent) {
-      if (!allowLeave.current) {
+      if (pending || !allowLeave.current) {
         event.preventDefault();
         event.returnValue = "";
       }
     }
     function click(event: MouseEvent) {
       if (
-        allowLeave.current ||
+        (!pending && allowLeave.current) ||
         event.defaultPrevented ||
         event.button !== 0 ||
         event.metaKey ||
@@ -293,7 +340,7 @@ export function EditorialWizard({
       if (
         event.navigationType !== "traverse" ||
         !event.cancelable ||
-        allowLeave.current
+        (!pending && allowLeave.current)
       )
         return;
       event.preventDefault();
@@ -307,7 +354,7 @@ export function EditorialWizard({
       window.navigation?.removeEventListener("navigate", traverse);
       window.document.removeEventListener("click", click, true);
     };
-  }, [dirty]);
+  }, [dirty, pending]);
   function change(next: EditorialEdits) {
     setEdits(synchronizeEditorialSlug(draft.document, next));
     setNotice(null);
@@ -378,8 +425,10 @@ export function EditorialWizard({
   useEffect(() => {
     if (
       candidate.title.type !== "GAME" ||
+      step !== 8 ||
       draft.importedTitle ||
       gameChildrenLoadStarted.current ||
+      pending ||
       requestInFlight.current
     )
       return;
@@ -387,6 +436,7 @@ export function EditorialWizard({
     requestInFlight.current = true;
     setPending(true);
     setPendingAction("gameChildren");
+    setEditingDuringRequest(true);
     setGameChildrenLoading(true);
     void (async () => {
       try {
@@ -394,6 +444,12 @@ export function EditorialWizard({
           action: "draftGameChildren",
           id: draft.id,
         });
+        if (saved.id !== draft.id || saved.revision !== draft.revision) {
+          setConflict(true);
+          throw new Error(
+            "The draft changed in another tab. Reload before saving.",
+          );
+        }
         applyGameChildrenResponse(saved);
       } catch (cause) {
         setGameChildrenError(
@@ -410,12 +466,20 @@ export function EditorialWizard({
           failure(cause);
       } finally {
         requestInFlight.current = false;
+        setEditingDuringRequest(false);
         setPending(false);
         setPendingAction(null);
         setGameChildrenLoading(false);
       }
     })();
-  }, [candidate.title.type, draft.id, draft.importedTitle]);
+  }, [
+    candidate.title.type,
+    draft.id,
+    draft.importedTitle,
+    draft.revision,
+    pending,
+    step,
+  ]);
   useEffect(() => {
     if (
       candidate.title.type !== "GAME" ||
@@ -442,6 +506,7 @@ export function EditorialWizard({
   refreshGameChildrenRef.current = refreshGameChildren;
   async function refreshGameChildren() {
     if (conflict || !beginRequest()) return;
+    setEditingDuringRequest(true);
     setPendingAction("refreshGameChildren");
     setGameChildrenRefreshing(true);
     setGameChildrenError(undefined);
@@ -451,6 +516,15 @@ export function EditorialWizard({
         id: draft.id,
         revision: draft.revision,
       });
+      if (
+        refreshed.id !== draft.id ||
+        refreshed.revision !== draft.revision + 1
+      ) {
+        setConflict(true);
+        throw new Error(
+          "The server returned an unexpected draft revision. Reload before saving.",
+        );
+      }
       applyGameChildrenResponse(refreshed);
       setNotice("Related game content refreshed.");
     } catch (cause) {
@@ -468,15 +542,26 @@ export function EditorialWizard({
   }
   async function runBiography(
     action: "biographies" | "biography",
-    values: object = {},
+    values: {
+      identity?: ProviderIdentity;
+      decision?: "ACCEPTED" | "REJECTED";
+    } = {},
     nextEdits?: EditorialEdits,
   ) {
     if (conflict || !beginRequest()) return;
     setPendingAction(action);
     setError(null);
     try {
-      const saved = nextEdits || dirty ? await save(nextEdits) : draft;
+      const saved =
+        nextEdits || contentDirty || gameChildrenLocalDirty
+          ? await save(nextEdits)
+          : draft;
       if (!saved) return;
+      const baseline = "document" in saved ? saved.document.edits : saved.edits;
+      const reviewedIdentity =
+        action === "biography" ? values.identity : undefined;
+      if (reviewedIdentity)
+        setSavingBiography(providerIdentityKey(reviewedIdentity));
       const receipt = await mutate<Receipt>({
         action,
         id: draft.id,
@@ -498,7 +583,18 @@ export function EditorialWizard({
             : {}),
         },
       }));
-      setEdits(receipt.edits);
+      setEdits((current) =>
+        reviewedIdentity
+          ? values.decision === "ACCEPTED"
+            ? mergeBiographyEdits(
+                baseline,
+                current,
+                receipt.edits,
+                reviewedIdentity,
+              )
+            : current
+          : receipt.edits,
+      );
       setReview(null);
       setNotice(
         action === "biographies"
@@ -510,6 +606,7 @@ export function EditorialWizard({
     } finally {
       finishRequest();
       setPendingAction(null);
+      setSavingBiography(null);
     }
   }
   async function save(nextEdits = edits): Promise<Receipt | null> {
@@ -558,7 +655,6 @@ export function EditorialWizard({
     setInvalid([]);
     setReview(null);
     setNotice("Draft saved.");
-    allowLeave.current = true;
     return receipt;
   }
   async function perform(action: "save" | "review") {
@@ -609,17 +705,22 @@ export function EditorialWizard({
   }
   async function generateProposal(target: typeof ai) {
     if (conflict || !beginRequest()) return false;
+    setPendingAction("generate");
     setError(null);
     try {
       const saved = dirty ? await save() : draft;
       if (!saved) return false;
-      await target.generate(saved.revision);
-      return true;
+      const baseline = "document" in saved ? saved.document.edits : saved.edits;
+      setEditingDuringRequest(true);
+      return await target.generate(saved.revision, (receipt) =>
+        appliedDecision(receipt, baseline),
+      );
     } catch (cause) {
       failure(cause);
       return false;
     } finally {
       finishRequest();
+      setPendingAction(null);
     }
   }
   async function submitToCatalogue() {
@@ -659,25 +760,27 @@ export function EditorialWizard({
   ) {
     const genre = field === "genre";
     if (conflict || (genre && genreBlockReason) || !beginRequest()) return;
-    if (genre) setPendingAction("genre");
+    setPendingAction(field);
+    setPendingDecision({ field, id: genreId, decision });
     try {
       const saved = !genre && contentDirty ? await save() : draft;
       if (!saved) return;
+      const baseline = "document" in saved ? saved.document.edits : saved.edits;
+      setEditingDuringRequest(true);
       await target.decide(
         saved.revision,
         field,
         decision,
         genreId,
         replaceOverview,
-        genre
-          ? (receipt) => appliedDecision(receipt, draft.document.edits)
-          : undefined,
+        (receipt) => appliedDecision(receipt, baseline),
       );
     } catch (cause) {
       failure(cause);
     } finally {
       finishRequest();
-      if (genre) setPendingAction(null);
+      setPendingAction(null);
+      setPendingDecision(undefined);
     }
   }
   const section = {
@@ -694,6 +797,9 @@ export function EditorialWizard({
       onRetry: ai.retryStatus,
       state: ai.state,
       pending: ai.pending || pending,
+      generating: ai.pending && pendingAction === "generate",
+      pendingDecision:
+        pendingDecision?.field === "keyword" ? undefined : pendingDecision,
       dirty: contentDirty,
       genreBlockReason,
       error: ai.error,
@@ -707,6 +813,9 @@ export function EditorialWizard({
       onRetry: keywordAi.retryStatus,
       state: keywordAi.state,
       pending: keywordAi.pending || pending,
+      generating: keywordAi.pending && pendingAction === "generate",
+      pendingDecision:
+        pendingDecision?.field === "keyword" ? pendingDecision : undefined,
       dirty: contentDirty,
       error: keywordAi.error,
       onGenerate: async () => {
@@ -731,14 +840,18 @@ export function EditorialWizard({
     },
     onPrepareBiographies: () => runBiography("biographies"),
     biographiesPreparing: pendingAction === "biographies",
-    onReviewBiography: (
-      identity: EditorialDocument["source"]["people"][number]["identity"],
-      decision: "ACCEPTED" | "REJECTED",
-    ) =>
-      runBiography("biography", {
-        identity,
-        decision,
-      }),
+    contributorRequestsDisabled: pending || conflict,
+    ...(savingBiography ? { savingBiography } : {}),
+    ...(!pending && {
+      onReviewBiography: (
+        identity: EditorialDocument["source"]["people"][number]["identity"],
+        decision: "ACCEPTED" | "REJECTED",
+      ) =>
+        runBiography("biography", {
+          identity,
+          decision,
+        }),
+    }),
     onLoadPerson: async (
       identity: EditorialDocument["source"]["people"][number]["identity"],
     ) => {
@@ -938,7 +1051,7 @@ export function EditorialWizard({
                 <li key={label}>
                   <button
                     type="button"
-                    disabled={pending}
+                    disabled={editingLocked}
                     onClick={() => navigate(number)}
                     aria-current={step === number ? "step" : undefined}
                     aria-label={`${index + 1}. ${isGame ? label : (EDITORIAL_STEPS[number - 1] ?? label)}`}
@@ -1024,7 +1137,7 @@ export function EditorialWizard({
               ))}
             </ul>
           )}
-          <fieldset disabled={pending || conflict} className="min-w-0">
+          <fieldset disabled={editingLocked || conflict} className="min-w-0">
             {isGame && (
               <div hidden={step !== 8}>
                 <GameChildrenSection
@@ -1034,7 +1147,8 @@ export function EditorialWizard({
                   refreshing={gameChildrenRefreshing}
                   error={gameChildrenError}
                   canOverride={canOverride}
-                  disabled={pending || conflict}
+                  disabled={editingLocked || conflict}
+                  refreshDisabled={pending || conflict}
                   onRefresh={() => void refreshGameChildren()}
                   onChange={(gameChildren) =>
                     change({ ...edits, gameChildren })
@@ -1114,23 +1228,7 @@ export function EditorialWizard({
                 aria-live="polite"
               >
                 {pending
-                  ? pendingAction === "review"
-                    ? "Checking…"
-                    : pendingAction === "biographies"
-                      ? "Preparing biographies…"
-                      : pendingAction === "biography"
-                        ? "Saving biography…"
-                        : pendingAction === "person"
-                          ? "Loading person…"
-                          : pendingAction === "discard"
-                            ? "Discarding…"
-                            : pendingAction === "genre"
-                              ? "Saving genre decision…"
-                              : pendingAction === "gameChildren"
-                                ? "Loading related content…"
-                                : pendingAction === "refreshGameChildren"
-                                  ? "Refreshing related content…"
-                                  : "Saving…"
+                  ? pendingLabels[pendingAction ?? "save"]
                   : dirty
                     ? "Unsaved changes"
                     : notice === "Draft saved."
@@ -1143,14 +1241,14 @@ export function EditorialWizard({
             <div className="flex gap-2">
               <Button
                 variant="ghost"
-                disabled={stepIndex <= 0 || pending}
+                disabled={stepIndex <= 0 || editingLocked}
                 onClick={() => navigate(stepValues[stepIndex - 1]!)}
               >
                 <ChevronLeft aria-hidden="true" className="size-4" />
                 Back
               </Button>
               {step !== finalStep ? (
-                <Button disabled={pending} onClick={next}>
+                <Button disabled={editingLocked} onClick={next}>
                   Continue
                   <ChevronRight aria-hidden="true" className="size-4" />
                 </Button>
@@ -1210,11 +1308,18 @@ export function EditorialWizard({
         className="m-auto w-[min(28rem,94vw)] rounded-lg border border-border-default bg-surface-1 p-5 text-foreground shadow-overlay backdrop:bg-black/70"
       >
         <h2 id="leave-title" className="text-lg font-semibold">
-          Leave unsaved changes?
+          {pending
+            ? "Draft request in progress"
+            : dirty
+              ? "Leave unsaved changes?"
+              : "Leave this draft?"}
         </h2>
         <p className="mt-2 text-sm leading-6 text-foreground-secondary">
-          Your last saved draft is safe. Changes since the last save will be
-          lost.
+          {pending
+            ? "Wait for the current request to finish before leaving."
+            : dirty
+              ? "Your last saved draft is safe. Changes since the last save will be lost."
+              : "Your changes are saved."}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button
@@ -1224,6 +1329,7 @@ export function EditorialWizard({
             Keep Editing
           </Button>
           <Button
+            disabled={pending}
             onClick={() => {
               allowLeave.current = true;
               leaveDialog.current?.close();
@@ -1231,7 +1337,7 @@ export function EditorialWizard({
               else if (leaveUrl) router.push(leaveUrl);
             }}
           >
-            Leave Without Saving
+            {dirty ? "Leave Without Saving" : "Leave Draft"}
           </Button>
         </div>
       </dialog>

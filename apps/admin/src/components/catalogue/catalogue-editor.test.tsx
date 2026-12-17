@@ -105,6 +105,56 @@ describe("CanonicalCatalogueEditor unified publication", () => {
     });
     container.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps catalogue fields editable during a single readiness check", async () => {
+    const initial = makeTitle();
+    let resolveReadiness!: (value: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      resolveReadiness = resolve;
+    });
+    const fetchMock = vi.fn(() => response);
+    vi.stubGlobal("fetch", fetchMock);
+    act(() =>
+      root.render(
+        <CanonicalCatalogueEditor
+          initial={initial}
+          taxonomy={[]}
+          canEdit
+          canEditBiography={false}
+          canReview
+          canPublish
+          canDelete={false}
+          publicUrl="/games/grand-theft-auto-v"
+        />,
+      ),
+    );
+    await flush();
+    const readiness = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Check readiness",
+    )!;
+    act(() => {
+      readiness.click();
+      readiness.click();
+    });
+    const title = container.querySelector<HTMLInputElement>(
+      'input[value="Grand Theft Auto V"]',
+    )!;
+    expect(title.disabled).toBe(false);
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(title, "Title edited during readiness check");
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    resolveReadiness(Response.json({ data: initial }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(title.value).toBe("Title edited during readiness check");
+    expect(readiness.disabled).toBe(false);
+    expect(container.textContent).toContain("Unsaved changes");
   });
 
   it("opens unified confirmation dialog with reviewed children and submits expectedImportedChildIds", async () => {

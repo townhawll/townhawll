@@ -75,12 +75,26 @@ export async function runPublicSearchBundle(
       ),
     };
   }
-  const raw = await searchPublic(input, filter === "all", session);
-
   const includeTitles =
     filter === "all" || filter === "games" || filter === "screen";
   const includePeople = filter === "all" || filter === "people";
   const includeUsers = filter === "all" || filter === "users";
+  const raw =
+    filter === "all"
+      ? await searchPublic(input, true, session)
+      : await (includeUsers
+          ? searchPublicProfiles(db, input, collectionViewerId(session)).then(
+              (users) => ({ titles: [], people: [], users, collections: [] }),
+            )
+          : searchPublicCatalogue(
+              db,
+              input,
+              includePeople ? "people" : "titles",
+            ).then((catalogue) => ({
+              ...catalogue,
+              users: [],
+              collections: [],
+            })));
 
   const titles = includeTitles
     ? raw.titles

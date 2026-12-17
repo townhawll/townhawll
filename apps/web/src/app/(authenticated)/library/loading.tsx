@@ -2,7 +2,8 @@ import { CatalogueGridSkeleton } from "@/components/catalogue";
 
 export default function LibraryLoading() {
   return (
-    <div className="space-y-6">
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading My Library</span>
       <div className="h-8 w-36 animate-pulse rounded bg-surface-2" />
       <div className="flex flex-col gap-8 lg:flex-row">
         <div className="hidden w-52 shrink-0 space-y-4 lg:block">

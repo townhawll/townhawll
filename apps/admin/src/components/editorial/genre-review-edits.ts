@@ -54,6 +54,17 @@ export function reconcileGenreReviewEdits(
       saved.changes.title ?? {},
     );
 
+  const localOverview = working.changes.title?.overview;
+  const previousOverview = before.changes.title?.overview;
+  const savedOverview = saved.changes.title?.overview;
+  if (
+    !equal(previousOverview, localOverview) &&
+    !equal(previousOverview, savedOverview) &&
+    !equal(localOverview, savedOverview) &&
+    equal(before.overviewSelection, working.overviewSelection)
+  )
+    result.overviewSelection = { source: "CUSTOM", operationId: null };
+
   if (!equal(before.canonicalTaxonomy, working.canonicalTaxonomy)) {
     const beforeTaxonomy = before.canonicalTaxonomy ?? emptyTaxonomySelection();
     const workingTaxonomy =
@@ -64,20 +75,32 @@ export function reconcileGenreReviewEdits(
       workingTaxonomy,
       savedTaxonomy,
     );
-    // Apply local genre additions/removals to the saved selection, retaining
-    // genres newly accepted by this request even if local input arrived late.
-    result.canonicalTaxonomy.genreIds = [
-      ...savedTaxonomy.genreIds.filter(
-        (id) =>
-          !beforeTaxonomy.genreIds.includes(id) ||
-          workingTaxonomy.genreIds.includes(id),
-      ),
-      ...workingTaxonomy.genreIds.filter(
-        (id) =>
-          !beforeTaxonomy.genreIds.includes(id) &&
-          !savedTaxonomy.genreIds.includes(id),
-      ),
+    const mergeSelection = <T>(before: T[], local: T[], saved: T[]) => [
+      ...saved.filter((id) => !before.includes(id) || local.includes(id)),
+      ...local.filter((id) => !before.includes(id) && !saved.includes(id)),
     ];
+    // Keep new AI selections alongside manual changes made during the request.
+    result.canonicalTaxonomy.genreIds = mergeSelection(
+      beforeTaxonomy.genreIds,
+      workingTaxonomy.genreIds,
+      savedTaxonomy.genreIds,
+    );
+    result.canonicalTaxonomy.keywordIds = mergeSelection(
+      beforeTaxonomy.keywordIds,
+      workingTaxonomy.keywordIds,
+      savedTaxonomy.keywordIds,
+    );
+    const evidenceById = (rows: typeof beforeTaxonomy.keywordEvidence) =>
+      Object.fromEntries(rows.map((row) => [row.keywordId, row]));
+    result.canonicalTaxonomy.keywordEvidence = Object.values(
+      preserveLocalFields(
+        evidenceById(beforeTaxonomy.keywordEvidence),
+        evidenceById(workingTaxonomy.keywordEvidence),
+        evidenceById(savedTaxonomy.keywordEvidence),
+      ),
+    ).filter(({ keywordId }) =>
+      result.canonicalTaxonomy!.keywordIds.includes(keywordId),
+    );
   }
   // AI review history is writable only through server-side decision services.
   if (saved.aiReviews) result.aiReviews = saved.aiReviews;

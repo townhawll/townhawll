@@ -31,10 +31,12 @@ function FieldError({ errors }: Readonly<{ errors: string[] | undefined }>) {
 
 export function OnboardingForm({
   avatarUrl,
+  callbackUrl,
   initialStep,
   initialValues,
 }: Readonly<{
   avatarUrl: string | null;
+  callbackUrl: string;
   initialStep: 1 | 2;
   initialValues: {
     username: string;
@@ -84,6 +86,7 @@ export function OnboardingForm({
             Choose the name people will see on TownHawll.
           </p>
           <form action={profileAction} className="mt-6 grid gap-5" noValidate>
+            <input name="callbackUrl" type="hidden" value={callbackUrl} />
             <div className="grid gap-2">
               <Label htmlFor="username">Username</Label>
               <Input
@@ -158,6 +161,7 @@ export function OnboardingForm({
             way.
           </p>
           <form action={focusAction} className="mt-6 grid gap-5" noValidate>
+            <input name="callbackUrl" type="hidden" value={callbackUrl} />
             <fieldset aria-describedby="focus-error" className="grid gap-3">
               <legend className="mb-3 text-sm font-medium text-foreground">
                 Content focus

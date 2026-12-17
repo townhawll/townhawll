@@ -6,12 +6,18 @@ import {
   initialEditorialDocument,
   materializeEditorial,
   editorialField,
+  editPersonBiography,
 } from "@townhawll/content/editorial";
 import { editorialDocumentSchema } from "@townhawll/content/editorial-contracts";
 import { contributorHandoff } from "../../../../../packages/content/src/editorial/contributors.fixtures.ts";
 import { prepareBiography } from "../../../../../packages/content/src/editorial/biographies.ts";
 import { FeaturedContributorsEditor } from "./featured-contributors-editor";
 import { ContributorBiographyEditor } from "./contributor-biography-editor";
+import { EditorialWizard } from "./editorial-wizard";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 let root: Root, container: HTMLDivElement;
 async function update(run: () => void) {
@@ -55,6 +61,103 @@ function button(text: string) {
 }
 
 describe("featured biography review", () => {
+  it("keeps typing available during acceptance and preserves changes made before the response", async () => {
+    const doc = fixture();
+    const person = doc.source.people[0]!;
+    doc.edits.featuredCast = [person.identity];
+    const acceptedText = doc.biographies?.find(
+      ({ identity }) => identity.id === person.identity.id,
+    )?.text;
+    if (!acceptedText) throw new Error("Expected a prepared biography.");
+    let resolveResponse!: (value: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      resolveResponse = resolve;
+    });
+    const acceptRequest = vi.fn(() => response);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, options?: RequestInit) =>
+        url === "/api/content/drafts" && options?.method === "POST"
+          ? acceptRequest()
+          : Promise.resolve(Response.json({ ok: true, data: [] })),
+      ),
+    );
+    await update(() =>
+      root.render(
+        <EditorialWizard
+          initial={{
+            id: "11111111-1111-4111-8111-111111111111",
+            revision: 1,
+            creatorId: "staff",
+            status: "WORKING",
+            currentStep: 5,
+            createdAt: "2026-12-16T00:00:00Z",
+            updatedAt: "2026-12-16T00:00:00Z",
+            document: doc,
+          }}
+        />,
+      ),
+    );
+    const editor = container.querySelector(
+      `[aria-label="Biography for ${person.name}"]`,
+    )!;
+    const accept = editor.querySelector<HTMLButtonElement>("button")!;
+    const input = editor.querySelector("textarea")!;
+    await update(() => accept.click());
+    expect(accept.disabled).toBe(true);
+    expect(input.matches(":disabled")).toBe(false);
+    await update(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(input, "This correction was typed during the request.");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await update(() =>
+      container
+        .querySelector<HTMLButtonElement>('nav button[aria-label^="1."]')!
+        .click(),
+    );
+    const originalTitle = [...container.querySelectorAll("label")].find(
+      (label) => label.textContent?.trim() === "Original title",
+    )?.control;
+    if (!(originalTitle instanceof HTMLInputElement))
+      throw new Error("Expected an original title field.");
+    expect(originalTitle.matches(":disabled")).toBe(false);
+    await update(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(originalTitle, "Unrelated edit during biography review");
+      originalTitle.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await update(() =>
+      resolveResponse(
+        Response.json({
+          ok: true,
+          data: {
+            revision: 2,
+            status: "WORKING",
+            currentStep: 5,
+            edits: editPersonBiography(doc.edits, person, acceptedText),
+          },
+        }),
+      ),
+    );
+    expect(acceptRequest).toHaveBeenCalledTimes(1);
+    expect(originalTitle.value).toBe("Unrelated edit during biography review");
+    await update(() =>
+      container
+        .querySelector<HTMLButtonElement>('nav button[aria-label^="5."]')!
+        .click(),
+    );
+    expect(
+      container.querySelector(
+        `[aria-label="Biography for ${person.name}"] textarea`,
+      ),
+    ).toHaveProperty("value", "This correction was typed during the request.");
+  });
+
   it("blocks approval of raw provider text while a newly featured biography is being prepared", async () => {
     const doc = fixture(),
       person = doc.source.people[2]!,

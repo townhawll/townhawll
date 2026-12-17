@@ -8,6 +8,7 @@ import {
   acceptedEditorialSubmission,
   editorialField,
   missing,
+  values,
   editorialRequirements,
   editorialIssueStep,
   editorialContentChanged,
@@ -1077,5 +1078,142 @@ describe("editorial documents", () => {
       isAnime: editorialField(false, provenance),
     };
     expect(reviewEditorialDocument(document, clear).ready).toBe(true);
+  });
+
+  it("excludes unwanted series seasons from materialization, poster selection, and submission while preserving original season numbers", () => {
+    const document = initialEditorialDocument(handoff("SERIES"));
+    const provenance = document.source.title.mappings[0]!;
+    const season0 = {
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "100",
+      },
+      seriesIdentity: document.source.title.identity,
+      seasonNumber: 0,
+      name: "Specials",
+      overview: missing,
+      airDate: missing,
+      episodeCount: editorialField(4, provenance),
+      averageEpisodeRuntime: missing,
+      media: editorialField(
+        [
+          {
+            provenance,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "100",
+              },
+            },
+            purpose: "POSTER" as const,
+            sourceType: "POSTER" as const,
+            providerAssetId: "100",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s0.jpg",
+            width: 500,
+            height: 750,
+            aspectRatio: 0.67,
+            languageCode: null,
+            rankHint: null,
+          },
+        ],
+        provenance,
+      ),
+      provenance,
+    };
+    const season1 = {
+      ...season0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "101",
+      },
+      seasonNumber: 1,
+      name: "Season 1",
+      media: editorialField(
+        [
+          {
+            ...values(season0.media)[0]!,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "101",
+              },
+            },
+            providerAssetId: "101",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s1.jpg",
+          },
+        ],
+        provenance,
+      ),
+    };
+    const season2 = {
+      ...season0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "102",
+      },
+      seasonNumber: 2,
+      name: "Season 2",
+      media: editorialField(
+        [
+          {
+            ...values(season0.media)[0]!,
+            owner: {
+              kind: "SEASON" as const,
+              identity: {
+                provider: "TMDB" as const,
+                entity: "season" as const,
+                id: "102",
+              },
+            },
+            providerAssetId: "102",
+            sourceUrl: "https://image.tmdb.org/t/p/original/s2.jpg",
+          },
+        ],
+        provenance,
+      ),
+    };
+    document.source.seasons = editorialField(
+      [season0, season1, season2],
+      provenance,
+    );
+
+    const excludedEdits = validateEditorialEdits(document, {
+      ...document.edits,
+      excludedSeasons: [season0.identity],
+    });
+    const materialized = materializeEditorial({
+      ...document,
+      edits: excludedEdits,
+    });
+    expect(values(materialized.seasons).map((s) => s.seasonNumber)).toEqual([
+      1, 2,
+    ]);
+    expect(
+      editorialMediaOptions(document.source, new Set(["TMDB:season:100"])).some(
+        (option) => option.image.owner.identity.id === "100",
+      ),
+    ).toBe(false);
+
+    // Reject unknown season identities and non-SERIES exclusions
+    expect(() =>
+      validateEditorialEdits(document, {
+        ...document.edits,
+        excludedSeasons: [{ provider: "TMDB", entity: "season", id: "999" }],
+      }),
+    ).toThrow();
+    const movieDoc = initialEditorialDocument(handoff("MOVIE"));
+    expect(() =>
+      validateEditorialEdits(movieDoc, {
+        ...movieDoc.edits,
+        excludedSeasons: [season0.identity],
+      }),
+    ).toThrow();
   });
 });

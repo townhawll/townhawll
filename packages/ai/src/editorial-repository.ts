@@ -316,7 +316,7 @@ export function createEditorialEnrichmentRepository(db: Database) {
             edits,
           },
           requestId,
-          { transaction: tx, operationId: op.id },
+          { transaction: tx, lockedDraft: row, taxonomy },
         );
         const resolved = keywords
           ? keywords.suggestions.every((keyword) =>

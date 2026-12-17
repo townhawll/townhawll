@@ -96,9 +96,10 @@ export function createGameDraftOperations(
     previous?: Row["data"],
   ) => Prisma.InputJsonValue,
 ) {
-  async function load(tx: Tx, staff: StaffContext, id: string) {
-    const row = await tx.editorialImportDraft.findUnique({ where: { id } });
-    if (!row || row.titleType !== "GAME")
+  async function load(tx: Tx, staff: StaffContext, id: string, loaded?: Row) {
+    const row =
+      loaded ?? (await tx.editorialImportDraft.findUnique({ where: { id } }));
+    if (!row || row.id !== id || row.titleType !== "GAME")
       throw new EditorialDraftError("NOT_FOUND");
     mayEdit(staff, row);
     return { row, document: readSavedEditorialDocument(row.data) };
@@ -185,10 +186,13 @@ export function createGameDraftOperations(
     };
   }
   return {
-    async plan(staff: StaffContext, id: string) {
+    async plan(staff: StaffContext, id: string, loaded?: Row) {
       requireImportCreation(staff);
-      const { row, document } = await load(db, staff, id);
-      const defaults = await providerDefaults(db, document);
+      const { row, document } = await load(db, staff, id, loaded);
+      const [defaults, parent] = await Promise.all([
+        providerDefaults(db, document),
+        resolveGameParent(db, document),
+      ]);
       const platformIds = [
         ...new Set([
           ...defaults.platforms.map(({ platformId }) => platformId),
@@ -217,7 +221,7 @@ export function createGameDraftOperations(
         edits: document.gameChild ?? null,
         result: importedChild(row),
         suggestion: gameImportSuggestion(document),
-        parent: await resolveGameParent(db, document),
+        parent,
         defaults,
         platformNames: Object.fromEntries(
           platforms.map(({ id: platformId, name }) => [platformId, name]),

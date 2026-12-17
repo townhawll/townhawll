@@ -45,17 +45,27 @@ export function indiaWatchProviders(
 }
 
 /** A one-season series uses its title poster; specials do not count as a season. */
-export function hasMultipleSeasons(source: EditorialCandidate) {
+export function hasMultipleSeasons(
+  source: EditorialCandidate,
+  excludedSeasonKeys?: ReadonlySet<string>,
+) {
   if (source.title.type !== "SERIES") return false;
   const count = source.title.metadata.numberOfSeasons;
-  const known =
+  const knownSeasons =
     source.seasons.state === "known"
-      ? new Set(
-          source.seasons.value
-            .filter((s) => s.seasonNumber > 0)
-            .map((s) => s.seasonNumber),
-        ).size
-      : 0;
+      ? source.seasons.value.filter(
+          (s) =>
+            !excludedSeasonKeys?.has(
+              `${s.identity.provider}:${s.identity.entity}:${s.identity.id}`,
+            ),
+        )
+      : [];
+  const known = new Set(
+    knownSeasons.filter((s) => s.seasonNumber > 0).map((s) => s.seasonNumber),
+  ).size;
+  if (excludedSeasonKeys?.size && source.seasons.state === "known") {
+    return known > 1;
+  }
   return known > 1 || (count.state === "known" && count.value > 1);
 }
 

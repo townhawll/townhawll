@@ -466,6 +466,12 @@ export function createEditorialService(dependencies: Dependencies) {
           correctedSections: Object.keys(draft.document.edits.changes),
         };
       }),
+    draftPage: (id: string, forceClassify: boolean, requestId: string) =>
+      run("get", requestId, (staff, repository) => {
+        if (!draftIdSchema.safeParse(id).success)
+          throw new EditorialDraftError("NOT_FOUND");
+        return repository.draftPage(staff, id, forceClassify);
+      }),
     get: (id: unknown, requestId: string) =>
       run("get", requestId, async (staff, r) => {
         const value = draftIdSchema.safeParse(id);

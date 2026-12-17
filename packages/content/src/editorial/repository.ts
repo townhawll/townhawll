@@ -386,7 +386,7 @@ export function createEditorialRepository(
     },
   ) {
     return database.$transaction(async (tx) => {
-      const changed = await tx.editorialImportDraft.updateMany({
+      const [updated] = await tx.editorialImportDraft.updateManyAndReturn({
         where: {
           id: old.id,
           revision: old.revision,
@@ -399,7 +399,7 @@ export function createEditorialRepository(
           lastEditorId: staff.userId,
         },
       });
-      if (changed.count !== 1) throw new EditorialDraftError("CONFLICT");
+      if (!updated) throw new EditorialDraftError("CONFLICT");
       await appendAuditEvent(tx, {
         actorId: staff.userId,
         actorRoles: [...staff.roles],
@@ -413,11 +413,7 @@ export function createEditorialRepository(
           ...(review ? { biography: review } : {}),
         },
       });
-      return view(
-        await tx.editorialImportDraft.findUniqueOrThrow({
-          where: { id: old.id },
-        }),
-      );
+      return view(updated);
     });
   }
   async function biographies(
@@ -609,11 +605,10 @@ export function createEditorialRepository(
     },
     requestId: string,
   ) {
-    const old = await load(staff, input.id),
-      previous = await resolvedView(old),
-      document = previous.document;
+    const old = await load(staff, input.id);
     if (old.revision !== input.revision)
       throw new EditorialDraftError("CONFLICT");
+    const { document } = await resolvedView(old);
     const key = providerIdentityKey(input.identity),
       member = featuredPeople(document).find(
         (row) => providerIdentityKey(row.person.identity) === key,
@@ -1150,12 +1145,24 @@ export function createEditorialRepository(
       edits: unknown;
     },
     requestId: string,
-    aiContext?: { transaction: Prisma.TransactionClient; operationId: string },
+    aiContext?: {
+      transaction: Prisma.TransactionClient;
+      lockedDraft: Row;
+      taxonomy: TaxonomySnapshot;
+    },
   ) {
-    const old = await load(staff, input.id),
-      previous = await resolvedView(old);
+    const old = aiContext?.lockedDraft ?? (await load(staff, input.id));
+    if (aiContext) {
+      if (old.id !== input.id || old.destination !== "TITLE")
+        throw new EditorialDraftError("NOT_FOUND");
+      mayEdit(staff, old);
+      if (old.importedTitleId) throw new EditorialDraftError("IMPORTED");
+      if (!hasPermission(staff.roles, PERMISSION.AI_VERIFY))
+        throw new EditorialDraftError("FORBIDDEN");
+    }
     if (old.revision !== input.revision)
       throw new EditorialDraftError("CONFLICT");
+    const previous = await resolvedView(old, aiContext?.transaction);
     const edits = validateEditorialEdits(previous.document, input.edits),
       document = { ...previous.document, edits },
       contentChanged = editorialContentChanged(previous.document.edits, edits, {
@@ -1171,22 +1178,20 @@ export function createEditorialRepository(
               previous.document.edits.overviewSelection.operationId)))
     )
       throw new EditorialDraftError("INVALID_INPUT");
-    if (aiContext && !hasPermission(staff.roles, PERMISSION.AI_VERIFY))
-      throw new EditorialDraftError("FORBIDDEN");
     await verifyNewFranchises(document, previous.document);
     await validateAvailability(document);
     const persist = async (tx: Prisma.TransactionClient) => {
-      await lockTaxonomy(tx);
+      if (!aiContext) await lockTaxonomy(tx);
       if (!aiContext) await validateDraftGameChildren(tx, staff, document);
       checkDraftTaxonomy(
         edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
         previous.document.edits.canonicalTaxonomy ?? emptyTaxonomySelection(),
         document.source.title.type,
-        await readTaxonomy(tx),
+        aiContext?.taxonomy ?? (await readTaxonomy(tx)),
       );
       if (!contentChanged || aiContext)
         await carryFranchiseProposal(tx, old.id, input.revision, edits);
-      const changed = await tx.editorialImportDraft.updateMany({
+      const [updated] = await tx.editorialImportDraft.updateManyAndReturn({
         where: {
           id: old.id,
           revision: input.revision,
@@ -1200,7 +1205,7 @@ export function createEditorialRepository(
           lastEditorId: staff.userId,
         },
       });
-      if (changed.count !== 1) throw new EditorialDraftError("CONFLICT");
+      if (!updated) throw new EditorialDraftError("CONFLICT");
       await appendAuditEvent(tx, {
         actorId: staff.userId,
         actorRoles: [...staff.roles],
@@ -1279,11 +1284,7 @@ export function createEditorialRepository(
           editorialStatus: { before: old.status, after: "WORKING" },
         },
       });
-      return view(
-        await tx.editorialImportDraft.findUniqueOrThrow({
-          where: { id: old.id },
-        }),
-      );
+      return view(updated);
     };
     return aiContext
       ? persist(aiContext.transaction)
@@ -1396,10 +1397,56 @@ export function createEditorialRepository(
       };
     });
   }
+  const gameImport = createGameDraftOperations(database, mayEdit, json);
+  async function readDraftRow(row: Row) {
+    if (!row.importedTitleId) return resolvedView(row);
+    const title = await database.title.findUniqueOrThrow({
+      where: { id: row.importedTitleId },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        deletedAt: true,
+        publicationStatus: true,
+      },
+    });
+    const { deletedAt, publicationStatus, ...identity } = title;
+    return {
+      ...view(row),
+      importedTitle: {
+        ...identity,
+        ...(deletedAt && { deleted: true as const }),
+        ...(publicationStatus === "PUBLISHED" && { published: true as const }),
+      },
+    };
+  }
+
   return {
     draftGameChildren,
     refreshDraftGameChildren,
-    gameImport: createGameDraftOperations(database, mayEdit, json),
+    gameImport,
+    draftPage: async (
+      staff: StaffContext,
+      id: string,
+      forceClassify: boolean,
+    ) => {
+      const row = await database.editorialImportDraft.findUnique({
+        where: { id },
+      });
+      if (!row) throw new EditorialDraftError("NOT_FOUND");
+      mayEdit(staff, row);
+      const plan =
+        row.titleType === "GAME" ? await gameImport.plan(staff, id, row) : null;
+      const classificationRequired =
+        plan &&
+        !plan.importedTitleId &&
+        (forceClassify || !plan.canonicalReady);
+      const draft =
+        row.destination === "TITLE" && !classificationRequired && !plan?.result
+          ? await readDraftRow(row)
+          : null;
+      return { plan, draft };
+    },
     validateAvailability: async (
       staff: StaffContext,
       document: EditorialDocument,
@@ -1512,28 +1559,7 @@ export function createEditorialRepository(
     list,
     get: async (staff: StaffContext, id: string) => {
       const row = await load(staff, id, true);
-      if (!row.importedTitleId) return resolvedView(row);
-      const title = await database.title.findUniqueOrThrow({
-        where: { id: row.importedTitleId },
-        select: {
-          id: true,
-          title: true,
-          slug: true,
-          deletedAt: true,
-          publicationStatus: true,
-        },
-      });
-      const { deletedAt, publicationStatus, ...identity } = title;
-      return {
-        ...view(row),
-        importedTitle: {
-          ...identity,
-          ...(deletedAt && { deleted: true as const }),
-          ...(publicationStatus === "PUBLISHED" && {
-            published: true as const,
-          }),
-        },
-      };
+      return readDraftRow(row);
     },
   };
 }

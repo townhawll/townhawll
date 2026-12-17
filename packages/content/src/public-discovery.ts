@@ -4,10 +4,12 @@ import { z } from "zod";
 import { canonicalIdSchema } from "./contracts.ts";
 import {
   cardSelect,
+  posterCardSelect,
   optimizedArtworkUrl,
   publicCatalogueVisibility,
   toCard,
-  type PublicCatalogueCard,
+  toPosterCard,
+  type PublicCataloguePoster,
 } from "./public-catalogue.ts";
 import { getFranchiseCoverUrl } from "./franchise-covers.ts";
 import { franchiseMemberOrder } from "./franchise-membership.ts";
@@ -318,7 +320,7 @@ export async function readPublicHomepage(
       where: { ...where, primaryReleaseDate: { gte: recentStart, lte: today } },
       orderBy: [{ primaryReleaseDate: "desc" }, { id: "asc" }],
       take: limit,
-      select: cardSelect,
+      select: posterCardSelect,
     }),
     db.title.findMany({
       where: {
@@ -331,7 +333,7 @@ export async function readPublicHomepage(
       orderBy: [{ primaryReleaseDate: "asc" }, { id: "asc" }],
       take: Math.max(limit * 4, 48),
       select: {
-        ...cardSelect,
+        ...posterCardSelect,
         _count: {
           select: {
             libraryEntries: { where: interestedEntriesWhere },
@@ -357,17 +359,17 @@ export async function readPublicHomepage(
     },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: limit,
-    select: cardSelect,
+    select: posterCardSelect,
   });
   // The public catalogue has no user hype signal yet.
-  const hyped: PublicCatalogueCard[] = [];
+  const hyped: PublicCataloguePoster[] = [];
   return {
-    recentlyReleased: recent.map(toCard),
+    recentlyReleased: recent.map(toPosterCard),
     comingSoon: upcoming.map((row) => ({
-      ...toCard(row),
+      ...toPosterCard(row),
       interestedCount: row._count.libraryEntries,
     })),
-    discoverMore: discover.map(toCard),
+    discoverMore: discover.map(toPosterCard),
     hyped,
   };
 }
@@ -662,57 +664,62 @@ export type PublicSearchInput = z.input<typeof publicSearchSchema>;
 export async function searchPublicCatalogue(
   db: Pick<PrismaClient, "title" | "person">,
   input: PublicSearchInput,
+  scope: "all" | "titles" | "people" = "all",
 ) {
   const { query, limit } = publicSearchSchema.parse(input);
   const text = query ? textMatch(query) : null;
   const [titles, people] = query
     ? await Promise.all([
-        db.title.findMany({
-          where: { ...publicCatalogueVisibility, ...matchingTitles(query) },
-          orderBy: [{ title: "asc" }, { id: "asc" }],
-          take: limit,
-          select: {
-            ...cardSelect,
-            game: {
+        scope !== "people"
+          ? db.title.findMany({
+              where: { ...publicCatalogueVisibility, ...matchingTitles(query) },
+              orderBy: [{ title: "asc" }, { id: "asc" }],
+              take: limit,
               select: {
-                versions: {
-                  where: { ...publicCatalogueVisibility, name: text! },
-                  orderBy: [{ name: "asc" }, { id: "asc" }],
-                  take: 3,
-                  select: { id: true, name: true },
-                },
-                editions: {
-                  where: { ...publicCatalogueVisibility, name: text! },
-                  orderBy: [{ name: "asc" }, { id: "asc" }],
-                  take: 3,
-                  select: { id: true, name: true },
-                },
-                addOns: {
-                  where: { ...publicCatalogueVisibility, name: text! },
-                  orderBy: [{ name: "asc" }, { id: "asc" }],
-                  take: 3,
-                  select: { id: true, name: true },
+                ...cardSelect,
+                game: {
+                  select: {
+                    versions: {
+                      where: { ...publicCatalogueVisibility, name: text! },
+                      orderBy: [{ name: "asc" }, { id: "asc" }],
+                      take: 3,
+                      select: { id: true, name: true },
+                    },
+                    editions: {
+                      where: { ...publicCatalogueVisibility, name: text! },
+                      orderBy: [{ name: "asc" }, { id: "asc" }],
+                      take: 3,
+                      select: { id: true, name: true },
+                    },
+                    addOns: {
+                      where: { ...publicCatalogueVisibility, name: text! },
+                      orderBy: [{ name: "asc" }, { id: "asc" }],
+                      take: 3,
+                      select: { id: true, name: true },
+                    },
+                  },
                 },
               },
-            },
-          },
-        }),
-        db.person.findMany({
-          where: {
-            name: text!,
-            credits: { some: { title: publicCatalogueVisibility } },
-          },
-          orderBy: [...termOrder],
-          take: limit,
-          select: {
-            id: true,
-            name: true,
-            media: {
-              where: { visibility: "PUBLIC", purpose: "PERSON_IMAGE" },
-              select: titlePosterSelect,
-            },
-          },
-        }),
+            })
+          : [],
+        scope !== "titles"
+          ? db.person.findMany({
+              where: {
+                name: text!,
+                credits: { some: { title: publicCatalogueVisibility } },
+              },
+              orderBy: [...termOrder],
+              take: limit,
+              select: {
+                id: true,
+                name: true,
+                media: {
+                  where: { visibility: "PUBLIC", purpose: "PERSON_IMAGE" },
+                  select: titlePosterSelect,
+                },
+              },
+            })
+          : [],
       ])
     : [[], []];
   return {

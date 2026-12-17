@@ -189,6 +189,7 @@ export function GameChildManager({
     () => new Set(),
   );
   const lock = useRef(false);
+  const discoveryInFlight = useRef(false);
   const loaded = useRef<string | undefined>(undefined);
   const dirty = Boolean(form && JSON.stringify(form) !== baseline);
   const editing = Boolean(child);
@@ -197,7 +198,8 @@ export function GameChildManager({
     : canCreate;
 
   async function discoverRelated() {
-    if (discovering) return;
+    if (discoveryInFlight.current) return;
+    discoveryInFlight.current = true;
     setDiscovering(true);
     setDiscoveryError(undefined);
     try {
@@ -213,6 +215,7 @@ export function GameChildManager({
           : "Related provider content could not be loaded.",
       );
     } finally {
+      discoveryInFlight.current = false;
       setDiscovering(false);
     }
   }

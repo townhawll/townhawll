@@ -1,6 +1,7 @@
 export default function DashboardLoading() {
   return (
-    <div className="mx-auto max-w-7xl animate-pulse space-y-5">
+    <div role="status" className="mx-auto max-w-7xl space-y-5">
+      <span className="sr-only">Loading dashboard</span>
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1.5">
           <div className="h-7 w-28 rounded bg-surface-2" />

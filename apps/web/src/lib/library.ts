@@ -11,6 +11,7 @@ import {
 import { db } from "@townhawll/db";
 
 import { auth } from "@/auth";
+import { getCurrentSession } from "@/lib/current-user";
 import {
   DEFAULT_LIBRARY_PAGE_SIZE,
   getQueryArgsForLibraryView,
@@ -24,7 +25,7 @@ import {
 import { toCatalogueTitleItem } from "@/lib/public-catalogue-adapters";
 
 export async function getTitleLibraryState(titleId: string) {
-  return readTitleState(db, await auth(), titleId);
+  return readTitleState(db, await getCurrentSession(), titleId);
 }
 
 export function getTitleInterestCount(titleId: string) {
@@ -32,7 +33,7 @@ export function getTitleInterestCount(titleId: string) {
 }
 
 export async function listUserLibrary(input?: ListUserLibraryInput) {
-  return readLibrary(db, await auth(), input);
+  return readLibrary(db, await getCurrentSession(), input);
 }
 
 export async function setLibraryStatus(input: SetLibraryStatusInput) {
@@ -68,33 +69,32 @@ export async function loadUserLibraryPage(
   pageSize: number;
   total: number;
 }> {
-  const session = await auth();
+  const session = await getCurrentSession();
   const trimmedQuery = filters.query.trim() || undefined;
   const pageSize = DEFAULT_LIBRARY_PAGE_SIZE;
   const queryArgs = getQueryArgsForLibraryView(filters.view);
   const isUpcoming = filters.view === "upcoming";
 
-  const [gamesCountRes, moviesCountRes, showsCountRes, currentRes] =
-    await Promise.all([
-      readLibrary(db, session, { kind: "GAME", page: 1, pageSize: 1 }),
-      readLibrary(db, session, { kind: "MOVIE", page: 1, pageSize: 1 }),
-      readLibrary(db, session, { kind: "SERIES", page: 1, pageSize: 1 }),
-      readLibrary(db, session, {
-        ...queryArgs,
-        ...(trimmedQuery ? { query: trimmedQuery } : {}),
-        sort: isUpcoming ? "release" : filters.sort,
-        page: isUpcoming ? 1 : filters.page,
-        pageSize: isUpcoming ? 100 : pageSize,
-      }),
-    ]);
+  const currentRes = await readLibrary(
+    db,
+    session,
+    {
+      ...queryArgs,
+      ...(trimmedQuery ? { query: trimmedQuery } : {}),
+      sort: isUpcoming ? "release" : filters.sort,
+      page: isUpcoming ? 1 : filters.page,
+      pageSize: isUpcoming ? 100 : pageSize,
+    },
+    true,
+  );
 
   const counts: LibraryCounts = {
     all: currentRes.counts.total,
     byStatus: currentRes.counts.byStatus,
-    games: gamesCountRes.total,
-    movies: moviesCountRes.total,
+    games: currentRes.counts.byKind?.GAME ?? 0,
+    movies: currentRes.counts.byKind?.MOVIE ?? 0,
     ownedGames: currentRes.counts.owned,
-    shows: showsCountRes.total,
+    shows: currentRes.counts.byKind?.SERIES ?? 0,
   };
 
   const mappedItems = currentRes.items.map(mapCardToLibraryEntry);

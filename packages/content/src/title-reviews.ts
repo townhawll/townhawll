@@ -16,7 +16,11 @@ import {
 import { z } from "zod";
 
 import { ratingBadge } from "./audience-pulse.ts";
-import { findTitleSeason, canEngageWithSeason } from "./season-engagement.ts";
+import {
+  findTitleSeason,
+  canEngageWithSeason,
+  visibleEngagementTitleWhere,
+} from "./season-engagement.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import {
   canEngageWithTitle,
@@ -240,12 +244,10 @@ export async function getTitleReviews(
     async (tx) => {
       if (
         !(await tx.title.findUnique({
-          where: { id: titleId, ...publicCatalogueVisibility },
+          where: visibleEngagementTitleWhere(titleId, seasonKey),
           select: { id: true },
         }))
       )
-        return null;
-      if (seasonKey && !(await findTitleSeason(tx, titleId, seasonKey)))
         return null;
       const where = {
         titleId,
@@ -256,26 +258,29 @@ export async function getTitleReviews(
       const pageCount = Math.max(1, Math.ceil(total / pageSize));
       const currentPage = Math.min(page, pageCount);
       const direction = sort === "oldest" ? "asc" : "desc";
-      const rows = await tx.review.findMany({
-        where,
-        orderBy: [
-          ...(sort === "most-helpful"
-            ? [{ helpfulVotes: { _count: "desc" } } as const]
-            : []),
-          { createdAt: direction },
-          { id: direction },
-        ],
-        skip: (currentPage - 1) * pageSize,
-        take: pageSize,
-        select: {
-          ...ownSelect,
-          ...reviewHelpfulSelect(session),
-          userId: true,
-          createdAt: true,
-          updatedAt: true,
-          user: { select: { profile: { select: profileSelect } } },
-        },
-      });
+      const rows =
+        total === 0
+          ? []
+          : await tx.review.findMany({
+              where,
+              orderBy: [
+                ...(sort === "most-helpful"
+                  ? [{ helpfulVotes: { _count: "desc" } } as const]
+                  : []),
+                { createdAt: direction },
+                { id: direction },
+              ],
+              skip: (currentPage - 1) * pageSize,
+              take: pageSize,
+              select: {
+                ...ownSelect,
+                ...reviewHelpfulSelect(session),
+                userId: true,
+                createdAt: true,
+                updatedAt: true,
+                user: { select: { profile: { select: profileSelect } } },
+              },
+            });
       const profile = userId
         ? await tx.profile.findFirst({
             where: { ...profileWhere(), userId },

@@ -185,8 +185,25 @@ const personIdentitySelection = z
     "Duplicate person identities are not allowed.",
   )
   .optional();
+const seasonIdentitySelection = z
+  .array(
+    providerIdentitySchema.refine((identity) => identity.entity === "season"),
+  )
+  .max(200)
+  .refine(
+    (identities) =>
+      new Set(
+        identities.map(
+          (identity) =>
+            `${identity.provider}:${identity.entity}:${identity.id}`,
+        ),
+      ).size === identities.length,
+    "Duplicate season identities are not allowed.",
+  )
+  .optional();
 export const editorialEditsSchema = z.strictObject({
   gameChildren: draftGameChildrenSchema.optional(),
+  excludedSeasons: seasonIdentitySelection,
   // Array order is editorial rank; explicit empty arrays must remain empty.
   externalFranchises: externalFranchisesSchema.optional(),
   catalogueFranchises: catalogueFranchisesSchema.optional(),

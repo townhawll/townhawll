@@ -2,6 +2,7 @@
 
 import { Button, Checkbox, Input, Select, buttonVariants } from "@townhawll/ui";
 import Link from "next/link";
+import Form from "next/form";
 import { useState, type ReactNode } from "react";
 import {
   TitleDetailLayout,
@@ -41,7 +42,7 @@ export function FranchiseTitleLayout({
     <TitleDetailLayout
       activeFilters={activeFilters}
       filters={
-        <form action={path} className="space-y-4">
+        <Form action={path} className="space-y-4" scroll={false}>
           <Input
             type="search"
             name="q"
@@ -83,7 +84,7 @@ export function FranchiseTitleLayout({
               </Link>
             )}
           </div>
-        </form>
+        </Form>
       }
     >
       {children}

@@ -190,7 +190,9 @@ async function readActivity(
         seasonKey: "",
         ...(query.category && { category: query.category }),
       } satisfies Prisma.RatingWhereInput;
-      const paging = paginate(await tx.rating.count({ where }), query.page);
+      const total =
+        query.kind || query.category ? await tx.rating.count({ where }) : rated;
+      const paging = paginate(total, query.page);
       const rows = await tx.rating.findMany({
         where,
         orderBy: [...recentTitleOrder],

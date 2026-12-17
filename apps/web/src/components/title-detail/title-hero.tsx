@@ -7,6 +7,8 @@ import { getCatalogueKindLabel, TitleArtwork } from "@/components/catalogue";
 import { ArtworkZoom } from "@/components/catalogue/artwork-zoom";
 import { PUBLIC_CONTAINER_CLASS } from "@/components/shell/public-layout";
 import { getTitleInterestCount } from "@/lib/library";
+import { getCurrentSession } from "@/lib/current-user";
+import { resolveTitleLibraryState } from "@/lib/public-title-route";
 import { TitleActionPanel, TitleTrailerButton } from "./title-action-panel";
 import { buildTitleHeroMetaItems } from "./title-detail-format";
 import type { TitleDetailData, TitleDetailFact } from "./title-detail-types";
@@ -95,14 +97,9 @@ export function TitleIdentityBlock({ data }: { data: TitleDetailData }) {
 
 export function TitleHero({
   data,
-  initialLibraryState,
-  isAuthenticated = false,
   isLibraryBackendAvailable = false,
 }: {
   data: TitleDetailData;
-  initialLibraryState?:
-    import("@/components/library").LibraryEntryState | undefined;
-  isAuthenticated?: boolean | undefined;
   isLibraryBackendAvailable?: boolean | undefined;
 }) {
   const trimmedBackdrop = data.backdropUrl?.trim() || null;
@@ -120,7 +117,7 @@ export function TitleHero({
             alt=""
             className="object-cover object-center"
             fill
-            priority
+            preload
             sizes="100vw"
             src={trimmedBackdrop}
             unoptimized={isRemoteBackdrop}
@@ -183,16 +180,50 @@ export function TitleHero({
             </div>
           </div>
 
-          <TitleActionPanel
-            className="shrink-0 lg:pb-0.5"
-            data={data}
-            initialLibraryState={initialLibraryState}
-            isAuthenticated={isAuthenticated}
-            isLibraryBackendAvailable={isLibraryBackendAvailable}
-            showTrailer={!hasBackdrop}
-          />
+          <Suspense
+            fallback={
+              <div
+                aria-busy="true"
+                aria-label="Loading title actions"
+                className="h-10 shrink-0 rounded-lg bg-surface-1 lg:w-56"
+              />
+            }
+          >
+            <TitleHeroActions
+              data={data}
+              isLibraryBackendAvailable={isLibraryBackendAvailable}
+              showTrailer={!hasBackdrop}
+            />
+          </Suspense>
         </div>
       </div>
     </section>
+  );
+}
+
+async function TitleHeroActions({
+  data,
+  isLibraryBackendAvailable,
+  showTrailer,
+}: {
+  data: TitleDetailData;
+  isLibraryBackendAvailable: boolean;
+  showTrailer: boolean;
+}) {
+  const session = await getCurrentSession();
+  const isAuthenticated = Boolean(session?.user.id);
+  const initialLibraryState = await resolveTitleLibraryState(
+    data.id,
+    isAuthenticated,
+  );
+  return (
+    <TitleActionPanel
+      className="shrink-0 lg:pb-0.5"
+      data={data}
+      initialLibraryState={initialLibraryState}
+      isAuthenticated={isAuthenticated}
+      isLibraryBackendAvailable={isLibraryBackendAvailable}
+      showTrailer={showTrailer}
+    />
   );
 }

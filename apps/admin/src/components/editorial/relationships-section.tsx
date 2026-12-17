@@ -37,6 +37,8 @@ export function RelationshipsSection({
   franchiseAi,
   onPrepareBiographies,
   biographiesPreparing = false,
+  contributorRequestsDisabled = false,
+  savingBiography,
   onAddFeatured,
   onReviewBiography,
 }: SectionProps) {
@@ -79,6 +81,8 @@ export function RelationshipsSection({
           onChange={onChange}
           {...(onPrepareBiographies ? { onPrepareBiographies } : {})}
           biographiesPreparing={biographiesPreparing}
+          contributorRequestsDisabled={contributorRequestsDisabled}
+          savingBiography={savingBiography}
           {...(onAddFeatured ? { onAddFeatured } : {})}
           {...(onReviewBiography ? { onReviewBiography } : {})}
           {...(onLoadPerson ? { onLoadPerson } : {})}
@@ -297,107 +301,190 @@ export function RelationshipsSection({
             </Group>
           );
         })()}
-      {candidate.title.type === "SERIES" && view === "Seasons" && (
-        <Group title="Seasons">
-          {values(candidate.seasons).map((season, index) => {
-            const update = (patch: Partial<typeof season>) =>
-              onChange({
-                ...edits,
-                changes: {
-                  ...edits.changes,
-                  seasons: editorialField(
-                    values(candidate.seasons).map((s, i) =>
-                      i === index ? { ...s, ...patch } : s,
-                    ),
-                    source,
-                  ),
-                },
-              });
-            return (
-              <details
-                className="border-b border-border-subtle py-3"
-                key={season.identity.id}
-              >
-                <summary className="cursor-pointer text-sm">
-                  Season {season.seasonNumber} ·{" "}
-                  {season.name ?? "Unnamed season"}
-                </summary>
-                <p className="mt-2 text-xs text-foreground-muted">
-                  {providerIdentityKey(season.identity)} · poster selection is
-                  in Media & Videos.
-                </p>
-                {season.averageEpisodeRuntime?.state === "known" && (
-                  <p className="mt-2 text-xs text-foreground-muted">
-                    Average episode runtime:{" "}
-                    {season.averageEpisodeRuntime.value} min.{" "}
-                    {season.averageEpisodeRuntime.evidence[0]}
-                  </p>
-                )}
-                {season.overview?.state === "known" && (
-                  <details className="mt-2 text-sm">
-                    <summary className="cursor-pointer text-foreground-muted">
-                      TMDB season overview (may contain spoilers)
-                    </summary>
-                    <p className="mt-2 whitespace-pre-wrap">
-                      {season.overview.value}
-                    </p>
-                  </details>
-                )}
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <NumberField
-                    label="Season number"
-                    value={season.seasonNumber}
-                    onChange={(number) => {
-                      if (number !== null) update({ seasonNumber: number });
-                    }}
-                  />
-                  <TextField
-                    label="Season name"
-                    value={season.name ?? ""}
-                    onChange={(name) => update({ name: name || null })}
-                  />
-                  <NumberField
-                    label="Episode count"
-                    value={fieldValue(season.episodeCount)}
-                    onChange={(count) =>
-                      update({
-                        episodeCount:
-                          count === null
-                            ? missing
-                            : editorialField(count, season.provenance),
-                      })
-                    }
-                  />
-                  <Field label="Air date">
-                    {(id) => (
-                      <Input
-                        id={id}
-                        type="date"
-                        value={fieldValue(season.airDate) ?? ""}
-                        onChange={(e) =>
-                          update({
-                            airDate: e.target.value
-                              ? editorialField(
-                                  e.target.value,
-                                  season.provenance,
-                                )
-                              : missing,
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                </div>
-              </details>
+      {candidate.title.type === "SERIES" &&
+        view === "Seasons" &&
+        (() => {
+          const allSeasons = values(
+            edits.changes.seasons ?? document.source.seasons,
+          );
+          const excludedKeys = new Set(
+            (edits.excludedSeasons ?? []).map(providerIdentityKey),
+          );
+          const includedSeasons = allSeasons.filter(
+            (season) => !excludedKeys.has(providerIdentityKey(season.identity)),
+          );
+          const excludedSeasons = allSeasons.filter((season) =>
+            excludedKeys.has(providerIdentityKey(season.identity)),
+          );
+          const excludeSeason = (
+            identity: (typeof allSeasons)[number]["identity"],
+          ) => {
+            const key = providerIdentityKey(identity);
+            if (excludedKeys.has(key)) return;
+            onChange({
+              ...edits,
+              excludedSeasons: [...(edits.excludedSeasons ?? []), identity],
+            });
+          };
+          const restoreSeason = (
+            identity: (typeof allSeasons)[number]["identity"],
+          ) => {
+            const key = providerIdentityKey(identity);
+            const next = (edits.excludedSeasons ?? []).filter(
+              (item) => providerIdentityKey(item) !== key,
             );
-          })}
-          {!values(candidate.seasons).length && (
-            <p className="text-sm text-foreground-muted">
-              No season metadata supplied. Episodes are outside this editor.
-            </p>
-          )}
-        </Group>
-      )}
+            onChange({
+              ...edits,
+              ...(next.length
+                ? { excludedSeasons: next }
+                : { excludedSeasons: undefined }),
+            });
+          };
+          return (
+            <Group title={`Seasons (${includedSeasons.length})`}>
+              {includedSeasons.map((season) => {
+                const seasonKey = providerIdentityKey(season.identity);
+                const update = (patch: Partial<typeof season>) =>
+                  onChange({
+                    ...edits,
+                    changes: {
+                      ...edits.changes,
+                      seasons: editorialField(
+                        allSeasons.map((s) =>
+                          providerIdentityKey(s.identity) === seasonKey
+                            ? { ...s, ...patch }
+                            : s,
+                        ),
+                        source,
+                      ),
+                    },
+                  });
+                return (
+                  <div
+                    className="flex items-start justify-between gap-3 border-b border-border-subtle py-3"
+                    key={season.identity.id}
+                  >
+                    <details className="min-w-0 flex-1">
+                      <summary className="cursor-pointer text-sm">
+                        Season {season.seasonNumber} ·{" "}
+                        {season.name ?? "Unnamed season"}
+                      </summary>
+                      <p className="mt-2 text-xs text-foreground-muted">
+                        {seasonKey} · poster selection is in Media & Videos.
+                      </p>
+                      {season.averageEpisodeRuntime?.state === "known" && (
+                        <p className="mt-2 text-xs text-foreground-muted">
+                          Average episode runtime:{" "}
+                          {season.averageEpisodeRuntime.value} min.{" "}
+                          {season.averageEpisodeRuntime.evidence[0]}
+                        </p>
+                      )}
+                      {season.overview?.state === "known" && (
+                        <details className="mt-2 text-sm">
+                          <summary className="cursor-pointer text-foreground-muted">
+                            TMDB season overview (may contain spoilers)
+                          </summary>
+                          <p className="mt-2 whitespace-pre-wrap">
+                            {season.overview.value}
+                          </p>
+                        </details>
+                      )}
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <NumberField
+                          label="Season number"
+                          value={season.seasonNumber}
+                          onChange={(number) => {
+                            if (number !== null)
+                              update({ seasonNumber: number });
+                          }}
+                        />
+                        <TextField
+                          label="Season name"
+                          value={season.name ?? ""}
+                          onChange={(name) => update({ name: name || null })}
+                        />
+                        <NumberField
+                          label="Episode count"
+                          value={fieldValue(season.episodeCount)}
+                          onChange={(count) =>
+                            update({
+                              episodeCount:
+                                count === null
+                                  ? missing
+                                  : editorialField(count, season.provenance),
+                            })
+                          }
+                        />
+                        <Field label="Air date">
+                          {(id) => (
+                            <Input
+                              id={id}
+                              type="date"
+                              value={fieldValue(season.airDate) ?? ""}
+                              onChange={(e) =>
+                                update({
+                                  airDate: e.target.value
+                                    ? editorialField(
+                                        e.target.value,
+                                        season.provenance,
+                                      )
+                                    : missing,
+                                })
+                              }
+                            />
+                          )}
+                        </Field>
+                      </div>
+                    </details>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => excludeSeason(season.identity)}
+                    >
+                      Exclude season
+                    </Button>
+                  </div>
+                );
+              })}
+              {!includedSeasons.length && (
+                <p className="text-sm text-foreground-muted">
+                  {allSeasons.length
+                    ? "All imported seasons are excluded."
+                    : "No season metadata supplied. Episodes are outside this editor."}
+                </p>
+              )}
+              {excludedSeasons.length > 0 && (
+                <details className="mt-4 rounded-md border border-border-subtle px-3 py-2">
+                  <summary className="cursor-pointer text-xs font-medium text-foreground-secondary">
+                    Excluded seasons ({excludedSeasons.length})
+                  </summary>
+                  <ul className="mt-2 divide-y divide-border-subtle">
+                    {excludedSeasons.map((season) => (
+                      <li
+                        key={season.identity.id}
+                        className="flex items-center justify-between gap-3 py-2 text-sm"
+                      >
+                        <span className="min-w-0 truncate text-foreground-secondary">
+                          Season {season.seasonNumber} ·{" "}
+                          {season.name ?? "Unnamed season"}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => restoreSeason(season.identity)}
+                        >
+                          Restore
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </Group>
+          );
+        })()}
     </div>
   );
 }

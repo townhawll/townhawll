@@ -31,6 +31,8 @@ export function PeopleEditor({
   onLoadPerson,
   onPrepareBiographies,
   biographiesPreparing = false,
+  contributorRequestsDisabled = false,
+  savingBiography,
   onAddFeatured,
   onReviewBiography,
 }: SectionProps) {
@@ -79,6 +81,8 @@ export function PeopleEditor({
         onChange={onChange}
         {...(onPrepareBiographies ? { onPrepareBiographies } : {})}
         biographiesPreparing={biographiesPreparing}
+        contributorRequestsDisabled={contributorRequestsDisabled}
+        savingBiography={savingBiography}
         {...(onAddFeatured ? { onAddFeatured } : {})}
         {...(onReviewBiography ? { onReviewBiography } : {})}
       />
@@ -111,7 +115,11 @@ export function PeopleEditor({
                 onClick={() => {
                   setSelected(key);
                   setPortraitLimit(4);
-                  if (row.detailStatus !== "AVAILABLE" && onLoadPerson)
+                  if (
+                    row.detailStatus !== "AVAILABLE" &&
+                    onLoadPerson &&
+                    !contributorRequestsDisabled
+                  )
                     void onLoadPerson(row.identity);
                 }}
               >
@@ -178,6 +186,7 @@ export function PeopleEditor({
                 </p>
                 <Button
                   variant="secondary"
+                  disabled={contributorRequestsDisabled}
                   onClick={() => void onLoadPerson?.(person.identity)}
                 >
                   Load person details

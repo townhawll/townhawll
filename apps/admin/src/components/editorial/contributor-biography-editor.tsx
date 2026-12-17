@@ -21,6 +21,7 @@ export function ContributorBiographyEditor({
   onChange,
   onReviewBiography,
   biographiesPreparing = false,
+  savingBiography,
 }: Pick<
   SectionProps,
   | "document"
@@ -28,12 +29,14 @@ export function ContributorBiographyEditor({
   | "onChange"
   | "onReviewBiography"
   | "biographiesPreparing"
+  | "savingBiography"
 > & { person: EditorialCandidate["people"][number] }) {
   const working = { ...document, edits },
     input = biographyInputField(working, person),
     text = input.state === "known" ? input.value : "",
     accepted = biographyIsAccepted(working, person),
     reused = accepted && biographyReusesCatalogue(working, person, input),
+    saving = savingBiography === providerIdentityKey(person.identity),
     preparing =
       !reused &&
       biographiesPreparing &&
@@ -62,13 +65,15 @@ export function ContributorBiographyEditor({
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-muted">
         <span aria-live="polite">
-          {preparing
-            ? "Preparing biography…"
-            : accepted
-              ? reused
-                ? "Reused"
-                : "Accepted"
-              : "Not accepted"}
+          {saving
+            ? "Saving decision…"
+            : preparing
+              ? "Preparing biography…"
+              : accepted
+                ? reused
+                  ? "Reused"
+                  : "Accepted"
+                : "Not accepted"}
           {!preparing &&
             (catalogue || reused
               ? " · Catalogue biography"
@@ -90,7 +95,7 @@ export function ContributorBiographyEditor({
                 void onReviewBiography?.(person.identity, "ACCEPTED");
             }}
           >
-            {accepted ? "Accepted" : "Accept biography"}
+            {saving ? "Saving…" : accepted ? "Accepted" : "Accept biography"}
           </Button>
         )}
       </div>

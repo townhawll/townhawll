@@ -1,8 +1,9 @@
 import { getLoginUrl } from "@townhawll/auth";
+import { Suspense } from "react";
 
 import { CatalogueRow, getCatalogueTitleHref } from "@/components/catalogue";
 import { ReportDialog } from "@/components/reporting/report-dialog";
-import type { LibraryEntryState } from "@/components/library";
+import { getCurrentSession } from "@/lib/current-user";
 import { CastCrewRow } from "./cast-crew-row";
 import { TitleAudiencePulse } from "./title-audience-pulse";
 import type { TitleDetailData } from "./title-detail-types";
@@ -15,14 +16,10 @@ import { TitleSeasonsSection } from "./title-seasons-section";
 
 export function TitleDetailPage({
   data,
-  initialLibraryState,
-  isAuthenticated = false,
   isLibraryBackendAvailable = false,
   reviewQuery,
 }: {
   data: TitleDetailData;
-  initialLibraryState?: LibraryEntryState | undefined;
-  isAuthenticated?: boolean | undefined;
   isLibraryBackendAvailable?: boolean | undefined;
   reviewQuery?: TitleReviewSearchParams | undefined;
 }) {
@@ -37,8 +34,6 @@ export function TitleDetailPage({
     <div className="w-full">
       <TitleHero
         data={data}
-        initialLibraryState={initialLibraryState}
-        isAuthenticated={isAuthenticated}
         isLibraryBackendAvailable={isLibraryBackendAvailable}
       />
 
@@ -98,14 +93,9 @@ export function TitleDetailPage({
             className="min-w-0 space-y-8 border-t border-border-subtle pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
           >
             <TitleFactsPanel data={data} />
-            <ReportDialog
-              target={{ targetType: "TITLE", targetId: data.id }}
-              signInHref={
-                isAuthenticated
-                  ? undefined
-                  : getLoginUrl(getCatalogueTitleHref(data.kind, data.slug))
-              }
-            />
+            <Suspense>
+              <TitleReport data={data} />
+            </Suspense>
 
             {data.kind === "GAME" ? (
               <>
@@ -131,5 +121,19 @@ export function TitleDetailPage({
         </div>
       </div>
     </div>
+  );
+}
+
+async function TitleReport({ data }: { data: TitleDetailData }) {
+  const session = await getCurrentSession();
+  return (
+    <ReportDialog
+      target={{ targetType: "TITLE", targetId: data.id }}
+      signInHref={
+        session?.user.id
+          ? undefined
+          : getLoginUrl(getCatalogueTitleHref(data.kind, data.slug))
+      }
+    />
   );
 }

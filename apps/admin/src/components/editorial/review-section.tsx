@@ -105,10 +105,14 @@ export function ReviewSection({
   gameChildrenData?: DraftGameChildrenData | undefined;
 }) {
   const accepted = acceptedEditorialSubmission({ ...document, edits });
-  const media = editorialMediaOptions(document.source).filter((option) =>
-    accepted.selectedMedia.some(
-      (s) => s.key === option.key && s.purpose === option.purpose,
-    ),
+  const excludedSeasons = new Set(
+    (edits.excludedSeasons ?? []).map(providerIdentityKey),
+  );
+  const media = editorialMediaOptions(document.source, excludedSeasons).filter(
+    (option) =>
+      accepted.selectedMedia.some(
+        (s) => s.key === option.key && s.purpose === option.purpose,
+      ),
   );
   const title = candidate.title,
     metadata = title.metadata;

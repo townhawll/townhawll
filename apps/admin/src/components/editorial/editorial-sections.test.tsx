@@ -6,6 +6,7 @@ import {
   initialEditorialDocument,
   materializeEditorial,
   editorialField,
+  missing,
 } from "@townhawll/content/editorial";
 import {
   EDITORIAL_STEPS,
@@ -400,7 +401,7 @@ describe("editorial review UI", () => {
     expect(html).toContain("Save draft");
     expect(html).toContain("Continue");
     expect(html).toContain("Discard this draft?");
-    expect(html).toContain("Leave unsaved changes?");
+    expect(html).toContain('aria-labelledby="leave-title"');
     expect(html).not.toContain("Moving between sections keeps");
   });
   it.each(["MOVIE", "SERIES", "GAME"] as const)(
@@ -624,5 +625,62 @@ describe("editorial review UI", () => {
     }
     const html = renderToStaticMarkup(<RelationshipsSection {...data.props} />);
     expect(html).not.toContain("Grand Theft Auto V Enhanced");
+  });
+  it("supports excluding and restoring series seasons without renumbering remaining seasons", () => {
+    const data = fixture("SERIES");
+    const provenance = data.props.document.source.title.mappings[0]!;
+    const s0 = {
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "100",
+      },
+      seriesIdentity: data.props.document.source.title.identity,
+      seasonNumber: 0,
+      name: "Specials",
+      overview: missing,
+      airDate: missing,
+      episodeCount: editorialField(2, provenance),
+      averageEpisodeRuntime: missing,
+      media: missing,
+      provenance,
+    };
+    const s1 = {
+      ...s0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "101",
+      },
+      seasonNumber: 1,
+      name: "Season 1",
+    };
+    const s2 = {
+      ...s0,
+      identity: {
+        provider: "TMDB" as const,
+        entity: "season" as const,
+        id: "102",
+      },
+      seasonNumber: 2,
+      name: "Season 2",
+    };
+    data.props.document.source.seasons = editorialField(
+      [s0, s1, s2],
+      provenance,
+    );
+    data.props.edits = {
+      ...data.props.edits,
+      excludedSeasons: [s0.identity],
+    };
+    data.props.candidate = materializeEditorial({
+      ...data.props.document,
+      edits: data.props.edits,
+    });
+
+    const reviewHtml = renderToStaticMarkup(
+      <ReviewSection {...data.props} review={null} onStep={() => {}} />,
+    );
+    expect(reviewHtml).toContain("Seasons: 2");
   });
 });

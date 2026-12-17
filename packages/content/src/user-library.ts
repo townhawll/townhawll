@@ -346,6 +346,7 @@ export async function listUserLibrary(
   db: PrismaClient,
   session: Session,
   input: ListUserLibraryInput = {},
+  includeKindCounts = false,
 ) {
   const { id: userId } = requireVerifiedUser(session);
   const { query, kind, status, owned, sort, page, pageSize } =
@@ -364,9 +365,12 @@ export async function listUserLibrary(
               { titleId: "asc" },
             ]
           : [{ updatedAt: "desc" }, { titleId: "asc" }];
-  const visible = {
+  const owner = {
     userId,
     user: publicAccountWhere(),
+  };
+  const visible = {
+    ...owner,
     title: publicCatalogueVisibility,
   };
   const where: Prisma.LibraryEntryWhereInput = {
@@ -400,6 +404,16 @@ export async function listUserLibrary(
         by: ["status", "owned"],
         _count: { _all: true },
       });
+      const kinds = includeKindCounts
+        ? await tx.title.groupBy({
+            by: ["type"],
+            where: {
+              ...publicCatalogueVisibility,
+              libraryEntries: { some: owner },
+            },
+            _count: { _all: true },
+          })
+        : [];
       const counts = {
         total: 0,
         owned: 0,
@@ -412,6 +426,8 @@ export async function listUserLibrary(
           WATCHED: 0,
         } satisfies Record<LibraryStatus, number>,
       };
+      const byKind = { GAME: 0, MOVIE: 0, SERIES: 0 };
+      for (const { type, _count } of kinds) byKind[type] = _count._all;
       for (const group of groups) {
         counts.total += group._count._all;
         if (group.owned) counts.owned += group._count._all;
@@ -429,7 +445,7 @@ export async function listUserLibrary(
         total,
         page,
         pageSize,
-        counts,
+        counts: { ...counts, ...(includeKindCounts && { byKind }) },
       };
     },
     { isolationLevel: "RepeatableRead" },

@@ -167,6 +167,7 @@ export function GameChildrenSection({
   error,
   canOverride,
   disabled,
+  refreshDisabled = false,
   onRefresh,
   onChange,
   onLocalDirtyChange,
@@ -178,6 +179,7 @@ export function GameChildrenSection({
   error?: string | undefined;
   canOverride: boolean;
   disabled: boolean;
+  refreshDisabled?: boolean;
   onRefresh: () => void;
   onChange: (children: DraftGameChild[]) => void;
   onLocalDirtyChange: (dirty: boolean) => void;
@@ -621,7 +623,7 @@ export function GameChildrenSection({
           type="button"
           variant="secondary"
           size="sm"
-          disabled={disabled || refreshing}
+          disabled={disabled || refreshDisabled || refreshing}
           onClick={onRefresh}
         >
           {refreshing ? (
@@ -660,7 +662,7 @@ export function GameChildrenSection({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={disabled || refreshing}
+            disabled={disabled || refreshDisabled || refreshing}
             onClick={onRefresh}
           >
             Try again

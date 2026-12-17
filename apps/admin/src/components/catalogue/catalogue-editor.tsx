@@ -3,7 +3,13 @@
 import { ArrowLeft, Check, ExternalLink, RefreshCw, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Badge, Button } from "@townhawll/ui";
 import type { CatalogueEditor as Title } from "@townhawll/content/catalogue-editor";
 import type { TaxonomyTerm } from "@townhawll/content/taxonomy";
@@ -150,6 +156,9 @@ export function CanonicalCatalogueEditor({
     {},
   );
   const [working, setWorking] = useState<string>();
+  const writeInFlight = useRef(false);
+  const readinessRequest = useRef<AbortController>(undefined);
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
@@ -260,6 +269,9 @@ export function CanonicalCatalogueEditor({
   );
 
   async function execute(body: object, label: string) {
+    if (writeInFlight.current) return;
+    writeInFlight.current = true;
+    readinessRequest.current?.abort();
     setWorking(label);
     setError(undefined);
     setMessage(undefined);
@@ -337,6 +349,7 @@ export function CanonicalCatalogueEditor({
         }
       }
     } finally {
+      writeInFlight.current = false;
       setWorking(undefined);
     }
   }
@@ -414,7 +427,7 @@ export function CanonicalCatalogueEditor({
       };
       if (!response.ok || !result.data)
         throw new Error(result.error ?? "Readiness could not be checked.");
-      if (signal?.aborted) return false;
+      if (signal?.aborted || writeInFlight.current) return false;
       const updated = result.data;
       if (updated.revision !== title.revision) {
         setConflict(true);
@@ -432,7 +445,7 @@ export function CanonicalCatalogueEditor({
   );
 
   useEffect(() => {
-    if (dirty || working || conflict) return;
+    if (dirty || working || checkingReadiness || conflict) return;
     const controller = new AbortController();
     let checking = false;
     async function refresh() {
@@ -458,22 +471,35 @@ export function CanonicalCatalogueEditor({
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [dirty, working, conflict, readReadiness, title.posterPending]);
+  }, [
+    dirty,
+    working,
+    checkingReadiness,
+    conflict,
+    readReadiness,
+    title.posterPending,
+  ]);
+
+  useEffect(() => () => readinessRequest.current?.abort(), []);
 
   async function refreshReadiness() {
+    if (writeInFlight.current || readinessRequest.current) return;
     if (missingTitle) {
       setTab("Overview");
       return;
     }
-    setWorking("Checking…");
+    const controller = new AbortController();
+    readinessRequest.current = controller;
+    setCheckingReadiness(true);
     setError(undefined);
     try {
-      if (await readReadiness())
+      if (await readReadiness(controller.signal))
         setMessage("Publication requirements checked.");
     } catch (error) {
-      setError(requestFailure(error));
+      if (!controller.signal.aborted) setError(requestFailure(error));
     } finally {
-      setWorking(undefined);
+      readinessRequest.current = undefined;
+      setCheckingReadiness(false);
     }
   }
 
@@ -596,16 +622,14 @@ export function CanonicalCatalogueEditor({
             <Button
               type="button"
               variant="secondary"
-              disabled={!!working || conflict}
+              disabled={!!working || checkingReadiness || conflict}
               onClick={() => void refreshReadiness()}
             >
               <RefreshCw
-                className={
-                  working === "Checking…" ? "size-4 animate-spin" : "size-4"
-                }
+                className={checkingReadiness ? "size-4 animate-spin" : "size-4"}
                 aria-hidden="true"
               />
-              {working === "Checking…" ? "Checking…" : "Check readiness"}
+              {checkingReadiness ? "Checking…" : "Check readiness"}
             </Button>
             {canReview &&
               title.publicationStatus === "DRAFT" &&

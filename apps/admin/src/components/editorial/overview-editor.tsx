@@ -40,6 +40,10 @@ export function OverviewEditor({
   const decision = edits.aiReviews?.find(
     (review) => review.operationId === enrichment?.state?.operationId,
   )?.overview;
+  const saving =
+    enrichment?.pendingDecision?.field === "overview"
+      ? enrichment.pendingDecision.decision
+      : undefined;
   const dialog = useRef<HTMLDialogElement>(null),
     [replacement, setReplacement] = useState<
       "PROVIDER" | "AI" | "CUSTOM" | null
@@ -88,11 +92,13 @@ export function OverviewEditor({
               void enrichment.onGenerate();
             }}
           >
-            {running
-              ? "Generating…"
-              : enrichment.state
-                ? "Regenerate overview & genres"
-                : "Generate overview & genres"}
+            {enrichment.generating
+              ? "Requesting…"
+              : running
+                ? "Generating…"
+                : enrichment.state
+                  ? "Regenerate overview & genres"
+                  : "Generate overview & genres"}
           </Button>
         )}
       </div>
@@ -191,7 +197,7 @@ export function OverviewEditor({
                 void choose("AI");
               }}
             >
-              Use AI overview
+              {saving === "ACCEPTED" ? "Saving…" : "Use AI overview"}
             </Button>
             {ai?.text && (
               <Button
@@ -205,7 +211,7 @@ export function OverviewEditor({
                   void enrichment?.onDecide("overview", "REJECTED");
                 }}
               >
-                Reject
+                {saving === "REJECTED" ? "Saving…" : "Reject"}
               </Button>
             )}
           </div>
