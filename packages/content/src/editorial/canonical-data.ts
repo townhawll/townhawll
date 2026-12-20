@@ -622,6 +622,7 @@ async function persistMedia(
   const choices = new Map(
     submission.selectedMedia.map((entry) => [entry.key, entry.purpose]),
   );
+  const operationIds: string[] = [];
   for (const image of images) {
     const purpose = choices.get(mediaCandidateKey(image));
     if (!purpose) continue;
@@ -651,7 +652,8 @@ async function persistMedia(
       sourceHeight: image.height,
       selectionReason: "Editorial selection",
     };
-    await reserveSelectedArtwork(tx, data);
+    const result = await reserveSelectedArtwork(tx, data);
+    if (result?.outcome === "QUEUED") operationIds.push(result.operationId);
   }
   const videos = values(candidate.title.videos);
   if (videos.length)
@@ -674,6 +676,7 @@ async function persistMedia(
           !editorialSeasonPromotion(document, videoCandidateKey(video)),
       })),
     });
+  return operationIds;
 }
 
 export async function persistCanonicalRelationships(
@@ -721,5 +724,5 @@ export async function persistCanonicalRelationships(
   await persistGroups(tx, titleId, submission, taxonomy);
   await persistAvailability(tx, titleId, submission);
   await persistGame(tx, titleId, submission, document);
-  await persistMedia(tx, titleId, submission, document, people);
+  return persistMedia(tx, titleId, submission, document, people);
 }

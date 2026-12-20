@@ -1,3 +1,7 @@
+import {
+  scheduleMediaDispatch,
+  type MediaDispatchScheduler,
+} from "../media-dispatch.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -205,6 +209,7 @@ export async function processMissingCatalogueArtwork(
   titleId: string,
   document: EditorialDocument,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   if (!canManageArtwork(staff, false))
     throw new EditorialDraftError("FORBIDDEN");
@@ -212,7 +217,7 @@ export async function processMissingCatalogueArtwork(
     materializeEditorial(document),
     currentEditorialEdits(document),
   );
-  return db.$transaction(
+  const operationIds = await db.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
       if (
@@ -279,7 +284,7 @@ export async function processMissingCatalogueArtwork(
           b.owner.personId ?? b.owner.seasonId ?? "",
         ),
       );
-      let queued = 0;
+      const queued: string[] = [];
       for (const { owner, image, purpose } of work.slice(0, 100)) {
         const result = await reserveSelectedArtwork(
           tx,
@@ -297,7 +302,7 @@ export async function processMissingCatalogueArtwork(
           { assetId: null, revision: null, selectionId: null },
         );
         if (result?.outcome !== "QUEUED") continue;
-        queued++;
+        queued.push(result.operationId);
         await appendAuditEvent(tx, {
           actorId: staff.userId,
           actorRoles: [...staff.roles],
@@ -315,6 +320,8 @@ export async function processMissingCatalogueArtwork(
     },
     { timeout: 15_000 },
   );
+  scheduleMediaDispatch(db, operationIds, scheduleDispatch);
+  return operationIds.length;
 }
 
 export const manualArtworkRequest = z.strictObject({
@@ -334,6 +341,7 @@ export async function replaceCatalogueArtworkFromUrl(
   titleId: string,
   input: z.infer<typeof manualArtworkRequest>,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   if (!(await catalogueMediaEnabled(db, "INGESTION")))
     throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
@@ -344,7 +352,7 @@ export async function replaceCatalogueArtworkFromUrl(
     throw new EditorialDraftError("INVALID_INPUT");
   if (!canManageArtwork(staff, input.purpose === "PERSON_IMAGE"))
     throw new EditorialDraftError("FORBIDDEN");
-  await db.$transaction(async (tx) => {
+  const operationId = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
     const title = await tx.title.findFirst({
       where: { id: titleId, deletedAt: null },
@@ -444,7 +452,9 @@ export async function replaceCatalogueArtworkFromUrl(
         },
       },
     });
+    return result?.outcome === "QUEUED" ? result.operationId : undefined;
   });
+  if (operationId) scheduleMediaDispatch(db, [operationId], scheduleDispatch);
 }
 
 export async function requestCatalogueArtworkRetry(
@@ -453,6 +463,7 @@ export async function requestCatalogueArtworkRetry(
   titleId: string,
   operationId: string,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   if (!hasPermission(staff.roles, PERMISSION.CONTENT_UPDATE))
     throw new EditorialDraftError("FORBIDDEN");
@@ -490,6 +501,7 @@ export async function requestCatalogueArtworkRetry(
       requestId,
     });
   });
+  scheduleMediaDispatch(db, [operationId], scheduleDispatch);
 }
 
 export async function replaceEditorialArtwork(
@@ -499,6 +511,7 @@ export async function replaceEditorialArtwork(
   document: EditorialDocument,
   input: ReplaceRequest,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   if (!(await catalogueMediaEnabled(db, "INGESTION")))
     throw new EditorialDraftError("MEDIA_INGESTION_PAUSED");
@@ -511,7 +524,7 @@ export async function replaceEditorialArtwork(
   const { kind, identity } = image.owner;
   if (!canManageArtwork(staff, kind === "PERSON"))
     throw new EditorialDraftError("FORBIDDEN");
-  await db.$transaction(async (tx) => {
+  const operationId = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM titles WHERE id = ${titleId} FOR UPDATE`;
     const title = await tx.title.findFirst({
       where: { id: titleId, deletedAt: null },
@@ -588,7 +601,9 @@ export async function replaceEditorialArtwork(
         },
       },
     });
+    return result?.outcome === "QUEUED" ? result.operationId : undefined;
   });
+  if (operationId) scheduleMediaDispatch(db, [operationId], scheduleDispatch);
   return readEditorialArtwork(db, staff, titleId, document);
 }
 

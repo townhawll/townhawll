@@ -90,12 +90,18 @@ pnpm --filter @townhawll/workers notifications:run
 ## Catalogue artwork
 
 Saving approved artwork to the catalogue records a pending media version and its
-dispatch time in PostgreSQL. The existing recovery tick sends due versions
-through the native `CATALOGUE_MEDIA_QUEUE` binding. The admin app needs no media
-queue token. The consumer sends the version UUID to the Node.js processor over
-HTTP and acknowledges only after the result is known. Retryable deliveries use
-bounded backoff and the configured media DLQ. Inspect exhausted deliveries in
-the DLQ and use the editor's retry action after resolving the cause.
+dispatch time in PostgreSQL. After the transaction commits, the Vercel admin and
+web apps can publish newly reserved artwork and cover operations directly to the
+media queue using `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_QUEUES_API_TOKEN` (Queues
+Edit), and `CATALOGUE_MEDIA_QUEUE_ID`. Use the queue ID for the environment's
+media queue, distinct from `AI_ENRICHMENT_QUEUE_ID`. Next.js keeps the
+post-response publication work alive through `after()`. The five-minute recovery
+tick still sends due versions through the native `CATALOGUE_MEDIA_QUEUE`
+binding, including when immediate publication is unconfigured or fails. The
+consumer sends the version UUID to the Node.js processor over HTTP and
+acknowledges only after the result is known. Retryable deliveries use bounded
+backoff and the configured media DLQ. Inspect exhausted deliveries in the DLQ
+and use the editor's retry action after resolving the cause.
 
 Use the `townhawll-media-development`, `townhawll-media-staging` or
 `townhawll-media` queue and the corresponding `-dlq` queue. Provision the hosted

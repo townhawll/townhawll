@@ -116,6 +116,10 @@
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"
     },
+    "./media-dispatch": {
+      "browser": null,
+      "default": "./src/media-dispatch.ts"
+    },
     "./catalogue-media": {
       "workerd": "./src/catalogue-media.ts",
       "browser": null,

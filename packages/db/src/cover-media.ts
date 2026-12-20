@@ -113,29 +113,44 @@ export async function lockCoverOwner(
 export async function dispatchCoverMedia(
   db: DispatchDb,
   publish: (id: string) => Promise<void>,
+  operationIds?: string[],
 ) {
   const now = new Date();
-  await db.coverMediaJob.updateMany({
-    where: { state: "STAGING", leaseUntil: { lte: now } },
-    data: {
-      state: "FAILED",
-      failureCode: "UPLOAD_INTERRUPTED",
-      cleanupAfter: now,
-      dispatchAfter: now,
-    },
-  });
+  if (!operationIds)
+    await db.coverMediaJob.updateMany({
+      where: { state: "STAGING", leaseUntil: { lte: now } },
+      data: {
+        state: "FAILED",
+        failureCode: "UPLOAD_INTERRUPTED",
+        cleanupAfter: now,
+        dispatchAfter: now,
+      },
+    });
   const rows = await db.coverMediaJob.findMany({
     where: {
       dispatchAfter: { lte: now },
-      OR: [
-        { selected: true, state: { in: ["QUEUED", "PROCESSING"] } },
-        { state: { in: [...terminalCoverStates] }, cleanupAfter: { lte: now } },
-      ],
+      ...(operationIds
+        ? {
+            id: { in: operationIds },
+            selected: true,
+            state: "QUEUED",
+          }
+        : {
+            OR: [
+              { selected: true, state: { in: ["QUEUED", "PROCESSING"] } },
+              {
+                state: { in: [...terminalCoverStates] },
+                cleanupAfter: { lte: now },
+              },
+            ],
+          }),
     },
     orderBy: [{ dispatchAfter: "asc" }, { id: "asc" }],
-    take: 10,
+    take: operationIds ? operationIds.length : 10,
     select: { id: true, dispatchAfter: true },
   });
+  let published = 0,
+    deferred = 0;
   for (const row of rows) {
     const publishedUntil = new Date(Date.now() + coverRecoveryMs);
     const claim = await db.coverMediaJob.updateMany({
@@ -147,13 +162,16 @@ export async function dispatchCoverMedia(
     // recovers a lost queue message or a Worker that stopped mid-delivery.
     try {
       await publish(row.id);
+      published++;
     } catch {
+      deferred++;
       await db.coverMediaJob.updateMany({
         where: { id: row.id, dispatchAfter: publishedUntil },
         data: { dispatchAfter: new Date(Date.now() + 60_000) },
       });
     }
   }
+  return { published, deferred };
 }
 
 export async function failCoverDelivery(

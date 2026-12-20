@@ -21,8 +21,8 @@ type Choice = Artwork["choices"][number];
 const statuses: Record<string, string> = {
   ACTIVE: "Active",
   ACTIVATING: "Activating",
-  QUEUED: "Queued",
-  PENDING: "Waiting for processing",
+  QUEUED: "Pending dispatch",
+  PENDING: "Queued for processing",
   PROCESSING: "Processing",
   FAILED: "Failed",
   NOT_QUEUED: "Processing has not been requested",

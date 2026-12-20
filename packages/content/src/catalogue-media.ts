@@ -115,34 +115,49 @@ export async function reserveSelectedArtwork(
 /** Claim due rows before publishing. A crash or ambiguous send leaves the row due again. */
 export async function dispatchCatalogueMedia(
   db: MediaDatabase,
-  publish: (message: CatalogueMediaMessage) => Promise<void>,
+  publish: (messages: CatalogueMediaMessage[]) => Promise<void>,
+  operationIds?: string[],
 ) {
   const now = new Date();
   const candidates = await db.mediaAssetVersion.findMany({
-    where: { dispatchAfter: { lte: now } },
+    where: {
+      dispatchAfter: { lte: now },
+      ...(operationIds && { id: { in: operationIds } }),
+    },
     orderBy: [{ dispatchAfter: "asc" }, { id: "asc" }],
     select: { id: true, dispatchAfter: true },
-    take: 10,
+    take: operationIds ? operationIds.length : 10,
   });
   let published = 0,
     deferred = 0;
-  for (const candidate of candidates) {
+  // Scheduled recovery retains single-message delivery. Immediate publication
+  // uses bounded batches of committed IDs and the same compare-and-swap lease.
+  const batchSize = operationIds ? 20 : 1;
+  for (let offset = 0; offset < candidates.length; offset += batchSize) {
     const lease = new Date(Date.now() + 60_000);
-    const claimed = await db.mediaAssetVersion.updateMany({
-      where: { id: candidate.id, dispatchAfter: candidate.dispatchAfter },
+    const claimed = await db.mediaAssetVersion.updateManyAndReturn({
+      where: {
+        OR: candidates
+          .slice(offset, offset + batchSize)
+          .map(({ id, dispatchAfter }) => ({ id, dispatchAfter })),
+      },
       data: { dispatchAfter: lease },
+      select: { id: true },
     });
-    if (!claimed.count) continue;
+    if (!claimed.length) continue;
     try {
-      await publish({ version: 1, operationId: candidate.id });
+      await publish(claimed.map(({ id }) => ({ version: 1, operationId: id })));
       await db.mediaAssetVersion.updateMany({
-        where: { id: candidate.id, dispatchAfter: lease },
+        where: {
+          id: { in: claimed.map(({ id }) => id) },
+          dispatchAfter: lease,
+        },
         data: { dispatchAfter: null },
       });
-      published++;
+      published += claimed.length;
     } catch {
       // The publish may have succeeded. The processor's existing claim fences duplicates.
-      deferred++;
+      deferred += claimed.length;
     }
   }
   return { published, deferred };

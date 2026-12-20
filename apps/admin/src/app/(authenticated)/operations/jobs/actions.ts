@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+
 import { PERMISSION } from "@townhawll/auth/permissions";
 import {
   requestOperationalMediaRetry,
@@ -28,6 +30,7 @@ export async function retryMedia(form: FormData) {
         staff,
         operationId,
         requestId,
+        after,
       );
     } catch {
       outcome = "error";

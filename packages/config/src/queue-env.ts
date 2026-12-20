@@ -17,6 +17,22 @@ export function loadQueueProducerEnvironment(
     throw new Error("Invalid AI queue producer configuration.");
   return parsed.data;
 }
+export function loadMediaQueueProducerEnvironment(
+  environment: Record<string, string | undefined> = process.env,
+) {
+  const parsed = queueProducerConfigurationSchema.safeParse({
+    accountId: environment.CLOUDFLARE_ACCOUNT_ID,
+    queueId: environment.CATALOGUE_MEDIA_QUEUE_ID,
+    apiToken: environment.CLOUDFLARE_QUEUES_API_TOKEN,
+  });
+  if (
+    !parsed.success ||
+    parsed.data.queueId === environment.AI_ENRICHMENT_QUEUE_ID
+  )
+    throw new Error("Invalid media queue producer configuration.");
+  return parsed.data;
+}
+
 export const aiWorkerSettingsSchema = z.strictObject({
   executionTimeoutMs: z.coerce
     .number()

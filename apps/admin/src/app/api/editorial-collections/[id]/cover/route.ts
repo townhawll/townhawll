@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { scheduleMediaDispatch } from "@townhawll/content/media-dispatch";
 import { PERMISSION, hasPermission } from "@townhawll/auth/permissions";
 import { CollectionCoverConflictError } from "@townhawll/content/collection-covers";
 import { CollectionOperationError } from "@townhawll/content/collections";
@@ -80,11 +82,13 @@ async function change(request: Request, { params }: Route, remove: boolean) {
         "Removed the editorial collection cover.",
       );
     } else {
-      await editorialCollectionsAdmin.updateCover(
+      const result = await editorialCollectionsAdmin.updateCover(
         staff,
         { collectionId: id, ...(await readCoverUpload(request)) },
         "Uploaded an editorial collection cover.",
       );
+      if ("jobId" in result)
+        scheduleMediaDispatch(undefined, [result.jobId], after, "COVER");
     }
     return new Response(null, { status: remove ? 204 : 202, headers });
   } catch (error) {

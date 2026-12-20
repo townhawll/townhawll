@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { scheduleMediaDispatch } from "@townhawll/content/media-dispatch";
 import { hasPermission, PERMISSION } from "@townhawll/auth/permissions";
 import {
   CoverTargetUnavailableError,
@@ -68,13 +70,15 @@ async function change(request: Request, { params }: Route) {
     return failure("Catalogue update permission is required.", 403);
   try {
     const { id } = await params;
-    await franchiseCovers.write(
+    const result = await franchiseCovers.write(
       staff,
       id,
       request.method === "DELETE" ? null : await readCoverUpload(request),
       getOrCreateRequestId(request.headers),
       new URL(request.url).searchParams.has("cancel"),
     );
+    if ("jobId" in result)
+      scheduleMediaDispatch(undefined, [result.jobId], after, "COVER");
     return new Response(null, {
       status: request.method === "DELETE" ? 204 : 202,
       headers,

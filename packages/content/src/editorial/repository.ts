@@ -1,4 +1,8 @@
 import {
+  scheduleMediaDispatch,
+  type MediaDispatchScheduler,
+} from "../media-dispatch.ts";
+import {
   verifyNewFranchises,
   validateFranchiseSelections,
 } from "./franchise-discovery.ts";
@@ -202,6 +206,7 @@ export function createEditorialRepository(
     identity: ProviderIdentity,
   ) => Promise<RelatedGameDiscoveryResult> = (identity) =>
     createRelatedGameDiscovery(database).refresh(identity),
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   async function validateAvailability(document: EditorialDocument) {
     await validateFranchiseSelections(database, document);
@@ -903,7 +908,7 @@ export function createEditorialRepository(
   ) {
     requireImportCreation(staff);
     try {
-      return await database.$transaction(
+      const committed = await database.$transaction(
         async (tx) => {
           await lockTaxonomy(tx);
           await tx.$queryRaw`SELECT id FROM editorial_import_drafts WHERE id=${id}::uuid FOR UPDATE`;
@@ -916,7 +921,8 @@ export function createEditorialRepository(
           if (!row || row.destination !== "TITLE")
             throw new EditorialDraftError("NOT_FOUND");
           mayEdit(staff, row);
-          if (row.importedTitle) return row.importedTitle;
+          if (row.importedTitle)
+            return { title: row.importedTitle, operationIds: [] as string[] };
           if (row.revision !== revision)
             throw new EditorialDraftError("CONFLICT");
           const draft = await resolvedView(row, tx);
@@ -973,7 +979,7 @@ export function createEditorialRepository(
             data: canonicalTitleData(titleId, slug, submission),
             select: { id: true, slug: true, title: true },
           });
-          await persistCanonicalRelationships(
+          const operationIds = await persistCanonicalRelationships(
             tx,
             titleId,
             submission,
@@ -1017,10 +1023,12 @@ export function createEditorialRepository(
             changes: { resultTitleId: { before: null, after: title.id } },
             requestId,
           });
-          return title;
+          return { title, operationIds };
         },
         { timeout: 45000 },
       );
+      scheduleMediaDispatch(database, committed.operationIds, scheduleDispatch);
+      return committed.title;
     } catch (error) {
       const safe =
         databaseErrorCode(error) === "P2002"
@@ -1513,6 +1521,7 @@ export function createEditorialRepository(
         view(row).document,
         input,
         requestId,
+        scheduleDispatch,
       );
     },
     rollbackMedia: async (
@@ -1553,6 +1562,7 @@ export function createEditorialRepository(
         titleId,
         operationId,
         requestId,
+        scheduleDispatch,
       );
       return readEditorialArtwork(database, staff, titleId, view(row).document);
     },
