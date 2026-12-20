@@ -1,3 +1,4 @@
+import type { MediaDispatchScheduler } from "./media-dispatch.ts";
 import { PERMISSION, requirePermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { PrismaClient } from "@townhawll/db/runtime-client";
@@ -42,6 +43,7 @@ export async function executeCatalogueMediaAction(
   id: string,
   input: z.infer<typeof catalogueMediaMutation>,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   requirePermission(
     staff.roles,
@@ -78,6 +80,7 @@ export async function executeCatalogueMediaAction(
             id,
             document,
             requestId,
+            scheduleDispatch,
           )
         : 0;
       return {
@@ -92,6 +95,7 @@ export async function executeCatalogueMediaAction(
         id,
         input.operationId,
         requestId,
+        scheduleDispatch,
       );
       break;
     case "replaceMedia":
@@ -103,10 +107,18 @@ export async function executeCatalogueMediaAction(
         document,
         { ...input, id },
         requestId,
+        scheduleDispatch,
       );
       break;
     case "manualMedia":
-      await replaceCatalogueArtworkFromUrl(db, staff, id, input, requestId);
+      await replaceCatalogueArtworkFromUrl(
+        db,
+        staff,
+        id,
+        input,
+        requestId,
+        scheduleDispatch,
+      );
       break;
     case "rollbackMedia":
       await rollbackEditorialArtwork(

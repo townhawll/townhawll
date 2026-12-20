@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { scheduleMediaDispatch } from "@townhawll/content/media-dispatch";
 import {
   CommunityRestrictedError,
   requireVerifiedUser,
@@ -112,6 +114,7 @@ async function changeCover(
       bytes: new Uint8Array(await image.arrayBuffer()),
       claimedContentType: image.type,
     });
+    scheduleMediaDispatch(db, [result.jobId], after, "COVER");
     return Response.json(result, { status: 202, headers });
   } catch (error) {
     if (error instanceof CommunityRestrictedError)

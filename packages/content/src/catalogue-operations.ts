@@ -1,3 +1,7 @@
+import {
+  scheduleMediaDispatch,
+  type MediaDispatchScheduler,
+} from "./media-dispatch.ts";
 import { appendAuditEvent } from "@townhawll/audit/server";
 import { PERMISSION, requirePermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
@@ -320,13 +324,14 @@ export async function requestOperationalMediaRetry(
   staff: StaffContext,
   operationId: string,
   requestId: string,
+  scheduleDispatch?: MediaDispatchScheduler,
 ) {
   requirePermission(staff.roles, PERMISSION.OPERATIONS_READ);
   requirePermission(staff.roles, PERMISSION.OPERATIONS_RETRY_JOB);
   if (!z.uuid({ version: "v4" }).safeParse(operationId).success)
     return "unavailable";
   const { db } = await import("@townhawll/db");
-  return db.$transaction(async (tx) => {
+  const outcome = await db.$transaction(async (tx) => {
     const result = await retryCatalogueArtwork(tx, artworkScope, operationId);
     if (!result) return "paused";
     if (!result.count) return "unavailable";
@@ -341,6 +346,9 @@ export async function requestOperationalMediaRetry(
     });
     return "retried";
   });
+  if (outcome === "retried")
+    scheduleMediaDispatch(db, [operationId], scheduleDispatch);
+  return outcome;
 }
 
 const switchMutation = z.strictObject({

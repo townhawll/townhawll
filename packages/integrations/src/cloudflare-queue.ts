@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { queueProducerConfigurationSchema } from "@townhawll/config/queue-env";
+import {
+  catalogueMediaMessageSchema,
+  queueProducerConfigurationSchema,
+  type CatalogueMediaMessage,
+} from "@townhawll/config/queue-env";
 import { createProviderHttpClient } from "./http/client.ts";
 import { ProviderHttpError } from "./http/errors.ts";
 
@@ -10,11 +14,11 @@ export class QueuePublishError extends Error {
     readonly status: number | null = null,
     readonly retryAfterMs: number | null = null,
   ) {
-    super("AI queue publishing failed.");
+    super("Queue publishing failed.");
   }
 }
 /** Cloudflare's supported external-server producer API. Uncertain publication is retried by the durable outbox. */
-export function createCloudflareQueuePublisher(
+function createQueueRequest(
   configuration: z.infer<typeof queueProducerConfigurationSchema>,
   dependencies: { fetch?: typeof fetch } = {},
 ) {
@@ -34,25 +38,26 @@ export function createCloudflareQueuePublisher(
     },
     dependencies,
   );
-  return async (message: { version: 1; operationId: string }) => {
-    if (
-      !z
-        .strictObject({ version: z.literal(1), operationId: z.uuid() })
-        .safeParse(message).success
-    )
-      throw new QueuePublishError(false);
+  return async (body: unknown, batch = false) => {
     try {
       const response = await client.requestJson({
-        path: `/client/v4/accounts/${config.accountId}/queues/${config.queueId}/messages`,
+        path: `/client/v4/accounts/${config.accountId}/queues/${config.queueId}/messages${batch ? "/batch" : ""}`,
         method: "POST",
         retryable: false,
         headers: {
           Authorization: `Bearer ${config.apiToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ body: message, content_type: "json" }),
+        body: JSON.stringify(body),
       });
-      if (!z.object({ success: z.literal(true) }).safeParse(response).success)
+      if (
+        !z
+          .object({
+            success: z.literal(true),
+            errors: z.array(z.unknown()).max(0).optional(),
+          })
+          .safeParse(response).success
+      )
         throw new QueuePublishError(true);
     } catch (error) {
       if (error instanceof QueuePublishError) throw error;
@@ -64,5 +69,39 @@ export function createCloudflareQueuePublisher(
         );
       throw new QueuePublishError(true);
     }
+  };
+}
+
+export function createCloudflareQueuePublisher(
+  configuration: z.infer<typeof queueProducerConfigurationSchema>,
+  dependencies: { fetch?: typeof fetch } = {},
+) {
+  const send = createQueueRequest(configuration, dependencies);
+  return async (message: { version: 1; operationId: string }) => {
+    if (
+      !z
+        .strictObject({ version: z.literal(1), operationId: z.uuid() })
+        .safeParse(message).success
+    )
+      throw new QueuePublishError(false);
+    await send({ body: message, content_type: "json" });
+  };
+}
+
+export function createCloudflareMediaQueuePublisher(
+  configuration: z.infer<typeof queueProducerConfigurationSchema>,
+  dependencies: { fetch?: typeof fetch } = {},
+) {
+  const send = createQueueRequest(configuration, dependencies);
+  return async (messages: CatalogueMediaMessage[]) => {
+    if (
+      !z.array(catalogueMediaMessageSchema).min(1).max(20).safeParse(messages)
+        .success
+    )
+      throw new QueuePublishError(false);
+    await send(
+      { messages: messages.map((body) => ({ body, content_type: "json" })) },
+      true,
+    );
   };
 }

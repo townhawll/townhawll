@@ -1,3 +1,4 @@
+import type { MediaDispatchScheduler } from "./media-dispatch.ts";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { z } from "zod";
 import { catalogueLookup } from "./catalogue-edit-contracts.ts";
@@ -56,6 +57,7 @@ export const catalogueAdmin = {
     id: string,
     input: z.infer<typeof catalogueMediaMutation>,
     requestId: string,
+    scheduleDispatch?: MediaDispatchScheduler,
   ) {
     return executeCatalogueMediaAction(
       await database(),
@@ -63,6 +65,7 @@ export const catalogueAdmin = {
       id,
       input,
       requestId,
+      scheduleDispatch,
     );
   },
 };

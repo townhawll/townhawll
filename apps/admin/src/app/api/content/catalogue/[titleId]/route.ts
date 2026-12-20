@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import {
   PermissionRequiredError,
   StaffRequiredError,
@@ -175,6 +176,6 @@ export function POST(request: Request, context: Context) {
     }
     const media = catalogueMediaMutation.safeParse(input);
     if (!media.success) throw new EditorialDraftError("INVALID_INPUT");
-    return catalogueAdmin.media(staff, titleId, media.data, requestId);
+    return catalogueAdmin.media(staff, titleId, media.data, requestId, after);
   });
 }

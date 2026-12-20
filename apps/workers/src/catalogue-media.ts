@@ -342,8 +342,9 @@ export async function publishDueCatalogueMedia(
     }))
   )
     return;
-  const result = await dispatchCatalogueMedia(db, async (message) => {
-    await env.CATALOGUE_MEDIA_QUEUE.send(message);
+  const result = await dispatchCatalogueMedia(db, async (messages) => {
+    for (const message of messages)
+      await env.CATALOGUE_MEDIA_QUEUE.send(message);
   });
   await dispatchCoverMedia(db, async (operationId) => {
     await env.CATALOGUE_MEDIA_QUEUE.send({

@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { providerMappingKey } from "@townhawll/integrations/identity";
 import { mediaCandidateKey } from "@townhawll/integrations/selection";
 import type { MediaCandidate } from "@townhawll/integrations/contracts";
@@ -13,6 +13,7 @@ import { createEditorialService } from "./service.ts";
 import { createEditorialRepository } from "./repository.ts";
 import { contributorHandoff } from "./contributors.fixtures.ts";
 import { searchCatalogueFranchises } from "./franchise-discovery.ts";
+import type { MediaDispatchScheduler } from "../media-dispatch.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
 import { executeCatalogueMediaAction } from "../catalogue-editor-media.ts";
 import { handoff } from "./fixtures.ts";
@@ -50,14 +51,16 @@ if (enabled) {
 const externalId = () => String(randomInt(1000000, 2000000000));
 let db: typeof import("@townhawll/db").db;
 let repository: ReturnType<typeof createEditorialRepository>;
-async function setup() {
+async function setup(schedule?: MediaDispatchScheduler) {
   const user = await db.user.create({
     data: { email: `${randomUUID()}@example.test`, emailVerified: new Date() },
   });
   const staff = staffFixture(user.id, ["CONTENT_EDITOR"]);
   const service = createEditorialService({
     requireStaff: () => Promise.resolve(staff),
-    repository,
+    repository: schedule
+      ? createEditorialRepository(db, undefined, schedule)
+      : repository,
     rateLimit: () =>
       Promise.resolve({ allowed: true, remaining: 100, retryAfterSeconds: 0 }),
   });
@@ -1117,7 +1120,8 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
   });
 
   it("writes the approved movie graph exactly once and protects existing people", async () => {
-    const { staff, service } = await setup();
+    const work: (() => Promise<void>)[] = [];
+    const { staff, service } = await setup((callback) => work.push(callback));
     const directorId = externalId(),
       actorId = externalId(),
       unfeaturedId = externalId();
@@ -1342,11 +1346,60 @@ describe.skipIf(!enabled)("accepted editorial catalogue persistence", () => {
       where: { id: existing.id },
       data: { biography: existing.biography },
     });
+    expect(work).toHaveLength(0);
     const [first, second] = await Promise.all([
       service.submit(intent, randomUUID()),
       service.submit(intent, randomUUID()),
     ]);
     expect(second).toEqual(first);
+    expect(work).toHaveLength(1);
+    const selected = await db.mediaAssetVersion.findMany({
+      where: {
+        asset: {
+          OR: [
+            { titleId: first.id },
+            { person: { credits: { some: { titleId: first.id } } } },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    expect(selected).toHaveLength(2);
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "a".repeat(32));
+    vi.stubEnv("CLOUDFLARE_QUEUES_API_TOKEN", "fixture-queue-token-not-real");
+    vi.stubEnv("AI_ENRICHMENT_QUEUE_ID", "b".repeat(32));
+    vi.stubEnv("CATALOGUE_MEDIA_QUEUE_ID", "c".repeat(32));
+    vi.stubEnv("MEDIA_PROCESSING_ENABLED", "true");
+    const publisher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ success: false }));
+    vi.stubGlobal("fetch", publisher);
+    try {
+      await work[0]!();
+      expect(publisher).toHaveBeenCalledOnce();
+      const [, init] = publisher.mock.calls[0]!;
+      if (typeof init?.body !== "string")
+        throw new Error("Expected JSON request body.");
+      expect(JSON.parse(init.body) as unknown).toEqual({
+        messages: expect.arrayContaining(
+          selected.map(({ id }) => ({
+            body: { version: 1, operationId: id },
+            content_type: "json",
+          })),
+        ) as unknown,
+      });
+      expect(
+        await db.mediaAssetVersion.count({
+          where: {
+            id: { in: selected.map(({ id }) => id) },
+            dispatchAfter: { not: null },
+          },
+        }),
+      ).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
     expect((await repository.list(staff)).map(({ id }) => id)).not.toContain(
       draft.id,
     );

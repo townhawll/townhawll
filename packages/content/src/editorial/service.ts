@@ -1,3 +1,4 @@
+import type { MediaDispatchScheduler } from "../media-dispatch.ts";
 import { z } from "zod";
 import { providerDiscovery } from "../discovery-providers.ts";
 import { franchiseNameKey } from "./franchise-evidence.ts";
@@ -178,6 +179,7 @@ interface Dependencies {
   requireStaff(): Promise<StaffContext>;
   repository?: ReturnType<typeof createEditorialRepository>;
   rateLimit?: typeof takeRateLimit;
+  scheduleMediaDispatch?: MediaDispatchScheduler;
 }
 export function createEditorialService(dependencies: Dependencies) {
   const logger = createLogger("content.editorial");
@@ -249,7 +251,11 @@ export function createEditorialService(dependencies: Dependencies) {
       if (!limit.allowed) throw new EditorialDraftError("RATE_LIMITED");
       const repository =
         dependencies.repository ??
-        createEditorialRepository((await import("@townhawll/db")).db);
+        createEditorialRepository(
+          (await import("@townhawll/db")).db,
+          undefined,
+          dependencies.scheduleMediaDispatch,
+        );
       return await execute(staff, repository);
     } catch (error) {
       if (error instanceof TaxonomyError)

@@ -692,8 +692,10 @@ describe.skipIf(!enabled)(
         providerSourceUrl: image.sourceUrl,
       });
       expect(
-        await dispatchCatalogueMedia(db, () =>
-          Promise.reject(new Error("queue unavailable")),
+        await dispatchCatalogueMedia(
+          db,
+          () => Promise.reject(new Error("queue unavailable")),
+          [first.id],
         ),
       ).toMatchObject({ deferred: 1 });
       expect(
@@ -752,7 +754,19 @@ describe.skipIf(!enabled)(
       try {
         await select("older-replacement");
         const older = await latest();
-        await queue.send({ version: 1, operationId: older.id });
+        await Promise.all([
+          dispatchCatalogueMedia(
+            db,
+            async (messages) => {
+              for (const message of messages) await queue.send(message);
+            },
+            [older.id],
+          ),
+          worker.scheduled({
+            cron: mediaDispatchCron,
+            scheduledTime: new Date(),
+          }),
+        ]);
         await expect
           .poll(
             async () =>
