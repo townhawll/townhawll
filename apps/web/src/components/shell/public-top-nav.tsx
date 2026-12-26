@@ -1,10 +1,10 @@
 "use client";
 
-import { buttonVariants, cn } from "@townhawll/ui";
+import { buttonVariants, cn, useDropdown } from "@townhawll/ui";
 import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { TownHawllLogo } from "@/components/brand/townhawll-logo";
 import { NotificationPopover } from "@/components/notifications/notification-popover";
@@ -32,42 +32,29 @@ function NavDropdown({
   item: PublicNavDropdown;
   pathname: string;
 }>) {
-  const [openPathname, setOpenPathname] = useState<string | null>(null);
-  const isOpen = openPathname === pathname;
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    open: isOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    close,
+    toggle,
+    onKeyDown,
+    onBlur,
+  } = useDropdown(pathname);
 
   const hasActiveChild = item.children.some((child) =>
     isNavItemActive(pathname, child.href, child.exact),
   );
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpenPathname(null);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpenPathname(null);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
   return (
-    <div className="relative" ref={containerRef}>
+    <div
+      className="relative"
+      ref={rootRef}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+    >
       <button
         aria-expanded={isOpen}
         aria-haspopup="menu"
@@ -77,8 +64,9 @@ function NavDropdown({
             ? "bg-surface-2 text-foreground"
             : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
         )}
-        onClick={() => setOpenPathname(isOpen ? null : pathname)}
+        onClick={toggle}
         ref={triggerRef}
+        aria-controls={isOpen ? panelId : undefined}
         type="button"
       >
         <span>{item.label}</span>
@@ -96,6 +84,8 @@ function NavDropdown({
           aria-label={item.label}
           className="absolute left-0 z-50 mt-2 w-48 rounded-lg border border-border-default bg-surface-2 p-1.5 shadow-overlay"
           role="menu"
+          id={panelId}
+          ref={panelRef}
         >
           {item.children.map((child) => {
             const active = isNavItemActive(pathname, child.href, child.exact);
@@ -110,7 +100,7 @@ function NavDropdown({
                 )}
                 href={child.href}
                 key={child.id}
-                onClick={() => setOpenPathname(null)}
+                onClick={close}
                 role="menuitem"
               >
                 {child.label}

@@ -1,9 +1,9 @@
 "use client";
 
 import type { StaffContext } from "@townhawll/auth/staff-context";
-import { Avatar, Badge, Button, Separator } from "@townhawll/ui";
+import { Avatar, Badge, Button, Separator, useDropdown } from "@townhawll/ui";
 import { ExternalLink, LogOut, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import { adminLogoutAction } from "@/app/_actions/logout";
 import { getStaffRoleSummary } from "@/lib/staff-display";
@@ -21,48 +21,38 @@ export function StaffMenu({
   roles: StaffContext["roles"];
   username: string | null;
 }>) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    open: isOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    close,
+    toggle,
+    onKeyDown,
+    onBlur,
+  } = useDropdown(usePathname());
   const identity = name?.trim() || email;
   const roleSummary = getStaffRoleSummary(roles);
   const profileUrl = username
     ? new URL(`/u/${username}`, publicAppUrl).toString()
     : null;
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
   return (
-    <div className="relative" ref={containerRef}>
+    <div
+      className="relative"
+      ref={rootRef}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+    >
       <button
+        aria-label="Staff account menu"
         aria-expanded={isOpen}
         aria-haspopup="menu"
         className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 transition-colors duration-fast hover:bg-surface-hover"
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={toggle}
         ref={triggerRef}
+        aria-controls={isOpen ? panelId : undefined}
         type="button"
       >
         <Avatar
@@ -84,6 +74,8 @@ export function StaffMenu({
           aria-label="Staff account"
           className="absolute right-0 z-30 mt-2 w-72 rounded-lg border border-border-default bg-surface-2 p-2 shadow-overlay"
           role="menu"
+          id={panelId}
+          ref={panelRef}
         >
           <div className="px-2 py-2">
             <p className="truncate text-sm font-medium text-foreground">
@@ -101,6 +93,7 @@ export function StaffMenu({
             <a
               className="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
               href={profileUrl}
+              onClick={close}
               role="menuitem"
             >
               <UserRound aria-hidden="true" className="size-4" />
@@ -114,6 +107,7 @@ export function StaffMenu({
           <a
             className="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
             href={publicAppUrl}
+            onClick={close}
             role="menuitem"
           >
             <ExternalLink aria-hidden="true" className="size-4" />

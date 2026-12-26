@@ -1,9 +1,8 @@
 "use client";
 
-import { Avatar, Button, Separator } from "@townhawll/ui";
+import { Avatar, Button, Separator, useDropdown } from "@townhawll/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
 
 import { logoutAction } from "@/app/(authenticated)/_actions/logout";
 import {
@@ -24,47 +23,35 @@ export function PublicAccountMenu({
   user: PublicNavUser;
 }>) {
   const pathname = usePathname();
-  const [openPathname, setOpenPathname] = useState<string | null>(null);
-  const isOpen = openPathname === pathname;
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    open: isOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    close,
+    toggle,
+    onKeyDown,
+    onBlur,
+  } = useDropdown(pathname);
 
   const menuLinks = getAccountMenuLinks(user);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpenPathname(null);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpenPathname(null);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
   return (
-    <div className="relative" ref={containerRef}>
+    <div
+      className="relative"
+      ref={rootRef}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+    >
       <button
         aria-expanded={isOpen}
         aria-haspopup="menu"
         aria-label="Account menu"
         className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-transparent px-1.5 py-1 transition-colors duration-fast hover:border-border-subtle hover:bg-surface-hover"
-        onClick={() => setOpenPathname(isOpen ? null : pathname)}
+        onClick={toggle}
         ref={triggerRef}
+        aria-controls={isOpen ? panelId : undefined}
         type="button"
       >
         <Avatar
@@ -87,6 +74,8 @@ export function PublicAccountMenu({
           aria-label="Account"
           className="absolute right-0 z-50 mt-2 w-64 rounded-lg border border-border-default bg-surface-2 p-2 shadow-overlay"
           role="menu"
+          id={panelId}
+          ref={panelRef}
         >
           <div className="flex items-center gap-3 px-2 py-2">
             <Avatar
@@ -125,7 +114,7 @@ export function PublicAccountMenu({
                 className="flex min-h-9 items-center gap-2.5 rounded-md px-2 text-sm text-foreground-secondary transition-colors duration-fast hover:bg-surface-hover hover:text-foreground"
                 href={item.href}
                 key={item.id}
-                onClick={() => setOpenPathname(null)}
+                onClick={close}
                 role="menuitem"
               >
                 <Icon

@@ -1,9 +1,9 @@
 "use client";
 
-import { cn } from "@townhawll/ui";
+import { cn, useDropdown } from "@townhawll/ui";
 import { Check, MoreHorizontal, PackageCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import {
   formatCatalogueMetaParts,
@@ -36,33 +36,17 @@ export function LibraryCardMenu({
   onToggleOwned,
   subtleOnDesktop = true,
 }: LibraryCardMenuProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
+  const {
+    open: isOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    closeAndFocus,
+    toggle,
+    onKeyDown,
+    onBlur,
+  } = useDropdown(usePathname());
 
   const availableStatuses = getAvailableStatusesForTitle(
     entry.item.kind,
@@ -70,7 +54,12 @@ export function LibraryCardMenu({
   );
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div
+      className="relative"
+      ref={rootRef}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+    >
       <button
         aria-expanded={isOpen}
         aria-haspopup="menu"
@@ -84,8 +73,9 @@ export function LibraryCardMenu({
             : "border-border-default bg-surface-1 text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
         )}
         disabled={isPending}
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={toggle}
         ref={triggerRef}
+        aria-controls={isOpen ? panelId : undefined}
         type="button"
       >
         <MoreHorizontal aria-hidden="true" className="size-4" />
@@ -96,6 +86,8 @@ export function LibraryCardMenu({
           aria-label={`Actions for ${entry.item.title}`}
           className="absolute right-0 z-50 mt-1 w-44 rounded-lg border border-border-default bg-surface-2 p-1 shadow-overlay"
           role="menu"
+          id={panelId}
+          ref={panelRef}
         >
           {availableStatuses.map((statusOption) => {
             const selected = entry.status === statusOption;
@@ -110,7 +102,7 @@ export function LibraryCardMenu({
                 )}
                 key={statusOption}
                 onClick={() => {
-                  setIsOpen(false);
+                  closeAndFocus();
                   onSetStatus(entry.id, selected ? null : statusOption);
                 }}
                 role="menuitemradio"
@@ -131,7 +123,7 @@ export function LibraryCardMenu({
                 aria-checked={entry.owned}
                 className="flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-foreground-secondary transition-colors duration-fast hover:bg-surface-hover hover:text-foreground"
                 onClick={() => {
-                  setIsOpen(false);
+                  closeAndFocus();
                   onToggleOwned(entry.id);
                 }}
                 role="menuitemcheckbox"
@@ -155,7 +147,7 @@ export function LibraryCardMenu({
           <button
             className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-foreground-muted transition-colors duration-fast hover:bg-surface-hover hover:text-danger"
             onClick={() => {
-              setIsOpen(false);
+              closeAndFocus();
               onRemove(entry.id);
             }}
             role="menuitem"

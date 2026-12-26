@@ -1,10 +1,17 @@
 "use client";
 
-import { useRef, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
 import { cn } from "../lib/cn";
+import { useDropdownScrollDismissal } from "../lib/use-dropdown";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -43,18 +50,51 @@ export function Select<T extends string>({
   ...triggerProps
 }: SelectProps<T>) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [container, setContainer] = useState<HTMLDialogElement | null>(null);
   const selected = options.find((option) => option.value === value);
+  const close = useCallback(() => setOpen(false), []);
+  useDropdownScrollDismissal(open, trigger, close);
+
+  useEffect(() => {
+    if (!open) return;
+
+    // Radix locks page scrolling while open. Dismiss on a scroll gesture
+    // outside the list, even when the lock prevents a scroll event.
+    function onScrollGesture(event: Event) {
+      if (content.current && !event.composedPath().includes(content.current))
+        close();
+    }
+
+    window.addEventListener("wheel", onScrollGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchmove", onScrollGesture, {
+      capture: true,
+      passive: true,
+    });
+    return () => {
+      window.removeEventListener("wheel", onScrollGesture, true);
+      window.removeEventListener("touchmove", onScrollGesture, true);
+    };
+  }, [close, open]);
+
+  function changeOpen(next: boolean) {
+    // Native modal dialogs live in the top layer; their menus must too.
+    if (next) setContainer(trigger.current?.closest("dialog") ?? null);
+    setOpen(next);
+  }
+
   return (
     <SelectPrimitive.Root
       value={value}
       disabled={disabled}
       required={required}
       name={name}
-      onOpenChange={(open) => {
-        // Native modal dialogs live in the top layer; their menus must too.
-        if (open) setContainer(trigger.current?.closest("dialog") ?? null);
-      }}
+      open={open}
+      onOpenChange={changeOpen}
       onValueChange={(next) => {
         const option = options.find((item) => item.value === next);
         if (option && !option.disabled) onValueChange(option.value);
@@ -64,6 +104,16 @@ export function Select<T extends string>({
         {...triggerProps}
         ref={trigger}
         data-slot="select"
+        style={open ? { pointerEvents: "auto" } : undefined}
+        onPointerDown={(event) => {
+          // Use click for mouse and touch so an opening press cannot also
+          // close the select after Radix mounts the modal listbox.
+          if (event.button === 0 && !event.ctrlKey) event.preventDefault();
+        }}
+        onClick={(event) => {
+          event.preventDefault();
+          changeOpen(!open);
+        }}
         className={cn(
           "flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border-default bg-surface-1 px-3 text-left text-[13px] font-medium text-foreground outline-none hover:border-border-strong focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-foreground/20 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger data-[state=open]:border-border-strong [&>span:first-child]:truncate",
           className,
@@ -81,7 +131,17 @@ export function Select<T extends string>({
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container ?? undefined}>
         <SelectPrimitive.Content
+          ref={content}
           data-slot="select-content"
+          onPointerDownOutside={(event) => {
+            if (
+              trigger.current &&
+              event.detail.originalEvent
+                .composedPath()
+                .includes(trigger.current)
+            )
+              event.preventDefault();
+          }}
           position="popper"
           sideOffset={5}
           align="start"
@@ -91,7 +151,7 @@ export function Select<T extends string>({
           <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center text-foreground-muted">
             <ChevronUp className="size-3.5" aria-hidden="true" />
           </SelectPrimitive.ScrollUpButton>
-          <SelectPrimitive.Viewport className="p-1.5">
+          <SelectPrimitive.Viewport className="overscroll-contain p-1.5">
             {options.map((option) => (
               <SelectPrimitive.Item
                 data-slot="select-item"
