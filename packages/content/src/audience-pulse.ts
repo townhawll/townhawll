@@ -19,23 +19,10 @@ import {
   canEngageWithTitle,
   titleEngagementSelect,
 } from "./public-catalogue-policy.ts";
+import { audiencePulseCategories } from "./rating-display.ts";
+import { trackLibraryFromEngagement } from "./user-library.ts";
 
-export const audiencePulseCategories = [
-  { category: "TOP_OF_THE_LINE", label: "Top of the Line", colour: "#008CFF" },
-  { category: "HOOKED", label: "Hooked", colour: "#FFCF33" },
-  { category: "ON_EDGE", label: "On Edge", colour: "#FF7133" },
-  { category: "TRAIN_WRECK", label: "Train Wreck", colour: "#E62965" },
-] as const satisfies readonly {
-  category: RatingCategory;
-  label: string;
-  colour: string;
-}[];
-
-export function ratingBadge(category: RatingCategory | undefined) {
-  return (
-    audiencePulseCategories.find((entry) => entry.category === category) ?? null
-  );
-}
+export { audiencePulseCategories, ratingBadge } from "./rating-display.ts";
 
 const ratingInput = z.strictObject({
   titleId: canonicalIdSchema,
@@ -237,9 +224,12 @@ async function writeRating(
         "TITLE_NOT_AVAILABLE",
         "This season is unavailable.",
       );
+    const now = new Date();
     if (
       category !== null &&
-      !(season ? canEngageWithSeason(title, season) : canEngageWithTitle(title))
+      !(season
+        ? canEngageWithSeason(title, season, now)
+        : canEngageWithTitle(title, now))
     )
       throw new RatingOperationError(
         "TITLE_NOT_RELEASED",
@@ -267,6 +257,17 @@ async function writeRating(
           },
           update: { category },
         });
+        if (!current) {
+          await trackLibraryFromEngagement(
+            tx,
+            userId,
+            titleId,
+            title,
+            now,
+            "rating",
+            seasonId,
+          );
+        }
       }
     }
     return distribution(tx, titleId, category, seasonKey);

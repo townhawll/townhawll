@@ -17,7 +17,7 @@ import {
   type TitleReviewInput,
 } from "@townhawll/content/title-reviews";
 import { db } from "@townhawll/db";
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 
 import { getCurrentSession } from "@/lib/current-user";
 
@@ -57,9 +57,10 @@ async function mutateReview(
 }
 
 export async function postTitleReviewAction(input: TitleReviewInput) {
-  return mutateReview(async () =>
-    createTitleReview(db, await getCurrentSession(), input),
-  );
+  return mutateReview(async () => {
+    await createTitleReview(db, await getCurrentSession(), input);
+    revalidatePath("/library");
+  });
 }
 
 export async function editTitleReviewAction(input: TitleReviewInput) {

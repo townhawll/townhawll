@@ -18,6 +18,13 @@ import {
   setTitleRating,
 } from "./audience-pulse.ts";
 import { getProfileActivity } from "./profile-activity.ts";
+import * as library from "./user-library.ts";
+import {
+  getTitleLibraryState,
+  listUserLibrary,
+  setGameOwnership,
+  setLibraryStatus,
+} from "./user-library.ts";
 import {
   createTitleReview,
   deleteTitleReview,
@@ -116,6 +123,7 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
         spoiler: false,
       }),
     ).rejects.toThrow("Reviews open when this title is released.");
+    expect(await db.libraryEntry.count({ where: { titleId } })).toBe(0);
   });
 
   it("keeps season engagement independent and rejects a future or mismatched season", async () => {
@@ -194,7 +202,7 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
       await db.libraryEntry.count({
         where: { userId: actor.user.id, titleId },
       }),
-    ).toBe(0);
+    ).toBe(1);
     expect(
       await setSeasonWatched(db, actor, { ...watch, watched: false }),
     ).toBe(true);
@@ -203,6 +211,200 @@ describe.skipIf(!enabled)("title reviews PostgreSQL", () => {
         where: { userId: actor.user.id, seasonId: one.id },
       }),
     ).toBe(0);
+  });
+
+  it.each([
+    ["GAME", "PLAYING", false],
+    ["MOVIE", "WATCHED", false],
+    ["SERIES", "WATCHED", false],
+    ["SERIES", "WATCHED", true],
+  ] as const)(
+    "tracks %s titles as %s (anime: %s)",
+    async (type, status, isAnime) => {
+      const [rater, reviewer, { id: titleId }] = await Promise.all([
+        viewer(),
+        viewer(),
+        title(type, isAnime),
+      ]);
+      await setTitleRating(db, rater, { titleId, category: "TRAIN_WRECK" });
+      await createTitleReview(db, reviewer, {
+        titleId,
+        text: "A review without a rating.",
+        spoiler: false,
+      });
+      const entries = await db.libraryEntry.findMany({ where: { titleId } });
+      expect(entries).toHaveLength(2);
+      for (const { user } of [rater, reviewer]) {
+        const entry = entries.find(({ userId }) => userId === user.id);
+        expect(entry).toMatchObject({
+          status,
+          owned: type === "GAME" && user.id === rater.user.id,
+        });
+        expect(entry?.statusSince).toBeInstanceOf(Date);
+      }
+      expect(await getTitleLibraryState(db, rater, titleId)).toMatchObject({
+        status,
+      });
+      expect(await listUserLibrary(db, reviewer)).toMatchObject({ total: 1 });
+      expect(
+        await getProfileActivity(db, reviewer.user.id, reviewer, {}),
+      ).toMatchObject({
+        access: "visible",
+        data: { stats: { tracked: 1 } },
+      });
+    },
+  );
+
+  it("tracks only the contributing season and preserves explicit unwatched edits", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title("SERIES");
+    const createSeason = (seasonNumber: number, airDate = "2001-01-01") =>
+      db.season.create({
+        data: {
+          seriesTitleId: titleId,
+          seasonNumber,
+          airDate: new Date(airDate),
+        },
+      });
+    const rated = await createSeason(1);
+    const reviewed = await createSeason(2);
+    await createSeason(3);
+    const upcoming = await createSeason(4, "2099-01-01");
+    const userId = actor.user.id;
+    const rating = { titleId, seasonId: rated.id, category: "HOOKED" } as const;
+    const review = {
+      titleId,
+      seasonId: reviewed.id,
+      text: "Season only.",
+      spoiler: false,
+    };
+    await setTitleRating(db, actor, rating);
+    await createTitleReview(db, actor, review);
+    await expect(
+      setTitleRating(db, actor, { ...rating, seasonId: upcoming.id }),
+    ).rejects.toMatchObject({ code: "TITLE_NOT_RELEASED" });
+    expect(
+      (await db.seasonWatch.findMany({ where: { userId } }))
+        .map(({ seasonId }) => seasonId)
+        .sort(),
+    ).toEqual([rated.id, reviewed.id].sort());
+    expect(await db.libraryEntry.count({ where: { userId, titleId } })).toBe(0);
+
+    await setSeasonWatched(db, actor, {
+      titleId,
+      seasonId: rated.id,
+      watched: false,
+    });
+    await setTitleRating(db, actor, { ...rating, category: "ON_EDGE" });
+    await deleteTitleReview(db, actor, titleId, reviewed.id);
+    expect(await db.seasonWatch.findMany({ where: { userId } })).toEqual([
+      expect.objectContaining({ seasonId: reviewed.id }),
+    ]);
+  });
+
+  it("does not overwrite manually saved status, ownership, or tracking timestamps", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title();
+    const where = { userId_titleId: { userId: actor.user.id, titleId } };
+    await setGameOwnership(db, actor, { titleId, owned: true });
+    const ownedOnly = await db.libraryEntry.findUniqueOrThrow({ where });
+    await setTitleRating(db, actor, { titleId, category: "HOOKED" });
+    expect(await db.libraryEntry.findUniqueOrThrow({ where })).toEqual(
+      ownedOnly,
+    );
+
+    await setLibraryStatus(db, actor, { titleId, status: "COMPLETED" });
+    const completed = await db.libraryEntry.findUniqueOrThrow({ where });
+    await createTitleReview(db, actor, {
+      titleId,
+      text: "Finished.",
+      spoiler: false,
+    });
+    expect(await db.libraryEntry.findUniqueOrThrow({ where })).toEqual(
+      completed,
+    );
+  });
+
+  it("serializes concurrent contributions and manual library writes", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title();
+    const userId = actor.user.id;
+    await Promise.all([
+      setTitleRating(db, actor, { titleId, category: "HOOKED" }),
+      createTitleReview(db, actor, {
+        titleId,
+        text: "One entry.",
+        spoiler: false,
+      }),
+      setLibraryStatus(db, actor, { titleId, status: "WANT_TO_PLAY" }),
+      setGameOwnership(db, actor, { titleId, owned: true }),
+    ]);
+    expect(
+      await db.libraryEntry.findMany({ where: { userId, titleId } }),
+    ).toEqual([
+      expect.objectContaining({ status: "WANT_TO_PLAY", owned: true }),
+    ]);
+  });
+
+  it("leaves library entries in place on contribution edits and removals", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title("MOVIE");
+    const where = { userId_titleId: { userId: actor.user.id, titleId } };
+    const review = { titleId, text: "Original.", spoiler: false };
+    await setTitleRating(db, actor, { titleId, category: "HOOKED" });
+    await createTitleReview(db, actor, review);
+    const entry = await db.libraryEntry.findUniqueOrThrow({ where });
+    await setTitleRating(db, actor, { titleId, category: "ON_EDGE" });
+    await editTitleReview(db, actor, { ...review, text: "Edited." });
+    await removeTitleRating(db, actor, titleId);
+    await deleteTitleReview(db, actor, titleId);
+    expect(await db.libraryEntry.findUniqueOrThrow({ where })).toEqual(entry);
+  });
+
+  it("does not recreate manually removed entries on edits or rejected submissions", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title("MOVIE");
+    const review = { titleId, text: "Existing.", spoiler: false };
+    await setTitleRating(db, actor, { titleId, category: "HOOKED" });
+    await createTitleReview(db, actor, review);
+    await setLibraryStatus(db, actor, { titleId, status: null });
+    await expect(createTitleReview(db, actor, review)).rejects.toThrow(
+      "already reviewed",
+    );
+    await setTitleRating(db, actor, { titleId, category: "ON_EDGE" });
+    await editTitleReview(db, actor, { ...review, text: "Edited." });
+    expect(await db.libraryEntry.count({ where: { titleId } })).toBe(0);
+  });
+
+  it("rolls back a contribution and auto-tracking together on a late failure", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title();
+    const track = library.trackLibraryFromEngagement;
+    const failAfterInsert: typeof track = async (...args) => {
+      await track(...args);
+      throw new Error("Injected failure after tracking");
+    };
+    const tracking = vi
+      .spyOn(library, "trackLibraryFromEngagement")
+      .mockImplementationOnce(failAfterInsert)
+      .mockImplementationOnce(failAfterInsert);
+    try {
+      await expect(
+        setTitleRating(db, actor, { titleId, category: "HOOKED" }),
+      ).rejects.toThrow("Injected failure after tracking");
+      await expect(
+        createTitleReview(db, actor, {
+          titleId,
+          text: "Rollback.",
+          spoiler: false,
+        }),
+      ).rejects.toThrow("Injected failure after tracking");
+      expect(await db.libraryEntry.count({ where: { titleId } })).toBe(0);
+      expect(await db.rating.count({ where: { titleId } })).toBe(0);
+      expect(await db.review.count({ where: { titleId } })).toBe(0);
+    } finally {
+      tracking.mockRestore();
+    }
   });
 
   it("creates a trimmed review, edits in place, and deletes without requiring a rating", async () => {
