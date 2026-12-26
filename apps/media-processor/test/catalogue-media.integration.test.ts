@@ -23,7 +23,10 @@ import {
   cleanupCatalogueMedia,
   runMediaCleanupBatch,
 } from "../src/cleanup-catalogue-media.js";
-import { discoverMediaCleanupCandidates } from "../src/media-cleanup-repository.js";
+import {
+  discoverMediaCleanupCandidates,
+  listRecordArtworkCleanup,
+} from "../src/media-cleanup-repository.js";
 import { reconcileCatalogueMedia } from "../src/reconcile-catalogue-media.js";
 import { finalizeMediaVersion } from "../src/catalogue-media-repository.js";
 import {
@@ -550,6 +553,171 @@ describe.skipIf(!enabled)("catalogue media with PostgreSQL", () => {
       failure: { code: "VERSION_REMOVED_FROM_PROCESSING" },
     });
     expect(storage.deleteObject).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists inactive versions for one record and retries its partial deletion without affecting active variants", async () => {
+    const { base, first, second, storage } = await retainedPoster();
+    const outside = await activationPoster();
+    const target = { ...first, titleId: base.ownerId };
+    expect(await listRecordArtworkCleanup(db, base.ownerId)).toMatchObject([
+      {
+        versionId: first.mediaAssetVersionId,
+        state: "RETAINED",
+        blocked: "WITHIN_RETENTION",
+      },
+    ]);
+    expect(await listRecordArtworkCleanup(db, outside.ownerId)).toEqual([]);
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({ code: "WITHIN_RETENTION" });
+    await expect(
+      cleanupCatalogueMedia(
+        db,
+        { ...second, titleId: base.ownerId },
+        { storage },
+      ),
+    ).resolves.toMatchObject({ code: "ACTIVE_VERSION" });
+    await expect(
+      cleanupCatalogueMedia(
+        db,
+        { ...target, titleId: outside.ownerId },
+        { storage },
+      ),
+    ).resolves.toMatchObject({ code: "ARTWORK_OUTSIDE_RECORD" });
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+
+    await expireVersion(first.mediaAssetVersionId);
+    const inventory = await listRecordArtworkCleanup(db, base.ownerId);
+    expect(inventory?.[0]).toMatchObject({ state: "EXPIRED", blocked: null });
+    expect(Number(inventory?.[0]?.knownBytes)).toBeGreaterThan(0);
+    storage.deleteObject.mockRejectedValueOnce(
+      new CatalogueStorageError("delete", "REQUEST_TIMEOUT", true),
+    );
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({
+      ok: false,
+      outcome: "PARTIAL",
+      retryable: true,
+    });
+    expect(await storedVersion(first.mediaAssetVersionId)).toMatchObject({
+      status: "DELETING",
+      claimToken: null,
+    });
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({ outcome: "CLEANED" });
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({ outcome: "ALREADY_CLEANED" });
+    expect(await listRecordArtworkCleanup(db, base.ownerId)).toEqual([]);
+    const active = await storedVersion(second.mediaAssetVersionId);
+    expect(active.asset.currentVersionId).toBe(active.id);
+    expect([...storage.objects.keys()].sort()).toEqual(
+      active.variants.map(({ objectKey }) => objectKey).sort(),
+    );
+  });
+
+  it("refuses scoped deletion of a portrait credited to another catalogue record", async () => {
+    const first = await activationPoster(),
+      second = await activationPoster();
+    const person = await db.person.create({
+      data: { name: "Shared portrait" },
+    });
+    const asset = await db.mediaAsset.create({
+      data: {
+        personId: person.id,
+        purpose: "PERSON_IMAGE",
+        sourceType: "PROFILE",
+      },
+    });
+    const retired = await db.mediaAssetVersion.create({
+      data: {
+        mediaAssetId: asset.id,
+        processingProfile: "portrait",
+        processingVersion: "v1",
+        providerSourceUrl: sourceUrl,
+        status: "READY",
+        activatedAt: new Date(0),
+        replacedAt: new Date(1),
+        deleteAfter: new Date(2),
+      },
+    });
+    try {
+      await db.credit.createMany({
+        data: [first, second].map(({ ownerId }) => ({
+          titleId: ownerId,
+          personId: person.id,
+          type: "CAST",
+        })),
+      });
+      const storage = fakeStorage();
+      await expect(
+        listRecordArtworkCleanup(db, first.ownerId),
+      ).resolves.toMatchObject([
+        { versionId: retired.id, blocked: "SHARED_ARTWORK" },
+      ]);
+      await expect(
+        cleanupCatalogueMedia(
+          db,
+          {
+            titleId: first.ownerId,
+            mediaAssetId: asset.id,
+            mediaAssetVersionId: retired.id,
+          },
+          { storage },
+        ),
+      ).resolves.toMatchObject({ code: "SHARED_ARTWORK" });
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+    } finally {
+      await db.mediaAssetVersion.delete({ where: { id: retired.id } });
+      await db.mediaAsset.delete({ where: { id: asset.id } });
+      await db.credit.deleteMany({ where: { personId: person.id } });
+      await db.person.delete({ where: { id: person.id } });
+    }
+  });
+
+  it("rechecks a replacement that starts while scoped cleanup is inspecting objects", async () => {
+    const { base, first, second, storage } = await retainedPoster();
+    await expireVersion(first.mediaAssetVersionId);
+    const pendingId = randomUUID();
+    const target = { ...first, titleId: base.ownerId };
+    const inspect = storage.inspectObject.getMockImplementation()!;
+    storage.inspectObject.mockImplementationOnce(async (key) => {
+      await db.mediaAssetVersion.create({
+        data: {
+          id: pendingId,
+          mediaAssetId: target.mediaAssetId,
+          status: "PENDING",
+          processingVersion: "v1",
+          processingProfile: "poster",
+          providerSourceUrl: sourceUrl,
+          selectionRevision: second.expectedLifecycleRevision,
+          dispatchAfter: new Date(),
+        },
+      });
+      return inspect(key);
+    });
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({
+      code: "CLEANUP_CLAIM_LOST",
+      retryable: true,
+    });
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({
+      code: "REPLACEMENT_PENDING",
+      retryable: true,
+    });
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+    expect(
+      (await storedVersion(second.mediaAssetVersionId)).asset.currentVersionId,
+    ).toBe(second.mediaAssetVersionId);
+    await db.mediaAssetVersion.delete({ where: { id: pendingId } });
+    await expect(
+      cleanupCatalogueMedia(db, target, { storage }),
+    ).resolves.toMatchObject({ outcome: "CLEANED" });
   });
 
   it("continues a batch after partial deletion and reconciliation resumes the remaining object", async () => {

@@ -8,7 +8,14 @@ import {
   type CatalogueMediaRollbackRequest,
 } from "./activate-catalogue-media.js";
 import { isCatalogueMediaProfile } from "./catalogue-media-request.js";
-import { runMediaCleanupBatch } from "./cleanup-catalogue-media.js";
+import {
+  cleanupCatalogueMedia,
+  runMediaCleanupBatch,
+} from "./cleanup-catalogue-media.js";
+import {
+  listRecordArtworkCleanup,
+  type MediaCleanupTarget,
+} from "./media-cleanup-repository.js";
 import {
   prepareCatalogueMedia,
   type CatalogueMediaRequest,
@@ -154,6 +161,18 @@ export function createMediaExecutionServices(
     ) {
       return runMediaCleanupBatch(db, {
         ...options,
+        signal,
+        ...(storage && { storage }),
+      });
+    },
+    inactiveArtwork(titleId: string) {
+      return listRecordArtworkCleanup(db, titleId);
+    },
+    cleanupArtwork(
+      target: MediaCleanupTarget & { titleId: string },
+      signal: AbortSignal,
+    ) {
+      return cleanupCatalogueMedia(db, target, {
         signal,
         ...(storage && { storage }),
       });

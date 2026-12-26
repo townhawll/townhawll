@@ -7,6 +7,7 @@ import type {
   EditorialArtworkHistory,
 } from "@townhawll/content/editorial-media";
 import { AdminLoading, SkeletonBlock } from "@/components/admin/admin-skeleton";
+import { InactiveArtwork } from "@/components/catalogue/inactive-artwork";
 import { PreviewImage } from "../content-import/preview-image";
 import { ArtworkPicker } from "./artwork-picker";
 import { EditorButton } from "./fields";
@@ -98,12 +99,14 @@ export function MediaProcessingStatus({
   draftId,
   request,
   allowProviderUrl = false,
+  allowArtworkCleanup = false,
   onPosterReady,
   onPublish,
 }: {
   draftId: string;
   request: <T>(body: object) => Promise<T>;
   allowProviderUrl?: boolean;
+  allowArtworkCleanup?: boolean;
   onPublish?: (() => Promise<void>) | undefined;
   onPosterReady?:
     | ((ready: boolean, previewUrl: string | null, pending: boolean) => void)
@@ -576,6 +579,20 @@ export function MediaProcessingStatus({
             </details>
           )}
         </>
+      )}
+      {allowArtworkCleanup && (
+        <InactiveArtwork
+          request={request}
+          mediaBusy={!!working}
+          artworkRevision={
+            result?.items
+              .map(
+                ({ id, currentVersionId, operationId, state }) =>
+                  `${id}:${currentVersionId ?? ""}:${operationId ?? ""}:${state}`,
+              )
+              .join("|") ?? ""
+          }
+        />
       )}
       {comparison && (
         <ArtworkQualityDialog

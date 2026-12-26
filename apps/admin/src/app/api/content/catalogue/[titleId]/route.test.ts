@@ -107,3 +107,35 @@ it("accepts mapped artwork selection and rejects an injected provider URL", asyn
     selection,
   ]);
 });
+
+it("requires explicit confirmation before permanent artwork cleanup", async () => {
+  media.mockClear();
+  staffState.mockResolvedValue({
+    status: "authorized",
+    staff: { userId: "staff" },
+  });
+  const context = { params: Promise.resolve({ titleId: "test-title" }) };
+  const input = {
+    action: "cleanupArtwork",
+    assetId: "poster",
+    versionId: "retired",
+  };
+  const request = (body: object) =>
+    new Request("http://localhost:3001/api/content/catalogue/test-title", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3001",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  expect((await POST(request(input), context)).status).toBe(400);
+  expect(
+    (await POST(request({ ...input, confirmed: false }), context)).status,
+  ).toBe(400);
+  expect(media).not.toHaveBeenCalled();
+  expect(
+    (await POST(request({ ...input, confirmed: true }), context)).status,
+  ).toBe(200);
+  expect(media.mock.calls[0]?.[2]).toEqual({ ...input, confirmed: true });
+});

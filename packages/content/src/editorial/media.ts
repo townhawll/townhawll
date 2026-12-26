@@ -721,8 +721,8 @@ async function loadArtworkTarget(
   } as const;
 }
 
-async function invokeProcessor(
-  action: "history" | "rollback",
+export async function invokeProcessor(
+  action: "history" | "rollback" | "inactive-artwork" | "cleanup-artwork",
   input: object,
   requestId: string,
 ) {
@@ -759,6 +759,7 @@ async function invokeProcessor(
         code: z.string().optional(),
         retryable: z.boolean(),
         history: z.unknown().optional(),
+        inactiveArtwork: z.unknown().optional(),
       })
       .parse(await response.json());
     if (receipt.ok !== response.ok)

@@ -119,6 +119,7 @@ export async function cleanupCatalogueMedia(
   const target = {
     mediaAssetId: input.mediaAssetId,
     mediaAssetVersionId: input.mediaAssetVersionId,
+    ...(input.titleId !== undefined && { titleId: input.titleId }),
   };
   const objects: ObjectOutcome[] = [];
   const { signal, dryRun = false } = options;
@@ -183,7 +184,9 @@ export async function cleanupCatalogueMedia(
                 ? "FAILED"
                 : "SKIPPED",
             code: claimed.code,
-            retryable: claimed.code === "CLEANUP_IN_PROGRESS",
+            retryable:
+              claimed.code === "CLEANUP_IN_PROGRESS" ||
+              claimed.code === "REPLACEMENT_PENDING",
           });
     reservation = claimed;
   } catch {

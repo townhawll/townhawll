@@ -31,6 +31,14 @@ const mediaOwner = z.strictObject({
 });
 const schemas = {
   "/internal/media/history": mediaOwner,
+  "/internal/media/inactive-artwork": z.strictObject({
+    titleId: z.string().refine(isCatalogueMediaIdentifier),
+  }),
+  "/internal/media/cleanup-artwork": z.strictObject({
+    titleId: z.string().refine(isCatalogueMediaIdentifier),
+    mediaAssetId: z.string().refine(isCatalogueMediaIdentifier),
+    mediaAssetVersionId: z.string().refine(isCatalogueMediaIdentifier),
+  }),
   "/internal/media/rollback": mediaOwner.extend({
     mediaAssetVersionId: z.string().refine(isCatalogueMediaIdentifier),
     expectedCurrentVersionId: z.string().refine(isCatalogueMediaIdentifier),
@@ -69,6 +77,11 @@ export type MediaExecutionResponse = {
     | "ALREADY_ACTIVE"
     | "ROLLED_BACK"
     | "HISTORY"
+    | "INACTIVE_ARTWORK"
+    | "CLEANED"
+    | "ALREADY_CLEANED"
+    | "SKIPPED"
+    | "PARTIAL"
     | "STALE"
     | "CANCELLED"
     | "DRY_RUN"
@@ -88,6 +101,12 @@ export type MediaExecutionResponse = {
     Awaited<ReturnType<MediaExecutionServices["history"]>>,
     { ok: true }
   >["versions"];
+  inactiveArtwork?: {
+    maintenanceEnabled: boolean;
+    versions: NonNullable<
+      Awaited<ReturnType<MediaExecutionServices["inactiveArtwork"]>>
+    >;
+  };
   batch?: {
     dryRun: boolean;
     discovered: number;
@@ -205,6 +224,41 @@ async function execute(
   covers?: CoverServices,
 ) {
   switch (path) {
+    case "/internal/media/inactive-artwork": {
+      const { titleId } = schemas[path].parse(body);
+      const versions = await services.inactiveArtwork(titleId);
+      if (!versions) {
+        reply(404, failure("OWNER_NOT_FOUND"));
+        return;
+      }
+      reply(200, {
+        ok: true,
+        outcome: "INACTIVE_ARTWORK",
+        retryable: false,
+        inactiveArtwork: {
+          versions,
+          maintenanceEnabled:
+            mediaSwitchEnabled(process.env.MEDIA_MAINTENANCE_ENABLED) &&
+            (await mediaEnabled("MAINTENANCE")),
+        },
+      });
+      return;
+    }
+    case "/internal/media/cleanup-artwork": {
+      const target = schemas[path].parse(body);
+      const result = await services.cleanupArtwork(target, signal);
+      if (result.ok && result.outcome !== "DRY_RUN")
+        reply(200, { ok: true, outcome: result.outcome, retryable: false });
+      else if (!result.ok)
+        reply(failureStatus(result.code, result.retryable), {
+          ok: false,
+          outcome: result.outcome,
+          code: result.code,
+          retryable: result.retryable,
+        });
+      else reply(503, failure("EXECUTION_UNAVAILABLE", true));
+      return;
+    }
     case "/internal/media/history": {
       const input = schemas[path].parse(body);
       const result = await services.history(input);
@@ -429,10 +483,14 @@ export function createMediaHttpServer(options: {
         ...(status === 405 && { allow: endpoint ? "POST" : "GET" }),
       });
       response.end(JSON.stringify(payload));
+      const { inactiveArtwork, ...logged } = payload;
       logger[status >= 500 ? "warn" : "info"](
         {
           event: "media_processor.http_result",
-          ...payload,
+          ...logged,
+          ...(inactiveArtwork && {
+            inactiveVersions: inactiveArtwork.versions.length,
+          }),
           endpoint: endpoint ?? (path === "/health" ? "/health" : undefined),
           status,
           durationMs: performance.now() - started,
@@ -467,7 +525,10 @@ export function createMediaHttpServer(options: {
       endpoint === "/internal/media/process"
         ? process.env.MEDIA_PROCESSING_ENABLED
         : process.env.MEDIA_MAINTENANCE_ENABLED;
-    if (endpoint !== "/internal/media/history" && !mediaSwitchEnabled(flag)) {
+    const readOnly =
+      endpoint === "/internal/media/history" ||
+      endpoint === "/internal/media/inactive-artwork";
+    if (!readOnly && !mediaSwitchEnabled(flag)) {
       response.setHeader("connection", "close");
       return reply(
         503,
@@ -518,7 +579,7 @@ export function createMediaHttpServer(options: {
         }, options.executionTimeoutMs ?? 120_000);
         const processing = endpoint === "/internal/media/process";
         if (
-          endpoint !== "/internal/media/history" &&
+          !readOnly &&
           !(await mediaEnabled(processing ? "PROCESSING" : "MAINTENANCE"))
         ) {
           reply(

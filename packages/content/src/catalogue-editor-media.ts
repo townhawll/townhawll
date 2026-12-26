@@ -4,6 +4,12 @@ import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { PrismaClient } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 import {
+  cleanupArtworkRequest,
+  cleanupInactiveCatalogueArtwork,
+  inactiveArtworkRequest,
+  readInactiveCatalogueArtwork,
+} from "./catalogue-artwork-cleanup.ts";
+import {
   discoverCatalogueArtwork,
   discoverCatalogueArtworkRequest,
   selectCatalogueArtworkRequest,
@@ -28,6 +34,11 @@ import {
 } from "./editorial/media.ts";
 
 export type { CatalogueArtworkDiscovery } from "./catalogue-artwork-discovery.ts";
+export type {
+  CatalogueArtworkCleanupResult,
+  InactiveCatalogueArtwork,
+} from "./catalogue-artwork-cleanup.ts";
+
 export const catalogueMediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("mediaStatus") }),
   z.strictObject({ action: z.literal("processMissingArtwork") }),
@@ -44,6 +55,8 @@ export const catalogueMediaMutation = z.discriminatedUnion("action", [
   manualArtworkRequest,
   discoverCatalogueArtworkRequest,
   selectCatalogueArtworkRequest,
+  inactiveArtworkRequest,
+  cleanupArtworkRequest,
 ]);
 
 export async function executeCatalogueMediaAction(
@@ -54,11 +67,15 @@ export async function executeCatalogueMediaAction(
   requestId: string,
   scheduleDispatch?: MediaDispatchScheduler,
 ) {
+  const cleanup =
+    input.action === "inactiveArtwork" || input.action === "cleanupArtwork";
   requirePermission(
     staff.roles,
-    ["mediaStatus", "mediaHistory"].includes(input.action)
-      ? PERMISSION.CONTENT_READ
-      : PERMISSION.CONTENT_UPDATE,
+    cleanup
+      ? PERMISSION.MEDIA_CLEANUP
+      : ["mediaStatus", "mediaHistory"].includes(input.action)
+        ? PERMISSION.CONTENT_READ
+        : PERMISSION.CONTENT_UPDATE,
   );
   const titleId = catalogueTitleId.parse(id);
   if (input.action === "discoverArtwork")
@@ -68,6 +85,16 @@ export async function executeCatalogueMediaAction(
     select: { editorialImport: { select: { data: true } } },
   });
   if (!title) throw new EditorialDraftError("NOT_FOUND");
+  if (input.action === "inactiveArtwork")
+    return readInactiveCatalogueArtwork(staff, titleId, requestId);
+  if (input.action === "cleanupArtwork")
+    return cleanupInactiveCatalogueArtwork(
+      db,
+      staff,
+      titleId,
+      input,
+      requestId,
+    );
   if (input.action === "mediaHistory")
     return readEditorialArtworkHistory(db, staff, id, input.assetId, requestId);
   let document = null;

@@ -1200,6 +1200,89 @@ describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
     ]);
   });
 
+  it("limits permanent artwork cleanup to authorized roles and audits successful processor calls", async () => {
+    const { title, staff } = await fixture();
+    const foreign = await fixture();
+    const { asset, version } = await poster(title.id);
+    const cleanup = {
+      action: "cleanupArtwork",
+      assetId: asset.id,
+      versionId: version.id,
+      confirmed: true,
+    } as const;
+    const mockedFetch = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        Response.json({
+          ok: true,
+          outcome: "CLEANED",
+          retryable: false,
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", mockedFetch);
+    vi.stubEnv("MEDIA_PROCESSOR_ORIGIN", "https://processor.example.test");
+    vi.stubEnv(
+      "MEDIA_PROCESSOR_INVOCATION_SECRET",
+      "fixture-secret-for-internal-media-123",
+    );
+    try {
+      for (const role of ["CONTENT_EDITOR", "MODERATOR"] as const) {
+        const actor = staffFixture(staff.userId, [role]);
+        for (const input of [cleanup, { action: "inactiveArtwork" } as const])
+          await expect(
+            executeCatalogueMediaAction(
+              db,
+              actor,
+              title.id,
+              input,
+              requestId(),
+            ),
+          ).rejects.toThrow(PermissionRequiredError);
+      }
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          foreign.title.id,
+          cleanup,
+          requestId(),
+        ),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(mockedFetch).not.toHaveBeenCalled();
+      for (const role of ["ADMIN", "TECHNICAL_ADMIN", "OWNER"] as const) {
+        const actor = staffFixture(staff.userId, [role]);
+        const id = requestId();
+        await expect(
+          executeCatalogueMediaAction(db, actor, title.id, cleanup, id),
+        ).resolves.toMatchObject({ outcome: "CLEANED" });
+        const audit = await db.adminAuditEvent.findMany({
+          where: { requestId: id },
+          orderBy: { createdAt: "asc" },
+        });
+        expect(audit.map(({ action }) => action)).toEqual([
+          "catalogue.media.cleanup_requested",
+          "catalogue.media.cleanup_finished",
+        ]);
+      }
+      expect(mockedFetch).toHaveBeenCalledTimes(3);
+      expect(mockedFetch.mock.calls[0]?.[0]).toEqual(
+        new URL(
+          "https://processor.example.test/internal/media/cleanup-artwork",
+        ),
+      );
+      expect(mockedFetch.mock.calls[0]?.[1]?.body).toBe(
+        JSON.stringify({
+          titleId: title.id,
+          mediaAssetId: asset.id,
+          mediaAssetVersionId: version.id,
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("queues canonical artwork replacement without changing the active artwork and rejects foreign assets", async () => {
     const { title, staff, reader } = await fixture();
     const other = await fixture();

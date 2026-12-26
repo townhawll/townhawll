@@ -165,6 +165,25 @@ export const auditChangesSchema = z.strictObject({
     })
     .optional(),
   mediaVersionId: change(id).optional(),
+  mediaCleanup: z
+    .strictObject({
+      titleId: id,
+      assetId: id,
+      outcome: z.enum([
+        "REQUESTED",
+        "CLEANED",
+        "ALREADY_CLEANED",
+        "SKIPPED",
+        "FAILED",
+        "PARTIAL",
+      ]),
+      code: z
+        .string()
+        .regex(/^[A-Z][A-Z0-9_]{0,63}$/)
+        .optional(),
+      retryable: z.boolean().optional(),
+    })
+    .optional(),
   mediaPaused: change(z.boolean()).optional(),
   failureCode: change(z.string().regex(/^[A-Z][A-Z_]{1,63}$/)).optional(),
   publicationStatus: change(
