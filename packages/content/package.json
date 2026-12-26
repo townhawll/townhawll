@@ -112,6 +112,11 @@
       "browser": null,
       "default": "./src/profile-activity.ts"
     },
+    "./people-contracts": "./src/people-contracts.ts",
+    "./people-admin": {
+      "browser": null,
+      "default": "./src/people-admin.ts"
+    },
     "./catalogue-editor-media": {
       "browser": null,
       "default": "./src/catalogue-editor-media.ts"

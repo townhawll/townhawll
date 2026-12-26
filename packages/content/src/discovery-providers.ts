@@ -104,6 +104,11 @@ export interface DiscoveryProviders {
 let tmdb: ReturnType<typeof createTmdbAdapter> | undefined;
 let igdb: ReturnType<typeof createIgdbAdapter> | undefined;
 let steam: ReturnType<typeof createSteamAdapter> | undefined;
+export const cataloguePeopleProvider = {
+  search: (query: string, page: number) =>
+    (tmdb ??= createTmdbAdapter()).searchPeople({ query, page }),
+  read: (id: string) => (tmdb ??= createTmdbAdapter()).getPerson(id),
+};
 export const catalogueArtworkProviders = {
   tmdb: (
     target: Parameters<ReturnType<typeof createTmdbAdapter>["getArtwork"]>[0],

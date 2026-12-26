@@ -24,7 +24,7 @@ import {
   normalizeSeriesSearch,
   normalizeTitle,
 } from "./normalize.ts";
-import { normalizePerson } from "./people.ts";
+import { normalizePerson, personReference } from "./people.ts";
 import { normalizeImages } from "./media.ts";
 import { addSeasonRuntimes } from "./season-runtimes.ts";
 import {
@@ -34,6 +34,7 @@ import {
   externalIdSchema,
   movieSearchInputSchema,
   personInputSchema,
+  personSearchInputSchema,
   seriesSearchInputSchema,
   validateInput,
   type MovieSearchInput,
@@ -41,6 +42,7 @@ import {
   type TmdbClientOptions,
   type TmdbDetailOptions,
   type TmdbPersonOptions,
+  type PersonSearchInput,
 } from "./client.ts";
 import {
   movieSchema,
@@ -48,6 +50,7 @@ import {
   imagesSchema,
   idSchema,
   personSchema,
+  personSearchSchema,
   seasonEpisodesSchema,
   seriesSchema,
   seriesSearchSchema,
@@ -262,6 +265,35 @@ export function createTmdbAdapter(
       personCandidateSchema,
       result.person,
     );
+  }
+
+  async function searchPeople(input: PersonSearchInput) {
+    const values = validateInput(personSearchInputSchema, input);
+    const result = await client.request(
+      "search/person",
+      new URLSearchParams({
+        query: values.query,
+        page: String(values.page),
+        language: values.language,
+        include_adult: String(values.includeAdult),
+      }),
+      personSearchSchema,
+      values.signal,
+    );
+    if (result.page !== values.page)
+      throw new ProviderHttpError("TMDB", "INVALID_RESPONSE");
+    const at = now().toISOString();
+    return {
+      people: validateProviderResponse(
+        "TMDB",
+        z.array(personCandidateSchema),
+        result.results.map((row) => personReference(row, at)),
+      ),
+      nextPage:
+        result.page < Math.min(result.total_pages, 500)
+          ? result.page + 1
+          : null,
+    };
   }
 
   async function getArtwork(
@@ -479,6 +511,7 @@ export function createTmdbAdapter(
     getMovie,
     getSeries,
     getPerson,
+    searchPeople,
     getArtwork,
   };
 }

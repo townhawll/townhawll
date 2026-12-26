@@ -10,6 +10,7 @@ import {
   ScrollText,
   Shield,
   Tags,
+  UserRound,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
@@ -67,6 +68,13 @@ export const ADMIN_NAVIGATION = [
     href: "/content/franchises",
     icon: Network,
     label: "Franchises",
+    requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
+  },
+  {
+    group: "Content Management",
+    href: "/content/people",
+    icon: UserRound,
+    label: "People",
     requirement: { mode: "all", permissions: [PERMISSION.CONTENT_READ] },
   },
   {

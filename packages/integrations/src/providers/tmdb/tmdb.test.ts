@@ -37,6 +37,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("validates paginated TMDB person discovery and normalizes profile candidates", async () => {
+  const { adapter } = setup((url) => {
+    expect(url.pathname).toBe("/3/search/person");
+    expect(url.searchParams.get("query")).toBe("Actor");
+    expect(url.searchParams.get("include_adult")).toBe("false");
+    return {
+      page: 2,
+      total_pages: 3,
+      results: [
+        { id: 42, name: "  The   Actor ", profile_path: "/person.jpg" },
+      ],
+    };
+  });
+  const page = await adapter.searchPeople({ query: "Actor", page: 2 });
+  expect(page.nextPage).toBe(3);
+  expect(page.people).toMatchObject([
+    {
+      identity: { provider: "TMDB", entity: "person", id: "42" },
+      name: "The Actor",
+      media: { state: "known", value: [{ purpose: "PERSON_IMAGE" }] },
+    },
+  ]);
+  await expect(
+    adapter.searchPeople({ query: "Actor", page: 1 }),
+  ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+});
+
 describe("canonical artwork lookup", () => {
   it("returns scoped season images and refuses a mismatched TMDB season identity", async () => {
     const { adapter } = setup((url) => {

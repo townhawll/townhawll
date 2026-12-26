@@ -11,13 +11,27 @@ model Person {
   birthday     DateTime?               @db.Date
   deathday     DateTime?               @db.Date
   placeOfBirth String?                 @map("place_of_birth")
+  archivedAt   DateTime?               @map("archived_at")
   createdAt    DateTime                @default(now()) @map("created_at")
   updatedAt    DateTime                @updatedAt @map("updated_at")
   mappings     PersonProviderMapping[]
   credits      Credit[]
   media        MediaAsset[]
+  aliases      PersonAlias[]
 
+  @@index([archivedAt, name, id])
   @@map("people")
+}
+
+model PersonAlias {
+  id            String @id @default(cuid())
+  personId      String @map("person_id")
+  name          String
+  normalizedKey String @map("normalized_key")
+  person        Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([personId, normalizedKey])
+  @@map("person_aliases")
 }
 
 model PersonProviderMapping {

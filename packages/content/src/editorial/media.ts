@@ -73,7 +73,7 @@ async function hasMultipleCatalogueSeasons(
   );
 }
 
-function sourcePreview(sourceUrl: string | null) {
+export function sourcePreview(sourceUrl: string | null) {
   const url = sourceUrl && URL.parse(sourceUrl);
   return url && !url.hash && catalogueImageProvider(url) ? url.href : null;
 }
@@ -792,15 +792,25 @@ export async function readEditorialArtworkHistory(
   requestId: string,
 ) {
   const target = await loadArtworkTarget(db, titleId, assetId);
+  return readArtworkVersionHistory(
+    target,
+    requestId,
+    canManageArtwork(staff, target.ownerType === "PERSON"),
+  );
+}
+
+export async function readArtworkVersionHistory(
+  target: Awaited<ReturnType<typeof loadArtworkTarget>>,
+  requestId: string,
+  canManage: boolean,
+) {
   const response = await invokeProcessor("history", target, requestId);
   const history = historySchema.safeParse(response.history);
   if (!response.ok || !history.success)
     throw new EditorialDraftError("MEDIA_PROCESSOR_UNAVAILABLE");
   return history.data.map(({ variants, ...version }) => ({
     ...version,
-    canRollback:
-      version.canRollback &&
-      canManageArtwork(staff, target.ownerType === "PERSON"),
+    canRollback: version.canRollback && canManage,
     previewUrl: catalogueArtworkUrl(
       (variants.find(({ type }) => type === "CARD") ?? variants[0])?.objectKey,
     ),
@@ -821,6 +831,16 @@ export async function rollbackEditorialArtwork(
   const target = await loadArtworkTarget(db, titleId, input.assetId);
   if (!canManageArtwork(staff, target.ownerType === "PERSON"))
     throw new EditorialDraftError("FORBIDDEN");
+  return rollbackArtworkVersion(db, staff, target, input, requestId);
+}
+
+export async function rollbackArtworkVersion(
+  db: PrismaClient,
+  staff: StaffContext,
+  target: Awaited<ReturnType<typeof loadArtworkTarget>>,
+  input: Pick<RollbackRequest, "versionId" | "currentVersionId" | "revision">,
+  requestId: string,
+) {
   const audit = {
     actorId: staff.userId,
     actorRoles: [...staff.roles],
