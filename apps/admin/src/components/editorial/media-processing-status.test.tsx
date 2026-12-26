@@ -8,6 +8,109 @@ import type {
 } from "@townhawll/content/editorial-media";
 import { MediaProcessingStatus } from "./media-processing-status";
 
+it("previews and selects discovered artwork before queuing the canonical slot", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const showModal = vi
+    .spyOn(HTMLDialogElement.prototype, "showModal")
+    .mockImplementation(function (this: HTMLDialogElement) {
+      this.open = true;
+    });
+  const status: EditorialArtwork = {
+    posterReady: false,
+    items: [],
+    additions: [],
+    missingArtwork: [{ id: "season", purpose: "POSTER", label: "Season 2" }],
+  };
+  const artwork = {
+    key: "provider-image",
+    provider: "TMDB",
+    previewUrl: "https://image.tmdb.org/t/p/w185/poster.jpg",
+    largePreviewUrl: "https://image.tmdb.org/t/p/w780/poster.jpg",
+    width: 800,
+    height: 1200,
+    language: null,
+  };
+  const calls = vi.fn((_: object) => undefined);
+  const request = <T,>(body: object) => {
+    calls(body);
+    const output =
+      "action" in body && body.action === "discoverArtwork"
+        ? { status: "partial", choices: [artwork] }
+        : status;
+    return Promise.resolve(output as T);
+  };
+  const update = (run: () => void) =>
+    act(() => {
+      run();
+      return Promise.resolve();
+    });
+  function button(label: string) {
+    const control = [...container.querySelectorAll("button")].find(
+      (node) =>
+        node.textContent === label || node.getAttribute("aria-label") === label,
+    );
+    if (!control) throw new Error(`Missing control: ${label}`);
+    return control;
+  }
+  try {
+    await update(() =>
+      root.render(
+        <MediaProcessingStatus
+          draftId="title"
+          request={request}
+          allowProviderUrl
+        />,
+      ),
+    );
+    container.querySelectorAll("details").forEach((details) => {
+      details.open = true;
+    });
+    await update(() => button("Find provider artwork").click());
+    expect(calls).toHaveBeenCalledWith({
+      action: "discoverArtwork",
+      id: "title",
+      purpose: "POSTER",
+      assetId: null,
+      seasonId: "season",
+    });
+    expect(container.textContent).toContain(
+      "Some provider images could not be loaded",
+    );
+    expect(button("Queue selected image").disabled).toBe(true);
+    await update(() => button("Inspect TMDB image 1").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(
+      container.querySelector("dialog img")?.getAttribute("src"),
+    ).toContain("/w780/");
+    await update(() => button("Close").click());
+    await update(() => button("Use image").click());
+    expect(button("Selected").getAttribute("aria-pressed")).toBe("true");
+    expect(
+      calls.mock.calls.some(
+        ([body]) => "action" in body && body.action === "selectProviderArtwork",
+      ),
+    ).toBe(false);
+    await update(() => button("Queue selected image").click());
+    expect(calls).toHaveBeenCalledWith({
+      action: "selectProviderArtwork",
+      id: "title",
+      purpose: "POSTER",
+      seasonId: "season",
+      assetId: null,
+      revision: null,
+      selectionId: null,
+      key: artwork.key,
+    });
+  } finally {
+    await update(() => root.unmount());
+    container.remove();
+    showModal.mockRestore();
+  }
+});
+
 it.each(["empty", "error"] as const)(
   "replaces the artwork placeholder with the %s state after fetching",
   async (outcome) => {

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Select } from "@townhawll/ui";
+import type { CatalogueArtworkDiscovery } from "@townhawll/content/catalogue-editor-media";
 import type {
   EditorialArtwork,
   EditorialArtworkHistory,
 } from "@townhawll/content/editorial-media";
 import { AdminLoading, SkeletonBlock } from "@/components/admin/admin-skeleton";
 import { PreviewImage } from "../content-import/preview-image";
+import { ArtworkPicker } from "./artwork-picker";
 import { EditorButton } from "./fields";
 import {
   ArtworkQualityDialog,
@@ -17,7 +18,12 @@ import {
 } from "./artwork-quality-dialog";
 
 type Artwork = EditorialArtwork["items"][number];
-type Choice = Artwork["choices"][number];
+type ArtworkTarget = {
+  purpose: Artwork["purpose"];
+  assetId: string | null;
+  seasonId?: string;
+  personId?: string;
+};
 
 const statuses: Record<string, string> = {
   ACTIVE: "Active",
@@ -84,90 +90,6 @@ export function ArtworkOptimizationStats({
           {reduction && ` · ${reduction}`}
         </dd>
       </dl>
-    </details>
-  );
-}
-
-function ArtworkPicker({
-  choices,
-  busy,
-  hero,
-  save,
-  saveUrl,
-  label,
-}: {
-  choices: Choice[];
-  busy: boolean;
-  hero: boolean;
-  save: (key: string) => void;
-  saveUrl?: ((url: string) => void) | undefined;
-  label: string;
-}) {
-  const [key, setKey] = useState("");
-  const [source, setSource] = useState("");
-  const choice = choices.find((option) => option.key === key);
-  if (choices.length === 0 && !saveUrl) return null;
-  return (
-    <details className="space-y-2 text-sm">
-      <summary className="cursor-pointer">{label}</summary>
-      {choices.length > 0 && (
-        <>
-          <label className="flex max-w-sm flex-col gap-1 text-xs">
-            Provider image
-            <Select
-              aria-label="Provider image"
-              value={key || "__none__"}
-              onValueChange={(next) => setKey(next === "__none__" ? "" : next)}
-              options={[
-                { value: "__none__", label: "Choose an image" },
-                ...choices.map((option, index) => ({
-                  value: option.key,
-                  label: `${option.provider} · Image ${index + 1} · ${dimensions(option.width, option.height)}`,
-                })),
-              ]}
-            />
-          </label>
-          {choice && (
-            <PreviewImage
-              src={choice.previewUrl}
-              hero={hero}
-              title="Replacement provider preview"
-              className={hero ? "max-w-36" : "w-16"}
-            />
-          )}
-          <EditorButton
-            variant="secondary"
-            disabled={!choice || busy}
-            onClick={() => {
-              if (choice) save(choice.key);
-            }}
-          >
-            {busy ? "Saving selection…" : "Queue selected image"}
-          </EditorButton>
-        </>
-      )}
-      {saveUrl && (
-        <div className="flex max-w-lg flex-wrap items-end gap-2">
-          <label className="grid min-w-52 flex-1 gap-1 text-xs">
-            Provider image URL
-            <input
-              type="url"
-              value={source}
-              onChange={(event) => setSource(event.target.value)}
-              placeholder="https://…"
-              maxLength={4096}
-              className="rounded-md border border-border-default bg-surface-1 p-2"
-            />
-          </label>
-          <EditorButton
-            variant="secondary"
-            disabled={!source.trim() || busy}
-            onClick={() => saveUrl(source.trim())}
-          >
-            Queue provider URL
-          </EditorButton>
-        </div>
-      )}
     </details>
   );
 }
@@ -272,6 +194,43 @@ export function MediaProcessingStatus({
     } finally {
       setWorking(undefined);
     }
+  }
+
+  function pickerActions(
+    target: ArtworkTarget,
+    revision: number | null,
+    selectionId: string | null,
+  ) {
+    const slot =
+      target.assetId ?? target.seasonId ?? target.personId ?? target.purpose;
+    return {
+      discover: allowProviderUrl
+        ? () =>
+            request<CatalogueArtworkDiscovery>({
+              action: "discoverArtwork",
+              id: draftId,
+              ...target,
+            })
+        : undefined,
+      save: (key: string, discovered: boolean) =>
+        void change(slot, {
+          ...target,
+          action: discovered ? "selectProviderArtwork" : "replaceMedia",
+          key,
+          revision,
+          selectionId,
+        }),
+      saveUrl: allowProviderUrl
+        ? (url: string) =>
+            void change(slot, {
+              ...target,
+              action: "manualMedia",
+              url,
+              revision,
+              selectionId,
+            })
+        : undefined,
+    };
   }
 
   async function loadHistory(assetId: string) {
@@ -477,33 +436,16 @@ export function MediaProcessingStatus({
                   )}
                   {item.canManage && (
                     <ArtworkPicker
+                      key={`${item.id}:${item.lifecycleRevision}:${item.operationId ?? ""}`}
                       choices={item.choices}
                       hero={hero}
                       busy={!!working}
-                      label="Replace artwork"
-                      saveUrl={
-                        allowProviderUrl
-                          ? (url) =>
-                              void change(item.id, {
-                                action: "manualMedia",
-                                url,
-                                purpose: item.purpose,
-                                assetId: item.id,
-                                revision: item.lifecycleRevision,
-                                selectionId: item.operationId ?? null,
-                              })
-                          : undefined
-                      }
-                      save={(key) =>
-                        void change(item.id, {
-                          action: "replaceMedia",
-                          purpose: item.purpose,
-                          key,
-                          assetId: item.id,
-                          revision: item.lifecycleRevision,
-                          selectionId: item.operationId ?? null,
-                        })
-                      }
+                      label={item.active ? "Replace artwork" : "Choose artwork"}
+                      {...pickerActions(
+                        { purpose: item.purpose, assetId: item.id },
+                        item.lifecycleRevision,
+                        item.operationId ?? null,
+                      )}
                     />
                   )}
                   {item.active && (
@@ -576,32 +518,14 @@ export function MediaProcessingStatus({
               busy={!!working}
               label={
                 item.purpose === "POSTER"
-                  ? "Add title poster"
-                  : "Add hero image"
+                  ? "Add artwork · Title poster"
+                  : "Add artwork · Backdrop"
               }
-              saveUrl={
-                allowProviderUrl
-                  ? (url) =>
-                      void change(item.purpose, {
-                        action: "manualMedia",
-                        url,
-                        purpose: item.purpose,
-                        assetId: null,
-                        revision: null,
-                        selectionId: null,
-                      })
-                  : undefined
-              }
-              save={(key) =>
-                void change(item.purpose, {
-                  action: "replaceMedia",
-                  purpose: item.purpose,
-                  key,
-                  assetId: null,
-                  revision: null,
-                  selectionId: null,
-                })
-              }
+              {...pickerActions(
+                { purpose: item.purpose, assetId: null },
+                null,
+                null,
+              )}
             />
           ))}
           {feedback && (
@@ -636,20 +560,17 @@ export function MediaProcessingStatus({
                       ? `Add poster · ${label}`
                       : `Add portrait · ${label}`
                   }
-                  save={() => undefined}
-                  saveUrl={(url) =>
-                    void change(id, {
-                      action: "manualMedia",
+                  {...pickerActions(
+                    {
                       purpose,
-                      url,
                       assetId: null,
-                      revision: null,
-                      selectionId: null,
                       ...(purpose === "POSTER"
                         ? { seasonId: id }
                         : { personId: id }),
-                    })
-                  }
+                    },
+                    null,
+                    null,
+                  )}
                 />
               ))}
             </details>

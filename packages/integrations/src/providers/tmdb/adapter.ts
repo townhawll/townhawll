@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createLogger } from "@townhawll/observability/logger";
 import { validateNormalizationPolicy } from "../../normalization/ratings.ts";
+import { candidateFieldSchema, mediaCandidateSchema } from "../../contracts.ts";
 import {
   recommendCatalogueMedia,
   validateSelectionPolicy,
@@ -24,6 +25,7 @@ import {
   normalizeTitle,
 } from "./normalize.ts";
 import { normalizePerson } from "./people.ts";
+import { normalizeImages } from "./media.ts";
 import { addSeasonRuntimes } from "./season-runtimes.ts";
 import {
   assertResponseId,
@@ -43,12 +45,14 @@ import {
 import {
   movieSchema,
   movieSearchSchema,
+  imagesSchema,
+  idSchema,
   personSchema,
   seasonEpisodesSchema,
   seriesSchema,
   seriesSearchSchema,
 } from "./schemas.ts";
-import { missing } from "./values.ts";
+import { missing, provenance, section, tmdbIdentity } from "./values.ts";
 
 const movieAppend =
   "credits,keywords,alternative_titles,images,videos,release_dates,watch/providers";
@@ -260,6 +264,69 @@ export function createTmdbAdapter(
     );
   }
 
+  async function getArtwork(
+    target:
+      | { entity: "movie" | "series" | "person"; id: string }
+      | {
+          entity: "season";
+          id: string;
+          seriesId: string;
+          seasonNumber: number;
+        },
+  ) {
+    const id = validateInput(externalIdSchema, target.id);
+    const path =
+      target.entity === "season"
+        ? `tv/${validateInput(externalIdSchema, target.seriesId)}/season/${validateInput(z.int().nonnegative(), target.seasonNumber)}`
+        : `${target.entity === "series" ? "tv" : target.entity}/${id}`;
+    const raw = await client.request(
+      path,
+      new URLSearchParams({ append_to_response: "images" }),
+      z.object({
+        id: idSchema,
+        poster_path: movieSchema.shape.poster_path,
+        backdrop_path: movieSchema.shape.backdrop_path,
+        profile_path: personSchema.shape.profile_path,
+        images: z.unknown(),
+      }),
+    );
+    assertResponseId(id, raw.id);
+    const identity = tmdbIdentity(target.entity, id);
+    const source = provenance(identity, now().toISOString());
+    const context: Parameters<typeof section>[3] = {
+      provenance: source,
+      issues: [],
+    };
+    const images = section(imagesSchema, raw.images, "images", context);
+    report(context.issues);
+    const normalized = validateProviderResponse(
+      "TMDB",
+      candidateFieldSchema(z.array(mediaCandidateSchema)),
+      normalizeImages(
+        images,
+        {
+          kind:
+            target.entity === "season"
+              ? "SEASON"
+              : target.entity === "person"
+                ? "PERSON"
+                : "TITLE",
+          identity,
+        },
+        source,
+        {
+          poster: raw.poster_path,
+          backdrop: raw.backdrop_path,
+          profile: raw.profile_path,
+        },
+      ),
+    );
+    return {
+      images: normalized.state === "known" ? normalized.value : [],
+      partial: !!context.issues.length,
+    };
+  }
+
   async function details(
     kind: "movie" | "tv",
     id: string,
@@ -412,6 +479,7 @@ export function createTmdbAdapter(
     getMovie,
     getSeries,
     getPerson,
+    getArtwork,
   };
 }
 

@@ -3,6 +3,12 @@ import { PERMISSION, requirePermission } from "@townhawll/auth/permissions";
 import type { StaffContext } from "@townhawll/auth/staff-context";
 import type { PrismaClient } from "@townhawll/db/runtime-client";
 import { z } from "zod";
+import {
+  discoverCatalogueArtwork,
+  discoverCatalogueArtworkRequest,
+  selectCatalogueArtworkRequest,
+  selectCatalogueProviderArtwork,
+} from "./catalogue-artwork-discovery.ts";
 import { catalogueTitleId } from "./catalogue-edit-contracts.ts";
 import {
   EditorialDraftError,
@@ -21,6 +27,7 @@ import {
   rollbackEditorialArtwork,
 } from "./editorial/media.ts";
 
+export type { CatalogueArtworkDiscovery } from "./catalogue-artwork-discovery.ts";
 export const catalogueMediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("mediaStatus") }),
   z.strictObject({ action: z.literal("processMissingArtwork") }),
@@ -35,6 +42,8 @@ export const catalogueMediaMutation = z.discriminatedUnion("action", [
   replaceArtworkRequest.omit({ id: true }),
   rollbackArtworkRequest.omit({ id: true }),
   manualArtworkRequest,
+  discoverCatalogueArtworkRequest,
+  selectCatalogueArtworkRequest,
 ]);
 
 export async function executeCatalogueMediaAction(
@@ -51,8 +60,11 @@ export async function executeCatalogueMediaAction(
       ? PERMISSION.CONTENT_READ
       : PERMISSION.CONTENT_UPDATE,
   );
+  const titleId = catalogueTitleId.parse(id);
+  if (input.action === "discoverArtwork")
+    return discoverCatalogueArtwork(db, staff, titleId, input);
   const title = await db.title.findFirst({
-    where: { id: catalogueTitleId.parse(id), deletedAt: null },
+    where: { id: titleId, deletedAt: null },
     select: { editorialImport: { select: { data: true } } },
   });
   if (!title) throw new EditorialDraftError("NOT_FOUND");
@@ -70,6 +82,16 @@ export async function executeCatalogueMediaAction(
     }
   }
   switch (input.action) {
+    case "selectProviderArtwork":
+      await selectCatalogueProviderArtwork(
+        db,
+        staff,
+        titleId,
+        input,
+        requestId,
+        scheduleDispatch,
+      );
+      break;
     case "mediaStatus":
       break;
     case "processMissingArtwork": {

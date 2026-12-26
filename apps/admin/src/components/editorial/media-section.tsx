@@ -12,6 +12,7 @@ import {
 import { providerIdentityKey } from "@townhawll/integrations/identity";
 import type { EditorialMediaOption } from "@townhawll/content/editorial";
 import { VideoEditor } from "./video-editor";
+import { ArtworkChoiceCard, ArtworkGrid } from "./artwork-grid";
 import { ImagePreviewDialog } from "./image-preview-dialog";
 import { PreviewImage } from "../content-import/preview-image";
 import {
@@ -100,71 +101,47 @@ export function MediaSection({
           </label>
         </details>
       </div>
-      <div
-        className="grid items-start gap-3"
-        style={{
-          gridTemplateColumns:
-            purpose === "HERO_ART"
-              ? "repeat(auto-fill, minmax(min(100%, 200px), 260px))"
-              : "repeat(auto-fill, minmax(min(100%, 112px), 144px))",
-        }}
-      >
+      <ArtworkGrid hero={purpose === "HERO_ART"}>
         {filtered.slice(0, limit).map((option) => {
           const selected = edits.selectedMedia.some(
             (s) => s.key === option.key && s.purpose === option.purpose,
           );
           return (
-            <div
+            <ArtworkChoiceCard
               key={`${option.key}:${option.purpose}`}
-              className={`min-w-0 overflow-hidden rounded-md border ${selected ? "border-accent bg-accent-muted" : "border-border-default"}`}
-            >
-              <button
-                type="button"
-                aria-label={`Inspect ${option.image.owner.kind.toLowerCase()} ${option.image.providerAssetId ?? "image"}`}
-                className="block w-full cursor-zoom-in rounded"
-                onClick={() => {
-                  setPreview(option);
-                  dialog.current?.showModal();
-                }}
-              >
-                <PreviewImage
-                  className="w-full"
-                  hero={option.purpose === "HERO_ART"}
-                  src={providerPreviewImageUrl(option.image)}
-                  title={`${option.purpose.replaceAll("_", " ")} candidate`}
-                />
-              </button>
-              <p className="mt-2 px-2 text-[11px] text-foreground-muted">
-                {option.image.width ?? "?"} × {option.image.height ?? "?"} ·{" "}
-                {option.image.languageCode ?? "—"}
-              </p>
-              {(!option.eligible || option.recommended) && (
-                <p className="mt-1 px-2 text-[10px] text-foreground-secondary">
-                  {!option.eligible ? "Rejected" : "Recommended"}
-                </p>
-              )}
-              <Button
-                className="mt-2 h-7 w-full rounded-none border-x-0 border-b-0 text-xs max-sm:min-h-9"
-                size="sm"
-                variant={selected ? "primary" : "secondary"}
-                disabled={!option.eligible}
-                onClick={() =>
-                  onChange({
-                    ...edits,
-                    selectedMedia: selectEditorialMedia(
-                      edits.selectedMedia,
-                      option,
-                      options,
-                    ),
-                  })
-                }
-              >
-                {selected ? "Selected · Remove" : "Use image"}
-              </Button>
-            </div>
+              hero={option.purpose === "HERO_ART"}
+              src={providerPreviewImageUrl(option.image)}
+              title={`${option.purpose.replaceAll("_", " ")} candidate`}
+              inspectLabel={`Inspect ${option.image.owner.kind.toLowerCase()} ${option.image.providerAssetId ?? "image"}`}
+              metadata={`${option.image.width ?? "?"} × ${option.image.height ?? "?"} · ${option.image.languageCode ?? "—"}`}
+              note={
+                !option.eligible
+                  ? "Rejected"
+                  : option.recommended
+                    ? "Recommended"
+                    : undefined
+              }
+              selected={selected}
+              disabled={!option.eligible}
+              actionLabel={selected ? "Selected · Remove" : "Use image"}
+              onInspect={() => {
+                setPreview(option);
+                dialog.current?.showModal();
+              }}
+              onSelect={() =>
+                onChange({
+                  ...edits,
+                  selectedMedia: selectEditorialMedia(
+                    edits.selectedMedia,
+                    option,
+                    options,
+                  ),
+                })
+              }
+            />
           );
         })}
-      </div>
+      </ArtworkGrid>
       {!filtered.length && (
         <p className="text-sm text-foreground-muted">No images available.</p>
       )}

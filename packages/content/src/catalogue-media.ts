@@ -90,8 +90,16 @@ export async function reserveSelectedArtwork(
       where: { id: selected.id },
       data: { selectionRevision: null, dispatchAfter: null },
     });
-  if (asset.currentVersion?.providerSourceUrl === data.providerSourceUrl)
-    return;
+  if (
+    asset.currentVersionId &&
+    asset.currentVersion?.providerSourceUrl === data.providerSourceUrl
+  )
+    return selected
+      ? {
+          outcome: "RESELECTED_ACTIVE" as const,
+          versionId: asset.currentVersionId,
+        }
+      : { outcome: "UNCHANGED" as const };
   const version = await tx.mediaAssetVersion.create({
     data: {
       id: randomUUID(),

@@ -104,6 +104,22 @@ export interface DiscoveryProviders {
 let tmdb: ReturnType<typeof createTmdbAdapter> | undefined;
 let igdb: ReturnType<typeof createIgdbAdapter> | undefined;
 let steam: ReturnType<typeof createSteamAdapter> | undefined;
+export const catalogueArtworkProviders = {
+  tmdb: (
+    target: Parameters<ReturnType<typeof createTmdbAdapter>["getArtwork"]>[0],
+  ) => (tmdb ??= createTmdbAdapter()).getArtwork(target),
+  async igdb(id: string) {
+    const game = await (igdb ??= createIgdbAdapter()).getGame(id, {
+      includeCompletionTime: false,
+    });
+    const media = game?.title.media;
+    return {
+      images: media?.state === "known" ? media.value : [],
+      partial: false,
+    };
+  },
+};
+
 export const providerDiscovery: DiscoveryProviders = {
   async search(type, query, page, signal) {
     if (type === "GAME") {

@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PermissionRequiredError } from "@townhawll/auth/permissions";
 import { catalogueObjectKey } from "@townhawll/storage/catalogue-r2";
+import type { MediaCandidate } from "@townhawll/integrations/contracts";
 import * as catalogueLibrary from "./catalogue-library.ts";
 import {
   countCatalogueTitlesByStatus,
@@ -15,6 +16,8 @@ import {
   searchCatalogueEntities,
 } from "./catalogue-editor.ts";
 import { executeCatalogueMediaAction } from "./catalogue-editor-media.ts";
+import { discoverCatalogueArtwork } from "./catalogue-artwork-discovery.ts";
+import { catalogueArtworkProviders } from "./discovery-providers.ts";
 import { staffFixture } from "./fixtures.ts";
 import { checkCatalogueDuplicates } from "./repository.ts";
 import {
@@ -36,6 +39,45 @@ if (enabled) {
 let db: typeof import("@townhawll/db").db;
 const requestId = () => randomUUID();
 const source = "https://image.tmdb.org/t/p/original/editor-fixture.jpg";
+const providerId = () => String(randomInt(1_000_000, 2_000_000_000));
+
+function providerArtwork(
+  entity: "movie" | "series" | "season" | "person",
+  id: string,
+  purpose: "POSTER" | "HERO_ART" | "PERSON_IMAGE",
+): MediaCandidate {
+  const identity = { provider: "TMDB", entity, id } as const;
+  const filename = `/${entity}-${id}-${purpose}.jpg`;
+  return {
+    owner: {
+      kind:
+        entity === "season"
+          ? "SEASON"
+          : entity === "person"
+            ? "PERSON"
+            : "TITLE",
+      identity,
+    },
+    purpose,
+    sourceType:
+      purpose === "HERO_ART"
+        ? "BACKDROP"
+        : purpose === "PERSON_IMAGE"
+          ? "PROFILE"
+          : "POSTER",
+    providerAssetId: filename,
+    sourceUrl: `https://image.tmdb.org/t/p/original${filename}`,
+    width: purpose === "HERO_ART" ? 1920 : 800,
+    height: 1080,
+    languageCode: null,
+    provenance: {
+      identity,
+      fetchedAt: new Date().toISOString(),
+      sourceUrl: null,
+      sourceUpdatedAt: null,
+    },
+  };
+}
 
 async function fixture() {
   const marker = randomUUID();
@@ -1205,6 +1247,417 @@ describe.skipIf(!enabled)("canonical catalogue library and editor", () => {
     expect(
       await db.mediaAsset.findUniqueOrThrow({ where: { id: asset.id } }),
     ).toMatchObject({ currentVersionId: version.id });
+  });
+
+  it("discovers mapped artwork without an import record and queues one missing asset across concurrent requests", async () => {
+    const { title, staff, reader } = await fixture();
+    const id = providerId();
+    await db.titleProviderMapping.create({
+      data: { titleId: title.id, provider: "TMDB", providerId: `movie:${id}` },
+    });
+    const image = providerArtwork("movie", id, "HERO_ART");
+    const load = vi.spyOn(catalogueArtworkProviders, "tmdb").mockResolvedValue({
+      images: [providerArtwork("movie", providerId(), "HERO_ART"), image],
+      partial: true,
+    });
+    const find = {
+      action: "discoverArtwork",
+      purpose: "HERO_ART",
+      assetId: null,
+    } as const;
+    const schedule = vi.fn();
+    try {
+      await expect(
+        executeCatalogueMediaAction(db, reader, title.id, find, requestId()),
+      ).rejects.toThrow(PermissionRequiredError);
+      expect(load).not.toHaveBeenCalled();
+      const result = await discoverCatalogueArtwork(db, staff, title.id, find);
+      expect(load).toHaveBeenCalledWith({ entity: "movie", id });
+      expect(result.status).toBe("partial");
+      expect(result.choices).toHaveLength(1);
+      expect(result.choices[0]?.previewUrl).toContain("/w185/");
+      expect(await db.mediaAsset.count({ where: { titleId: title.id } })).toBe(
+        0,
+      );
+      const select = {
+        ...find,
+        action: "selectProviderArtwork",
+        revision: null,
+        selectionId: null,
+        key: result.choices[0]!.key,
+      } as const;
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          { ...select, key: "foreign-key" },
+          requestId(),
+          schedule,
+        ),
+      ).rejects.toMatchObject({ code: "MEDIA_DISCOVERY_UNAVAILABLE" });
+      const outcomes = await Promise.allSettled([
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          select,
+          requestId(),
+          schedule,
+        ),
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          select,
+          requestId(),
+          schedule,
+        ),
+      ]);
+      expect(
+        outcomes.filter(({ status }) => status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(
+        outcomes.find(({ status }) => status === "rejected"),
+      ).toMatchObject({
+        reason: { code: "MEDIA_SELECTION_CONFLICT" },
+      });
+      const assets = await db.mediaAsset.findMany({
+        where: { titleId: title.id, purpose: "HERO_ART" },
+        include: { versions: true },
+      });
+      expect(assets).toHaveLength(1);
+      expect(assets[0]?.currentVersionId).toBeNull();
+      expect(assets[0]?.versions).toHaveLength(1);
+      expect(assets[0]?.versions[0]?.providerSourceUrl).toBe(image.sourceUrl);
+      expect(assets[0]?.versions[0]?.dispatchAfter).toBeInstanceOf(Date);
+      expect(schedule).toHaveBeenCalledTimes(1);
+      await expect(
+        db.adminAuditEvent.count({
+          where: {
+            targetId: title.id,
+            action: "catalogue.media.selection_changed",
+          },
+        }),
+      ).resolves.toBe(1);
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  it("keeps the active poster visible across a failed replacement and retry", async () => {
+    const { title, staff } = await fixture();
+    const id = providerId();
+    await db.titleProviderMapping.create({
+      data: { titleId: title.id, provider: "TMDB", providerId: `movie:${id}` },
+    });
+    const { asset, version: active } = await poster(title.id);
+    await variant(title.id, asset.id, active.id, "CARD");
+    await variant(title.id, asset.id, active.id, "MASTER");
+    await db.title.update({
+      where: { id: title.id },
+      data: { publicationStatus: "PUBLISHED" },
+    });
+    const load = vi.spyOn(catalogueArtworkProviders, "tmdb").mockResolvedValue({
+      images: [providerArtwork("movie", id, "POSTER")],
+      partial: false,
+    });
+    const find = {
+      action: "discoverArtwork",
+      purpose: "POSTER",
+      assetId: asset.id,
+    } as const;
+    const schedule = vi.fn();
+    try {
+      const {
+        choices: [choice],
+      } = await discoverCatalogueArtwork(db, staff, title.id, find);
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          {
+            ...find,
+            action: "selectProviderArtwork",
+            key: choice!.key,
+            revision: 0,
+            selectionId: null,
+          },
+          requestId(),
+          schedule,
+        ),
+      ).resolves.toMatchObject({
+        posterReady: true,
+        items: [{ state: "QUEUED", currentVersionId: active.id }],
+      });
+      const selected = await db.mediaAssetVersion.findFirstOrThrow({
+        where: { mediaAssetId: asset.id, selectionRevision: { not: null } },
+      });
+      await db.mediaAssetVersion.update({
+        where: { id: selected.id },
+        data: {
+          dispatchAfter: null,
+          failureMessage: "UPLOAD_FAILED",
+          failureRetryable: true,
+        },
+      });
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          { action: "mediaStatus" },
+          requestId(),
+        ),
+      ).resolves.toMatchObject({
+        posterReady: true,
+        items: [
+          { state: "FAILED", canRetry: true, currentVersionId: active.id },
+        ],
+      });
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          { action: "retryMedia", operationId: selected.id },
+          requestId(),
+          schedule,
+        ),
+      ).resolves.toMatchObject({
+        posterReady: true,
+        items: [{ state: "QUEUED", currentVersionId: active.id }],
+      });
+      expect(schedule).toHaveBeenCalledTimes(2);
+      load.mockResolvedValue({
+        images: [
+          {
+            ...providerArtwork("movie", id, "POSTER"),
+            sourceUrl: source,
+            providerAssetId: "/editor-fixture.jpg",
+          },
+        ],
+        partial: false,
+      });
+      const original = await discoverCatalogueArtwork(
+        db,
+        staff,
+        title.id,
+        find,
+      );
+      const auditId = requestId();
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          {
+            ...find,
+            action: "selectProviderArtwork",
+            key: original.choices[0]!.key,
+            revision: 0,
+            selectionId: selected.id,
+          },
+          auditId,
+          schedule,
+        ),
+      ).resolves.toMatchObject({
+        items: [{ state: "ACTIVE", currentVersionId: active.id }],
+      });
+      expect(schedule).toHaveBeenCalledTimes(2);
+      await expect(
+        db.adminAuditEvent.findFirst({ where: { requestId: auditId } }),
+      ).resolves.toMatchObject({
+        changes: { mediaVersionId: { before: selected.id, after: active.id } },
+      });
+      await expect(
+        db.title.findUniqueOrThrow({ where: { id: title.id } }),
+      ).resolves.toMatchObject({ publicationStatus: "PUBLISHED" });
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  it("finds eligible IGDB backdrops through the canonical game mapping", async () => {
+    const { staff, marker } = await fixture();
+    const id = providerId();
+    const title = await db.title.create({
+      data: {
+        type: "GAME",
+        title: "Artwork game",
+        slug: `artwork-game-${marker}`,
+        providerMappings: {
+          create: { provider: "IGDB", providerId: `game:${id}` },
+        },
+      },
+    });
+    const identity = { provider: "IGDB", entity: "game", id } as const;
+    const base = providerArtwork("movie", id, "HERO_ART");
+    const image: MediaCandidate = {
+      ...base,
+      owner: { kind: "TITLE", identity },
+      provenance: { ...base.provenance, identity },
+      purpose: null,
+      sourceType: "SCREENSHOT",
+      providerAssetId: "fixture",
+      sourceUrl:
+        "https://images.igdb.com/igdb/image/upload/t_original/fixture.jpg",
+    };
+    const load = vi
+      .spyOn(catalogueArtworkProviders, "igdb")
+      .mockResolvedValue({ images: [image], partial: false });
+    try {
+      const find = {
+        action: "discoverArtwork",
+        purpose: "HERO_ART",
+        assetId: null,
+      } as const;
+      const result = await discoverCatalogueArtwork(db, staff, title.id, find);
+      expect(load).toHaveBeenCalledWith(id);
+      expect(result.choices).toHaveLength(1);
+      expect(result.choices[0]?.provider).toBe("IGDB");
+      expect(result.choices[0]?.largePreviewUrl).toContain("/t_720p/");
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          {
+            ...find,
+            action: "selectProviderArtwork",
+            key: result.choices[0]!.key,
+            revision: null,
+            selectionId: null,
+          },
+          requestId(),
+        ),
+      ).resolves.toMatchObject({
+        items: [{ purpose: "HERO_ART", state: "QUEUED" }],
+      });
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  it("uses canonical season and featured contributor mappings, requiring portrait override permission", async () => {
+    const { staff, marker } = await fixture();
+    const seriesId = providerId(),
+      seasonId = providerId(),
+      personId = providerId();
+    const title = await db.title.create({
+      data: {
+        type: "SERIES",
+        title: "Artwork fixture",
+        slug: `artwork-fixture-${marker}`,
+        providerMappings: {
+          create: { provider: "TMDB", providerId: `series:${seriesId}` },
+        },
+        series: { create: { numberOfSeasons: 2 } },
+        seasons: {
+          create: {
+            seasonNumber: 2,
+            providerMappings: {
+              create: { provider: "TMDB", providerId: `season:${seasonId}` },
+            },
+          },
+        },
+        credits: {
+          create: {
+            type: "CAST",
+            featuredOrder: 0,
+            person: {
+              create: {
+                name: "Lead actor",
+                mappings: {
+                  create: { provider: "TMDB", providerPersonId: personId },
+                },
+              },
+            },
+          },
+        },
+      },
+      include: { seasons: true, credits: true },
+    });
+    const season = {
+      purpose: "POSTER",
+      assetId: null,
+      seasonId: title.seasons[0]!.id,
+    } as const;
+    const portrait = {
+      purpose: "PERSON_IMAGE",
+      assetId: null,
+      personId: title.credits[0]!.personId,
+    } as const;
+    const load = vi
+      .spyOn(catalogueArtworkProviders, "tmdb")
+      .mockImplementation(async (target) => {
+        await Promise.resolve();
+        return {
+          images: [
+            providerArtwork(
+              target.entity === "season" ? "season" : "person",
+              target.id,
+              target.entity === "season" ? "POSTER" : "PERSON_IMAGE",
+            ),
+          ],
+          partial: false,
+        };
+      });
+    try {
+      const editor = staffFixture(staff.userId, ["CONTENT_EDITOR"]);
+      await expect(
+        executeCatalogueMediaAction(
+          db,
+          editor,
+          title.id,
+          { ...portrait, action: "discoverArtwork" },
+          requestId(),
+        ),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(load).not.toHaveBeenCalled();
+      for (const slot of [season, portrait]) {
+        const {
+          choices: [choice],
+        } = await discoverCatalogueArtwork(db, staff, title.id, {
+          ...slot,
+          action: "discoverArtwork",
+        });
+        expect(choice).toBeDefined();
+        await executeCatalogueMediaAction(
+          db,
+          staff,
+          title.id,
+          {
+            ...slot,
+            action: "selectProviderArtwork",
+            key: choice!.key,
+            revision: null,
+            selectionId: null,
+          },
+          requestId(),
+        );
+      }
+      expect(load).toHaveBeenCalledWith({
+        entity: "season",
+        id: seasonId,
+        seriesId,
+        seasonNumber: 2,
+      });
+      expect(load).toHaveBeenCalledWith({ entity: "person", id: personId });
+      await expect(
+        db.mediaAsset.findFirst({
+          where: { seasonId: season.seasonId, purpose: "POSTER" },
+        }),
+      ).resolves.toBeTruthy();
+      await expect(
+        db.mediaAsset.findFirst({
+          where: { personId: portrait.personId, purpose: "PERSON_IMAGE" },
+        }),
+      ).resolves.toBeTruthy();
+    } finally {
+      load.mockRestore();
+    }
   });
 
   it("enforces type, season artwork, chronology and featured-credit rules on canonical writes", async () => {
