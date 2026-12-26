@@ -29,6 +29,8 @@ import { CollectionPagination } from "@/components/collections/collection-list-l
 import { ReportMenu } from "@/components/reporting/report-dialog";
 import { UserBlockDialog } from "@/components/profile/user-block-dialog";
 import { ProfileActivityView } from "@/components/profile/profile-activity-view";
+import { ProfileStats } from "@/components/profile/profile-stats";
+import { ProfileTabPendingProvider } from "@/components/profile/profile-tab-pending";
 import {
   FollowButton,
   FollowListDialog,
@@ -168,154 +170,152 @@ async function ProfileContent({
 
   return (
     <div className="mx-auto w-full max-w-5xl py-2 sm:py-4">
-      <article>
-        <header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 pb-5 sm:gap-6 sm:pb-7">
-          <Avatar
-            alt={`${profile.displayName}'s avatar`}
-            className="size-16 rounded-full text-6xl sm:size-24 sm:text-8xl"
-            fallback={profile.displayName}
-            src={avatarUrl}
-          />
+      <ProfileTabPendingProvider
+        serverTab={viewingCollections ? "collections" : tab}
+      >
+        <article>
+          <header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 pb-5 sm:gap-6 sm:pb-7">
+            <Avatar
+              alt={`${profile.displayName}'s avatar`}
+              className="size-16 rounded-full text-6xl sm:size-24 sm:text-8xl"
+              fallback={profile.displayName}
+              src={avatarUrl}
+            />
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-              <div className="min-w-0">
-                <h1 className="wrap-anywhere text-2xl leading-tight font-semibold tracking-tight sm:text-4xl">
-                  {profile.displayName}
-                </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-secondary sm:text-sm">
-                  <span className="wrap-anywhere">@{profile.username}</span>
-                  {privateActivity && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-full border border-border-subtle px-2 py-0.5 text-xs"
-                      title={
-                        owner
-                          ? "Only you can see your activity."
-                          : "Only this member can see their activity."
-                      }
-                    >
-                      <LockKeyhole aria-hidden="true" className="size-3" />
-                      Private activity
-                    </span>
-                  )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <div className="min-w-0">
+                  <h1 className="wrap-anywhere text-2xl leading-tight font-semibold tracking-tight sm:text-4xl">
+                    {profile.displayName}
+                  </h1>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-secondary sm:text-sm">
+                    <span className="wrap-anywhere">@{profile.username}</span>
+                    {privateActivity && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-border-subtle px-2 py-0.5 text-xs"
+                        title={
+                          owner
+                            ? "Only you can see your activity."
+                            : "Only this member can see their activity."
+                        }
+                      >
+                        <LockKeyhole aria-hidden="true" className="size-3" />
+                        Private activity
+                      </span>
+                    )}
+                  </div>
                 </div>
+
+                {owner ? (
+                  <div className="shrink-0">
+                    <Link
+                      className={buttonVariants({
+                        size: "sm",
+                        variant: "secondary",
+                      })}
+                      href="/settings/profile"
+                    >
+                      Edit profile
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-1.5">
+                    <FollowButton
+                      key={`${profile.userId}:${activity.follow.viewerFollowing}`}
+                      userId={profile.userId}
+                      following={activity.follow.viewerFollowing}
+                      viewer={followViewer}
+                    />
+                    <ReportMenu
+                      target={{
+                        targetType: "PROFILE",
+                        targetId: profile.userId,
+                      }}
+                      signInHref={session?.user ? undefined : getLoginUrl(base)}
+                    >
+                      {session?.user?.emailVerified &&
+                        session.user.id !== profile.userId && (
+                          <UserBlockDialog
+                            userId={profile.userId}
+                            displayName={profile.displayName}
+                          />
+                        )}
+                    </ReportMenu>
+                  </div>
+                )}
               </div>
 
-              {owner ? (
-                <div className="shrink-0">
-                  <Link
-                    className={buttonVariants({
-                      size: "sm",
-                      variant: "secondary",
-                    })}
-                    href="/settings/profile"
-                  >
-                    Edit profile
-                  </Link>
-                </div>
-              ) : (
-                <div className="flex items-start gap-1.5">
-                  <FollowButton
-                    key={`${profile.userId}:${activity.follow.viewerFollowing}`}
-                    userId={profile.userId}
-                    following={activity.follow.viewerFollowing}
-                    viewer={followViewer}
-                  />
-                  <ReportMenu
-                    target={{ targetType: "PROFILE", targetId: profile.userId }}
-                    signInHref={session?.user ? undefined : getLoginUrl(base)}
-                  >
-                    {session?.user?.emailVerified &&
-                      session.user.id !== profile.userId && (
-                        <UserBlockDialog
-                          userId={profile.userId}
-                          displayName={profile.displayName}
-                        />
-                      )}
-                  </ReportMenu>
+              {profile.bio ? (
+                <p className="mt-3 max-w-2xl whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-foreground-secondary">
+                  {profile.bio}
+                </p>
+              ) : null}
+
+              <p className="mt-2 text-xs text-foreground-secondary">
+                Member since {formatJoinedDate(profile.joinedAt)}
+              </p>
+              {followCounts && (
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  {(["followers", "following"] as const).map((direction) => (
+                    <FollowListDialog
+                      key={direction}
+                      direction={direction}
+                      count={followCounts[direction]}
+                      userId={profile.userId}
+                      viewer={followViewer}
+                    />
+                  ))}
                 </div>
               )}
+              {activity.access === "visible" && (
+                <ProfileStats
+                  activeTab={viewingCollections ? "collections" : tab}
+                  baseHref={base}
+                  counts={{
+                    rated: activity.data.stats.rated,
+                    reviews: activity.data.stats.reviews,
+                    tracked: activity.data.stats.tracked,
+                    collections: collections?.total ?? 0,
+                  }}
+                />
+              )}
             </div>
-
-            {profile.bio ? (
-              <p className="mt-3 max-w-2xl whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-foreground-secondary">
-                {profile.bio}
+          </header>
+          {activity.access === "private" ? (
+            <section className="border-t border-border-subtle py-6">
+              <p className="text-center text-sm text-foreground-secondary">
+                Only this member can see their profile activity.
               </p>
-            ) : null}
-
-            <p className="mt-2 text-xs text-foreground-secondary">
-              Member since {formatJoinedDate(profile.joinedAt)}
-            </p>
-            {followCounts && (
-              <div className="mt-2 flex flex-wrap items-center gap-1">
-                {(["followers", "following"] as const).map((direction) => (
-                  <FollowListDialog
-                    key={direction}
-                    direction={direction}
-                    count={followCounts[direction]}
-                    userId={profile.userId}
-                    viewer={followViewer}
-                  />
-                ))}
-              </div>
-            )}
-            {activity.access === "visible" && (
-              <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs sm:mt-4 sm:gap-x-8">
-                {(
-                  [
-                    ["Ratings", activity.data.stats.rated],
-                    ["Reviews", activity.data.stats.reviews],
-                    ["Tracked", activity.data.stats.tracked],
-                    ["Collections", collections?.total ?? 0],
-                  ] as const
-                ).map(([label, count]) => (
-                  <div className="flex min-w-0 flex-col" key={label}>
-                    <dt className="order-2 text-foreground-secondary">
-                      {label}
-                    </dt>
-                    <dd className="text-base leading-tight font-semibold tabular-nums sm:text-lg">
-                      {count.toLocaleString("en")}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </div>
-        </header>
-        {activity.access === "private" ? (
-          <section className="border-t border-border-subtle py-6">
-            <p className="text-center text-sm text-foreground-secondary">
-              Only this member can see their profile activity.
-            </p>
-          </section>
-        ) : (
-          <ProfileActivityView
-            activity={activity}
-            base={base}
-            now={new Date().getTime()}
-            query={query}
-            signInHref={
-              session?.user ? undefined : getLoginUrl(`${base}?tab=reviews`)
-            }
-            collections={
-              viewingCollections && collections ? (
-                <section aria-label="Collections" className="space-y-5 py-5">
-                  <CollectionGrid
-                    items={collections.items}
-                    showVisibility={owner}
-                    empty="No collections to show."
-                  />
-                  <CollectionPagination
-                    base={base}
-                    query={{ tab: "collections" }}
-                    {...collections}
-                  />
-                </section>
-              ) : undefined
-            }
-          />
-        )}
-      </article>
+            </section>
+          ) : (
+            <ProfileActivityView
+              activity={activity}
+              base={base}
+              now={new Date().getTime()}
+              query={query}
+              signInHref={
+                session?.user ? undefined : getLoginUrl(`${base}?tab=reviews`)
+              }
+              collections={
+                viewingCollections && collections ? (
+                  <section aria-label="Collections" className="space-y-5 py-5">
+                    <CollectionGrid
+                      items={collections.items}
+                      showVisibility={owner}
+                      empty="No collections to show."
+                    />
+                    <CollectionPagination
+                      base={base}
+                      query={{ tab: "collections" }}
+                      {...collections}
+                    />
+                  </section>
+                ) : undefined
+              }
+            />
+          )}
+        </article>
+      </ProfileTabPendingProvider>
     </div>
   );
 }
