@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { editorialField, missing } from "@townhawll/content/editorial";
+import { SkeletonBlock } from "@/components/admin/admin-skeleton";
 import type { SectionProps } from "./fields";
 import { EditorButton as Button, TextField } from "./fields";
 
@@ -51,6 +52,8 @@ export function OverviewEditor({
   const running =
     enrichment?.state?.status === "PENDING" ||
     enrichment?.state?.status === "RUNNING";
+  const waitingForOverview =
+    !ai && !enrichment?.error && (enrichment?.generating || running);
   async function choose(
     value: "PROVIDER" | "AI" | "CUSTOM",
     confirmed = false,
@@ -146,13 +149,28 @@ export function OverviewEditor({
               </span>
             ) : null}
           </h4>
-          <p className="whitespace-pre-wrap text-[13px] leading-5 text-foreground-secondary">
+          {waitingForOverview && (
+            <div
+              aria-hidden="true"
+              className="space-y-2 motion-safe:animate-pulse"
+            >
+              <SkeletonBlock className="h-3 w-full" />
+              <SkeletonBlock className="h-3 w-5/6" />
+              <SkeletonBlock className="h-3 w-3/5" />
+            </div>
+          )}
+          <p
+            role={waitingForOverview ? "status" : undefined}
+            className="whitespace-pre-wrap text-[13px] leading-5 text-foreground-secondary"
+          >
             {ai?.text ??
               (running
                 ? "Generation continues in the background. You can keep editing."
-                : enrichment?.state?.status === "FAILED"
-                  ? "Generation failed. Provider text and saved edits are available."
-                  : "Generate a proposal to compare it with the provider overview.")}
+                : waitingForOverview
+                  ? "Requesting an overview…"
+                  : enrichment?.state?.status === "FAILED"
+                    ? "Generation failed. Provider text and saved edits are available."
+                    : "Generate a proposal to compare it with the provider overview.")}
           </p>
           {enrichment?.state?.stale && (
             <p className="text-xs text-foreground-muted">

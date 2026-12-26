@@ -849,6 +849,36 @@ describe("overview comparison interactions", () => {
     expect(container.textContent).toBe(newer.operationId);
     expect(saved).not.toHaveBeenCalled();
   });
+  it("shows the overview placeholder while generating, then distinguishes a failed proposal", async () => {
+    const document = data();
+    const ai = controls();
+    const render = (status: "RUNNING" | "FAILED") =>
+      root.render(
+        <OverviewEditor
+          document={document}
+          edits={document.edits}
+          onChange={vi.fn()}
+          enrichment={{
+            ...ai,
+            state: { ...ai.state!, status, proposal: null },
+          }}
+        />,
+      );
+    await update(() => render("RUNNING"));
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toContain("Generation continues");
+    expect(status?.previousElementSibling?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(container.textContent).toContain(
+      "The original provider description",
+    );
+
+    await update(() => render("FAILED"));
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.textContent).toContain("Generation failed");
+  });
+
   it("keeps both sources read-only, reveals the final field after selection and preserves edits on regeneration", async () => {
     const doc = data(),
       ai = controls();

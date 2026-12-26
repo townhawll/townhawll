@@ -6,6 +6,7 @@ import type {
   EditorialArtwork,
   EditorialArtworkHistory,
 } from "@townhawll/content/editorial-media";
+import { AdminLoading, SkeletonBlock } from "@/components/admin/admin-skeleton";
 import { PreviewImage } from "../content-import/preview-image";
 import { EditorButton } from "./fields";
 import {
@@ -354,9 +355,17 @@ export function MediaProcessingStatus({
         </div>
       )}
       {!result && !error && (
-        <p role="status" className="text-sm text-foreground-muted">
-          Loading artwork status…
-        </p>
+        <AdminLoading label="Loading artwork status…">
+          <SkeletonBlock className="h-4 w-4/5 max-w-96" />
+          <div className="flex items-start gap-3 border-t border-border-subtle py-3">
+            <SkeletonBlock className="aspect-[2/3] w-[4.5rem] shrink-0 sm:w-20" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <SkeletonBlock className="h-4 w-3/4 max-w-40" />
+              <SkeletonBlock className="h-4 w-1/2 max-w-24" />
+              <SkeletonBlock className="h-8 w-24" />
+            </div>
+          </div>
+        </AdminLoading>
       )}
       {result && (
         <>

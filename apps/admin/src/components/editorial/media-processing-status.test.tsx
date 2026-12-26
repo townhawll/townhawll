@@ -8,6 +8,52 @@ import type {
 } from "@townhawll/content/editorial-media";
 import { MediaProcessingStatus } from "./media-processing-status";
 
+it.each(["empty", "error"] as const)(
+  "replaces the artwork placeholder with the %s state after fetching",
+  async (outcome) => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const update = (run: () => void) =>
+      act(() => {
+        run();
+        return Promise.resolve();
+      });
+    let finish!: () => void;
+    const pending = new Promise<EditorialArtwork>((resolve, reject) => {
+      finish = () => {
+        if (outcome === "error") reject(new Error("Artwork unavailable"));
+        else resolve({ posterReady: false, items: [], additions: [] });
+      };
+    });
+    const request = <T,>() => pending as Promise<T>;
+    try {
+      await update(() => {
+        root.render(
+          <MediaProcessingStatus draftId="title" request={request} />,
+        );
+      });
+      const status = container.querySelector('[role="status"]');
+      expect(status?.textContent).toBe("Loading artwork status…");
+      expect(status?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+
+      await update(finish);
+      expect(container.textContent).not.toContain("Loading artwork status…");
+      if (outcome === "error") {
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+          "Artwork status could not be refreshed.",
+        );
+      } else {
+        expect(container.textContent).toContain("No artwork selected.");
+      }
+    } finally {
+      await update(() => root.unmount());
+      container.remove();
+    }
+  },
+);
+
 it("queues retained artwork in bulk without requiring a source URL", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
