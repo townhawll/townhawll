@@ -125,6 +125,43 @@ function recordArtworkProtection(
   if (version.cleanupBlocked) return "UNSAFE_STORAGE_HISTORY" as const;
 }
 
+async function cleanupProtection(
+  tx: Tx,
+  target: MediaCleanupTarget,
+  version: CleanupVersion,
+) {
+  if (
+    version.cleanupTitleId &&
+    target.titleId &&
+    version.cleanupTitleId !== target.titleId
+  )
+    return "ARTWORK_OUTSIDE_RECORD" as const;
+  const titleId = version.cleanupTitleId ?? target.titleId;
+  if (titleId) return recordCleanupRejection(tx, titleId, version);
+
+  // Maintenance and pre-migration reservations have no known title scope.
+  // Apply the same sharing and replacement safeguards across the entire slot.
+  if (version.cleanupBlocked) return "UNSAFE_STORAGE_HISTORY" as const;
+  if (version.asset.personId) {
+    const titles = await tx.credit.groupBy({
+      by: ["titleId"],
+      where: { personId: version.asset.personId },
+      orderBy: { titleId: "asc" },
+      take: 2,
+    });
+    if (titles.length > 1) return "SHARED_ARTWORK" as const;
+  }
+  if (
+    version.dispatchAfter ||
+    version.selectionRevision !== null ||
+    (await tx.mediaAssetVersion.findFirst({
+      where: { ...pendingArtwork, mediaAssetId: version.mediaAssetId },
+      select: { id: true },
+    }))
+  )
+    return "REPLACEMENT_PENDING" as const;
+}
+
 export function listRecordArtworkCleanup(db: MediaDb, titleId: string) {
   return db.$transaction(async (tx) => {
     if (!(await recordHasTitle(tx, titleId))) return null;
@@ -146,8 +183,10 @@ export function listRecordArtworkCleanup(db: MediaDb, titleId: string) {
       return versions.map((version) => {
         const eligibility = cleanupEligibility({ ...version, asset }, now);
         const blocked =
-          recordArtworkProtection(asset, version) ??
-          (eligibility.eligible ? null : eligibility.code);
+          version.cleanupTitleId && version.cleanupTitleId !== titleId
+            ? "ARTWORK_OUTSIDE_RECORD"
+            : (recordArtworkProtection(asset, version) ??
+              (eligibility.eligible ? null : eligibility.code));
         const retention = getMediaRetentionState(
           asset.currentVersionId,
           version,
@@ -323,11 +362,12 @@ export function reserveMediaCleanup(
     const record = await readCleanupVersion(tx, target);
     if (!record.ok) return record;
     const { version, now } = record;
-    if (target.titleId) {
-      const code = await recordCleanupRejection(tx, target.titleId, version);
-      if (code) return { ok: false, code } as const;
-    }
     const eligibility = cleanupEligibility(version, now);
+    const code =
+      target.titleId || version.cleanupTitleId || eligibility.eligible
+        ? await cleanupProtection(tx, target, version)
+        : undefined;
+    if (code) return { ok: false, code } as const;
     if (!eligibility.eligible)
       return { ok: false, code: eligibility.code } as const;
     const plan = await planMediaObjects(tx, version);
@@ -340,6 +380,7 @@ export function reserveMediaCleanup(
           status: "DELETING",
           claimToken: token,
           claimExpiresAt: new Date(now.getTime() + cleanupLeaseMs),
+          cleanupTitleId: version.cleanupTitleId ?? target.titleId ?? null,
         },
       });
     return {
@@ -356,7 +397,7 @@ export function ownsMediaCleanup(
   db: MediaDb,
   target: MediaCleanupTarget,
   token: string,
-  deletedKeys?: readonly string[],
+  operation: { deleteKey: string } | { finalizeKeys: readonly string[] },
 ) {
   return db.$transaction(async (tx) => {
     const record = await readCleanupVersion(tx, target);
@@ -370,32 +411,29 @@ export function ownsMediaCleanup(
       version.claimExpiresAt <= now
     )
       return false;
+    if (await cleanupProtection(tx, target, version)) return false;
+    const plan = await planMediaObjects(tx, version);
+    if (!plan) return false;
+    if ("deleteKey" in operation)
+      return plan.objects.some(({ key }) => key === operation.deleteKey);
+    const { finalizeKeys } = operation;
     if (
-      target.titleId &&
-      (await recordCleanupRejection(tx, target.titleId, version))
+      plan.objects.length !== finalizeKeys.length ||
+      !plan.objects.every(({ key }) => finalizeKeys.includes(key))
     )
       return false;
-    if (deletedKeys) {
-      const plan = await planMediaObjects(tx, version);
-      if (
-        !plan ||
-        plan.objects.length !== deletedKeys.length ||
-        !plan.objects.every(({ key }) => deletedKeys.includes(key))
-      )
-        return false;
-      await tx.mediaVariant.deleteMany({ where: { versionId: version.id } });
-      // Keep the operation ID reserved permanently. A delayed delivery must
-      // never be able to recreate the deleted version or reuse its R2 keys.
-      await tx.mediaAssetVersion.update({
-        where: { id: version.id },
-        data: {
-          status: "DELETED",
-          deletedAt: now,
-          claimToken: null,
-          claimExpiresAt: null,
-        },
-      });
-    }
+    await tx.mediaVariant.deleteMany({ where: { versionId: version.id } });
+    // Keep the operation ID reserved permanently. A delayed delivery must
+    // never be able to recreate the deleted version or reuse its R2 keys.
+    await tx.mediaAssetVersion.update({
+      where: { id: version.id },
+      data: {
+        status: "DELETED",
+        deletedAt: now,
+        claimToken: null,
+        claimExpiresAt: null,
+      },
+    });
     return true;
   });
 }

@@ -504,6 +504,59 @@ describe("PersonEditor", () => {
     expect(findButton("Reload latest")).toBeTruthy();
   });
 
+  it("waits for the restored person snapshot before accepting edits", async () => {
+    const archived = makePerson({ archivedAt: "2026-12-26T10:00:00.000Z" });
+    const restored = makePerson({
+      revision: "2026-12-26T11:00:00.000Z",
+      biography: "Restored biography",
+    });
+    let resolveDetails!: (response: Response) => void;
+    const details = new Promise<Response>((resolve) => {
+      resolveDetails = resolve;
+    });
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return details;
+      return Promise.resolve(
+        ok({ id: restored.id, revision: restored.revision }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    act(() =>
+      root.render(<PersonEditor initial={archived} canEdit canDelete />),
+    );
+    act(() => findButton("Restore person").click());
+    inputValue(
+      container.querySelector<HTMLInputElement>('[role="dialog"] input')!,
+      "Restoring a valid record",
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[role="dialog"] button[type="submit"]',
+        )!
+        .click(),
+    );
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("textarea")?.disabled).toBe(true);
+
+    await act(async () => {
+      resolveDetails(ok(restored));
+      await details;
+    });
+    const biography = container.querySelector("textarea")!;
+    expect(biography.disabled).toBe(false);
+    expect(biography.value).toBe(restored.biography);
+    inputValue(biography, "New edit");
+    act(() => findButton("Save changes").click());
+    await flush();
+    expect(JSON.parse(fetchMock.mock.calls[2]![1]!.body as string)).toEqual({
+      action: "update",
+      revision: restored.revision,
+      changes: { biography: "New edit" },
+    });
+  });
+
   it("uses a null selection token for a legacy active portrait and can restore a retained version", async () => {
     const person = makePerson();
     const confirm = vi.fn(() => true);
@@ -680,5 +733,36 @@ describe("PersonEditor", () => {
       }),
     );
     expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("leaves navigation keys in the lifecycle dialog's audit reason alone", () => {
+    act(() =>
+      root.render(
+        <PeopleRowActions
+          person={{ ...makePerson(), portraitUrl: null }}
+          canDelete
+        />,
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup="menu"]',
+    )!;
+    act(() => trigger.click());
+    act(() => findButton("Archive person").click());
+    const reason = container.querySelector<HTMLInputElement>(
+      '[role="dialog"] input',
+    )!;
+    for (const key of ["Home", "End", "ArrowDown", "ArrowUp"]) {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        reason.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
+    }
   });
 });

@@ -27,7 +27,10 @@ import {
   discoverMediaCleanupCandidates,
   listRecordArtworkCleanup,
 } from "../src/media-cleanup-repository.js";
-import { reconcileCatalogueMedia } from "../src/reconcile-catalogue-media.js";
+import {
+  reconcileCatalogueMedia,
+  reconcileInterruptedCatalogueMedia,
+} from "../src/reconcile-catalogue-media.js";
 import { finalizeMediaVersion } from "../src/catalogue-media-repository.js";
 import {
   prepareCatalogueMedia,
@@ -165,8 +168,7 @@ async function prepareActivation(
   };
 }
 
-async function retainedPoster() {
-  const base = await activationPoster();
+async function retainedArtwork(base: CatalogueMediaRequest) {
   const storage = fakeStorage();
   const first = await prepareActivation(base, null, storage);
   expect(await activateCatalogueMedia(db, first)).toMatchObject({
@@ -198,7 +200,12 @@ async function retainedPoster() {
     expectedCurrentVersionId: second.mediaAssetVersionId,
     expectedLifecycleRevision: activated.lifecycleRevision,
   };
-  return { base, first, second, storage, rollback };
+  return { first, second, storage, rollback };
+}
+
+async function retainedPoster() {
+  const base = await activationPoster();
+  return { base, ...(await retainedArtwork(base)) };
 }
 
 async function expireVersion(id: string, order = 0) {
@@ -777,6 +784,177 @@ describe.skipIf(!enabled)("catalogue media with PostgreSQL", () => {
       variants: [],
     });
     expect(one.storage.objects.size).toBe(2);
+  });
+
+  it.each(["scoped", "legacy"] as const)(
+    "protects newly shared portraits in both scheduled recovery paths (%s)",
+    async (reservation) => {
+      const person = await db.person.create({
+        data: { name: "Portrait cleanup recovery" },
+      });
+      const { ownerId: originalTitleId } = await activationPoster();
+      const { ownerId: otherTitleId } = await activationPoster();
+      await db.credit.create({
+        data: { personId: person.id, titleId: originalTitleId, type: "CAST" },
+      });
+      try {
+        const { first, second, storage } = await retainedArtwork({
+          ...poster(),
+          ownerType: "PERSON",
+          ownerId: person.id,
+          purpose: "PERSON_IMAGE",
+          profile: "portrait",
+        });
+        const retired = await storedVersion(first.mediaAssetVersionId);
+        await expireVersion(retired.id);
+        storage.deleteObject.mockRejectedValueOnce(
+          new CatalogueStorageError("delete", "REQUEST_TIMEOUT", true),
+        );
+        const target =
+          reservation === "scoped"
+            ? { ...first, titleId: originalTitleId }
+            : first;
+        await expect(
+          cleanupCatalogueMedia(db, target, { storage }),
+        ).resolves.toMatchObject({
+          outcome: "FAILED",
+          code: "REQUEST_TIMEOUT",
+        });
+        expect(await storedVersion(retired.id)).toMatchObject({
+          status: "DELETING",
+          cleanupTitleId: reservation === "scoped" ? originalTitleId : null,
+        });
+        const otherCredit = await db.credit.create({
+          data: { personId: person.id, titleId: otherTitleId, type: "CAST" },
+        });
+        const remaining = [...storage.objects.keys()];
+        const reconciliation = {
+          recoverProcessing: false,
+          signal: new AbortController().signal,
+          storage,
+        };
+        storage.deleteObject.mockClear();
+        await expect(
+          runMediaCleanupBatch(db, { storage }),
+        ).resolves.toMatchObject({
+          results: [{ code: "SHARED_ARTWORK" }],
+        });
+        await expect(
+          reconcileInterruptedCatalogueMedia(db, reconciliation),
+        ).resolves.toMatchObject({
+          processed: 1,
+          resumedCleanup: 0,
+          failed: 1,
+        });
+        expect(storage.deleteObject).not.toHaveBeenCalled();
+        expect([...storage.objects.keys()]).toEqual(remaining);
+
+        if (reservation === "scoped") {
+          await db.credit.deleteMany({
+            where: { personId: person.id, titleId: originalTitleId },
+          });
+          await expect(
+            runMediaCleanupBatch(db, { storage }),
+          ).resolves.toMatchObject({
+            results: [{ code: "ARTWORK_OUTSIDE_RECORD" }],
+          });
+          await expect(
+            cleanupCatalogueMedia(
+              db,
+              { ...first, titleId: otherTitleId },
+              { storage },
+            ),
+          ).resolves.toMatchObject({ code: "ARTWORK_OUTSIDE_RECORD" });
+          expect(storage.deleteObject).not.toHaveBeenCalled();
+          await db.credit.create({
+            data: {
+              personId: person.id,
+              titleId: originalTitleId,
+              type: "CAST",
+            },
+          });
+        }
+        await db.credit.delete({ where: { id: otherCredit.id } });
+        await expect(
+          reconcileInterruptedCatalogueMedia(db, reconciliation),
+        ).resolves.toMatchObject({
+          processed: 1,
+          resumedCleanup: 1,
+          failed: 0,
+        });
+        expect(await storedVersion(retired.id)).toMatchObject({
+          status: "DELETED",
+          variants: [],
+        });
+        expect([...storage.objects.keys()].sort()).toEqual(
+          (await storedVersion(second.mediaAssetVersionId)).variants
+            .map(({ objectKey }) => objectKey)
+            .sort(),
+        );
+      } finally {
+        const slot = { personId: person.id };
+        await db.mediaAsset.updateMany({
+          where: slot,
+          data: { currentVersionId: null },
+        });
+        await db.mediaAssetVersion.deleteMany({ where: { asset: slot } });
+        await db.mediaAsset.deleteMany({ where: slot });
+        await db.credit.deleteMany({ where: slot });
+        await db.person.delete({ where: { id: person.id } });
+      }
+    },
+  );
+
+  it("defers both scheduled recovery paths while a replacement is pending", async () => {
+    const { base, first, second, storage } = await retainedPoster();
+    await expireVersion(first.mediaAssetVersionId);
+    storage.deleteObject.mockRejectedValueOnce(
+      new CatalogueStorageError("delete", "REQUEST_TIMEOUT", true),
+    );
+    await expect(
+      cleanupCatalogueMedia(
+        db,
+        { ...first, titleId: base.ownerId },
+        { storage },
+      ),
+    ).resolves.toMatchObject({ outcome: "PARTIAL" });
+    const candidate = await db.mediaAssetVersion.create({
+      data: {
+        mediaAssetId: first.mediaAssetId,
+        status: "PENDING",
+        processingVersion: "v1",
+        processingProfile: "poster",
+        providerSourceUrl: sourceUrl,
+        selectionRevision: second.expectedLifecycleRevision,
+        dispatchAfter: new Date(),
+      },
+    });
+    const reconciliation = {
+      recoverProcessing: false,
+      signal: new AbortController().signal,
+      storage,
+    };
+    storage.deleteObject.mockClear();
+    await expect(runMediaCleanupBatch(db, { storage })).resolves.toMatchObject({
+      results: [{ code: "REPLACEMENT_PENDING", retryable: true }],
+    });
+    await expect(
+      reconcileInterruptedCatalogueMedia(db, reconciliation),
+    ).resolves.toMatchObject({ processed: 1, resumedCleanup: 0, failed: 1 });
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+    expect(await storedVersion(first.mediaAssetVersionId)).toMatchObject({
+      status: "DELETING",
+      cleanupTitleId: base.ownerId,
+    });
+
+    await db.mediaAssetVersion.delete({ where: { id: candidate.id } });
+    await expect(runMediaCleanupBatch(db, { storage })).resolves.toMatchObject({
+      cleaned: 1,
+      deletedObjects: 1,
+    });
+    expect(
+      (await storedVersion(second.mediaAssetVersionId)).asset.currentVersionId,
+    ).toBe(second.mediaAssetVersionId);
   });
 
   it("uses exact version keys and stops on malformed, foreign or conflicting objects", async () => {

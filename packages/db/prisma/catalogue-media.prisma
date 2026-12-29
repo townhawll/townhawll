@@ -105,6 +105,7 @@ model MediaAssetVersion {
   claimToken        String?               @map("claim_token")
   claimExpiresAt    DateTime?             @map("claim_expires_at")
   cleanupBlocked    Boolean               @default(false) @map("cleanup_blocked")
+  cleanupTitleId    String?               @map("cleanup_title_id")
   deletedAt         DateTime?             @map("deleted_at")
   failureStage      String?               @map("failure_stage")
   failureMessage    String?               @map("failure_message")

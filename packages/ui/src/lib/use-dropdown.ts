@@ -161,6 +161,16 @@ export function useDropdown(route?: string) {
     if (event.defaultPrevented) return;
     const { key, target } = event;
     const fromTrigger = target === trigger.current;
+    const menuItemSelector =
+      '[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])';
+    if (
+      !fromTrigger &&
+      (!open ||
+        !(target instanceof HTMLElement) ||
+        !panel.current?.contains(target) ||
+        !target.matches(menuItemSelector))
+    )
+      return;
     const keys = fromTrigger
       ? ["ArrowDown", "ArrowUp"]
       : ["ArrowDown", "ArrowUp", "Home", "End"];
@@ -168,9 +178,7 @@ export function useDropdown(route?: string) {
 
     function focusItem() {
       const items = Array.from(
-        panel.current?.querySelectorAll<HTMLElement>(
-          '[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])',
-        ) ?? [],
+        panel.current?.querySelectorAll<HTMLElement>(menuItemSelector) ?? [],
       );
       const index = items.findIndex((item) => item === target);
       const next =

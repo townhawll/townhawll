@@ -241,7 +241,7 @@ export async function cleanupCatalogueMedia(
     }
     if (!objects.some((entry) => entry.outcome === "FAILED")) {
       for (const { key, type } of pending) {
-        if (!(await ownsMediaCleanup(db, target, token)))
+        if (!(await ownsMediaCleanup(db, target, token, { deleteKey: key })))
           return result({
             ok: false,
             outcome: "FAILED",
@@ -286,12 +286,9 @@ export async function cleanupCatalogueMedia(
       });
     }
     if (
-      !(await ownsMediaCleanup(
-        db,
-        target,
-        token,
-        objects.map(({ key }) => key),
-      ))
+      !(await ownsMediaCleanup(db, target, token, {
+        finalizeKeys: objects.map(({ key }) => key),
+      }))
     )
       return result({
         ok: false,

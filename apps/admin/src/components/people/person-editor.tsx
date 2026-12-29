@@ -53,7 +53,8 @@ export function PersonEditor({
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [conflict, setConflict] = useState(false);
-  const [creditsLoading, setCreditsLoading] = useState(false);
+  const [loading, setLoading] = useState<"person" | "credits" | null>(null);
+  const creditsLoading = loading !== null;
   const [lifecycleAction, setLifecycleAction] =
     useState<PersonLifecycleAction | null>(null);
 
@@ -81,7 +82,8 @@ export function PersonEditor({
   const dirty = !aliases || Object.keys(changes).length > 0;
   useUnsavedChangesGuard(dirty, "Discard unsaved changes to this person?");
 
-  const editable = canEdit && !person.archivedAt && !conflict;
+  const editable =
+    canEdit && !person.archivedAt && !conflict && loading !== "person";
   const deleteReason = permanentDeleteBlockReason(person);
   const totalCreditPages = Math.max(
     1,
@@ -89,7 +91,7 @@ export function PersonEditor({
   );
 
   async function reloadPerson(page = person.credits.page) {
-    setCreditsLoading(true);
+    setLoading("person");
     setError(undefined);
     try {
       const next = await fetchPersonDetails(
@@ -113,7 +115,7 @@ export function PersonEditor({
           : "Could not reload person details.",
       );
     } finally {
-      setCreditsLoading(false);
+      setLoading(null);
     }
   }
 
@@ -156,7 +158,7 @@ export function PersonEditor({
   }
 
   async function loadCreditsPage(page: number) {
-    setCreditsLoading(true);
+    setLoading("credits");
     setError(undefined);
     try {
       const next = await fetchPersonDetails(
@@ -172,7 +174,7 @@ export function PersonEditor({
           : "Could not load associated credits.",
       );
     } finally {
-      setCreditsLoading(false);
+      setLoading(null);
     }
   }
 
