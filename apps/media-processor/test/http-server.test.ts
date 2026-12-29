@@ -61,6 +61,8 @@ async function start(
     reconcileInterrupted:
       vi.fn<MediaExecutionServices["reconcileInterrupted"]>(),
     history: vi.fn<MediaExecutionServices["history"]>(),
+    inactiveArtwork: vi.fn<MediaExecutionServices["inactiveArtwork"]>(),
+    cleanupArtwork: vi.fn<MediaExecutionServices["cleanupArtwork"]>(),
     rollback: vi.fn<MediaExecutionServices["rollback"]>(),
     process: vi
       .fn<MediaExecutionServices["process"]>()
@@ -136,6 +138,46 @@ async function start(
 }
 
 describe("media processor execution HTTP", () => {
+  it("keeps the scoped artwork endpoint authenticated and separate from global maintenance", async () => {
+    const { send, services } = await start();
+    const scoped = "/internal/media/cleanup-artwork";
+    services.cleanupArtwork.mockResolvedValue({
+      ok: true,
+      outcome: "CLEANED",
+      mediaAssetId: "poster",
+      mediaAssetVersionId: operationId,
+      durationMs: 1,
+      objects: [],
+    });
+    services.inactiveArtwork.mockResolvedValue([]);
+    const target = {
+      titleId: "title",
+      mediaAssetId: "poster",
+      mediaAssetVersionId: operationId,
+    };
+    expect((await send(scoped, JSON.stringify(target), null)).status).toBe(401);
+    expect(
+      (await send(scoped, JSON.stringify({ ...target, key: "forged.webp" })))
+        .status,
+    ).toBe(400);
+    expect(services.cleanupArtwork).not.toHaveBeenCalled();
+    expect(
+      await send(
+        "/internal/media/inactive-artwork",
+        JSON.stringify({ titleId: "title" }),
+      ),
+    ).toMatchObject({
+      status: 200,
+      json: { inactiveArtwork: { versions: [] } },
+    });
+    expect(await send(scoped, JSON.stringify(target))).toMatchObject({
+      status: 200,
+      json: { outcome: "CLEANED" },
+    });
+    expect(services.cleanupArtwork.mock.calls[0]?.[0]).toEqual(target);
+    expect(services.cleanup).not.toHaveBeenCalled();
+  });
+
   it("delivers authenticated cover jobs through the existing process endpoint", async () => {
     const covers = {
       process: vi.fn(() =>

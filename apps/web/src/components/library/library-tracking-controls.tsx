@@ -1,6 +1,12 @@
 "use client";
 
-import { Button, buttonVariants, cn, Spinner } from "@townhawll/ui";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Spinner,
+  useDropdown,
+} from "@townhawll/ui";
 import {
   Bookmark,
   Check,
@@ -11,8 +17,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
 
 import {
   setGameOwnershipAction,
@@ -45,10 +51,17 @@ export function LibraryTrackingControls({
   const [state, setState] = useState<LibraryEntryState>(initialState);
   const [isPending, setIsPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-
-  const menuContainerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    open: isMenuOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    closeAndFocus,
+    toggle,
+    onKeyDown,
+    onBlur,
+  } = useDropdown(usePathname());
 
   if (
     prevInitialState.status !== initialState.status ||
@@ -57,30 +70,6 @@ export function LibraryTrackingControls({
     setPrevInitialState(initialState);
     setState(initialState);
   }
-
-  useEffect(() => {
-    if (!isMenuOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!menuContainerRef.current?.contains(event.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsMenuOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isMenuOpen]);
 
   async function commitState(nextState: LibraryEntryState) {
     if (!isBackendAvailable || isPending) return;
@@ -191,15 +180,21 @@ export function LibraryTrackingControls({
 
     return (
       <div className="space-y-2">
-        <div className="relative" ref={menuContainerRef}>
+        <div
+          className="relative"
+          ref={rootRef}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+        >
           <Button
             aria-expanded={isMenuOpen}
             aria-haspopup="menu"
             aria-label={`Library status for ${titleName}: ${activeLabel}`}
             className="w-full justify-between"
             disabled={isPending}
-            onClick={() => setIsMenuOpen((prev) => !prev)}
+            onClick={toggle}
             ref={triggerRef}
+            aria-controls={isMenuOpen ? panelId : undefined}
             size="md"
             type="button"
             variant={state.status ? "secondary" : "primary"}
@@ -228,6 +223,8 @@ export function LibraryTrackingControls({
               aria-label="Game tracking status"
               className="absolute right-0 left-0 z-50 mt-1.5 rounded-lg border border-border-default bg-surface-2 p-1 shadow-overlay"
               role="menu"
+              id={panelId}
+              ref={panelRef}
             >
               {gameStatuses.map((statusOption) => {
                 const selected = state.status === statusOption;
@@ -242,7 +239,7 @@ export function LibraryTrackingControls({
                     )}
                     key={statusOption}
                     onClick={() => {
-                      setIsMenuOpen(false);
+                      closeAndFocus();
                       void commitState({
                         ...state,
                         status: selected ? null : statusOption,
@@ -265,7 +262,7 @@ export function LibraryTrackingControls({
                   <button
                     className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-foreground-muted transition-colors duration-fast hover:bg-surface-hover hover:text-foreground"
                     onClick={() => {
-                      setIsMenuOpen(false);
+                      closeAndFocus();
                       void commitState({ ...state, status: null });
                     }}
                     role="menuitem"

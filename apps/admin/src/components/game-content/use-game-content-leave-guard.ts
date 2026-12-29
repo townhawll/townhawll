@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-export function useGameContentLeaveGuard(dirty: boolean) {
+export function useUnsavedChangesGuard(dirty: boolean, message: string) {
   useEffect(() => {
     if (!dirty) return;
     const protect = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -28,7 +28,7 @@ export function useGameContentLeaveGuard(dirty: boolean) {
         link.getAttribute("href")?.startsWith("#")
       )
         return;
-      if (!window.confirm("Leave without saving your game content changes?")) {
+      if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -39,5 +39,12 @@ export function useGameContentLeaveGuard(dirty: boolean) {
       window.removeEventListener("beforeunload", protect);
       document.removeEventListener("click", confirmLink, true);
     };
-  }, [dirty]);
+  }, [dirty, message]);
+}
+
+export function useGameContentLeaveGuard(dirty: boolean) {
+  useUnsavedChangesGuard(
+    dirty,
+    "Leave without saving your game content changes?",
+  );
 }

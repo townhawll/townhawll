@@ -54,6 +54,7 @@ export default async function CatalogueTitlePage({
       canReview={staff.permissions.has(PERMISSION.EDITORIAL_MANAGE)}
       canPublish={staff.permissions.has(PERMISSION.CONTENT_PUBLISH)}
       canDelete={staff.permissions.has(PERMISSION.CONTENT_DELETE)}
+      canCleanupArtwork={staff.permissions.has(PERMISSION.MEDIA_CLEANUP)}
       publicUrl={
         new URL(`/title/${encodeURIComponent(title.slug)}`, APP_URL).href
       }

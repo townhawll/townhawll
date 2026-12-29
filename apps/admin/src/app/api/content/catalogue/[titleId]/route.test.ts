@@ -1,12 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { POST } from "./route";
 
-const { mutate, staffState } = vi.hoisted(() => ({
+const { media, mutate, staffState } = vi.hoisted(() => ({
+  media: vi.fn((_staff: unknown, _titleId: string, _input: unknown) =>
+    Promise.resolve({}),
+  ),
   mutate: vi.fn(() => Promise.resolve({ publicationStatus: "PUBLISHED" })),
   staffState: vi.fn(),
 }));
 vi.mock("@townhawll/content/catalogue-admin", () => ({
-  catalogueAdmin: { mutate },
+  catalogueAdmin: { media, mutate },
 }));
 vi.mock("@/lib/current-staff", () => ({ getCurrentStaffState: staffState }));
 
@@ -59,4 +62,80 @@ it("allows an exact loopback authority and rejects a mismatched origin before ca
     200,
   );
   expect(mutate).toHaveBeenCalledTimes(1);
+});
+
+it("accepts mapped artwork selection and rejects an injected provider URL", async () => {
+  staffState.mockResolvedValue({
+    status: "authorized",
+    staff: { userId: "staff" },
+  });
+  const context = { params: Promise.resolve({ titleId: "test-title" }) };
+  const request = (body: object) =>
+    new Request("http://localhost:3001/api/content/catalogue/test-title", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3001",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  const slot = { purpose: "POSTER", assetId: null, seasonId: "test-season" };
+  const discovery = { ...slot, action: "discoverArtwork" };
+  const selection = {
+    ...slot,
+    action: "selectProviderArtwork",
+    key: "verified-candidate",
+    revision: null,
+    selectionId: null,
+  };
+  expect(
+    (
+      await POST(
+        request({
+          ...selection,
+          url: "https://image.tmdb.org/t/p/original/forged.jpg",
+        }),
+        context,
+      )
+    ).status,
+  ).toBe(400);
+  expect(media).not.toHaveBeenCalled();
+  expect((await POST(request(discovery), context)).status).toBe(200);
+  expect((await POST(request(selection), context)).status).toBe(200);
+  expect(media.mock.calls.map((call) => call[2])).toEqual([
+    discovery,
+    selection,
+  ]);
+});
+
+it("requires explicit confirmation before permanent artwork cleanup", async () => {
+  media.mockClear();
+  staffState.mockResolvedValue({
+    status: "authorized",
+    staff: { userId: "staff" },
+  });
+  const context = { params: Promise.resolve({ titleId: "test-title" }) };
+  const input = {
+    action: "cleanupArtwork",
+    assetId: "poster",
+    versionId: "retired",
+  };
+  const request = (body: object) =>
+    new Request("http://localhost:3001/api/content/catalogue/test-title", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3001",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  expect((await POST(request(input), context)).status).toBe(400);
+  expect(
+    (await POST(request({ ...input, confirmed: false }), context)).status,
+  ).toBe(400);
+  expect(media).not.toHaveBeenCalled();
+  expect(
+    (await POST(request({ ...input, confirmed: true }), context)).status,
+  ).toBe(200);
+  expect(media.mock.calls[0]?.[2]).toEqual({ ...input, confirmed: true });
 });

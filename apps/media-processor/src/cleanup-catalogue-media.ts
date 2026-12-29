@@ -119,6 +119,7 @@ export async function cleanupCatalogueMedia(
   const target = {
     mediaAssetId: input.mediaAssetId,
     mediaAssetVersionId: input.mediaAssetVersionId,
+    ...(input.titleId !== undefined && { titleId: input.titleId }),
   };
   const objects: ObjectOutcome[] = [];
   const { signal, dryRun = false } = options;
@@ -183,7 +184,9 @@ export async function cleanupCatalogueMedia(
                 ? "FAILED"
                 : "SKIPPED",
             code: claimed.code,
-            retryable: claimed.code === "CLEANUP_IN_PROGRESS",
+            retryable:
+              claimed.code === "CLEANUP_IN_PROGRESS" ||
+              claimed.code === "REPLACEMENT_PENDING",
           });
     reservation = claimed;
   } catch {
@@ -238,7 +241,7 @@ export async function cleanupCatalogueMedia(
     }
     if (!objects.some((entry) => entry.outcome === "FAILED")) {
       for (const { key, type } of pending) {
-        if (!(await ownsMediaCleanup(db, target, token)))
+        if (!(await ownsMediaCleanup(db, target, token, { deleteKey: key })))
           return result({
             ok: false,
             outcome: "FAILED",
@@ -283,12 +286,9 @@ export async function cleanupCatalogueMedia(
       });
     }
     if (
-      !(await ownsMediaCleanup(
-        db,
-        target,
-        token,
-        objects.map(({ key }) => key),
-      ))
+      !(await ownsMediaCleanup(db, target, token, {
+        finalizeKeys: objects.map(({ key }) => key),
+      }))
     )
       return result({
         ok: false,

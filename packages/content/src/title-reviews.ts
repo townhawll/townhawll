@@ -15,7 +15,7 @@ import {
 } from "@townhawll/profile/public-profile";
 import { z } from "zod";
 
-import { ratingBadge } from "./audience-pulse.ts";
+import { ratingBadge } from "./rating-display.ts";
 import {
   findTitleSeason,
   canEngageWithSeason,
@@ -27,6 +27,7 @@ import {
   titleEngagementSelect,
 } from "./public-catalogue-policy.ts";
 import { publicCatalogueVisibility } from "./public-catalogue.ts";
+import { trackLibraryFromEngagement } from "./user-library.ts";
 
 export const reviewTextLimit = 1_000;
 const pageSize = 10;
@@ -416,9 +417,12 @@ async function writeReview(
       : null;
     if (seasonId && !season)
       throw new ReviewOperationError("This season is unavailable.");
+    const now = new Date();
     if (
       change.action !== "delete" &&
-      !(season ? canEngageWithSeason(title, season) : canEngageWithTitle(title))
+      !(season
+        ? canEngageWithSeason(title, season, now)
+        : canEngageWithTitle(title, now))
     )
       throw new ReviewOperationError(
         "Reviews open when this title is released.",
@@ -440,7 +444,6 @@ async function writeReview(
     if (change.action === "create") {
       if (current)
         throw new ReviewOperationError("You’ve already reviewed this title.");
-      const now = new Date();
       await tx.review.create({
         data: {
           userId,
@@ -453,6 +456,15 @@ async function writeReview(
           updatedAt: now,
         },
       });
+      await trackLibraryFromEngagement(
+        tx,
+        userId,
+        titleId,
+        title,
+        now,
+        "review",
+        seasonId,
+      );
       return;
     }
     if (!current) throw new ReviewOperationError("This review is unavailable.");

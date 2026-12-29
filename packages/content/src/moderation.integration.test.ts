@@ -712,9 +712,13 @@ describe.skipIf(!enabled)("moderation enforcement PostgreSQL", () => {
     const { author, reporter, moderator, title, review, collection, marker } =
       await fixture();
     await setTitleRating(db, author, { titleId: title.id, category: "HOOKED" });
-    await db.libraryEntry.create({
-      data: { userId: author.user.id, titleId: title.id, status: "PLAYING" },
-    });
+    expect(
+      await db.libraryEntry.findUnique({
+        where: {
+          userId_titleId: { userId: author.user.id, titleId: title.id },
+        },
+      }),
+    ).toMatchObject({ status: "PLAYING" });
     await setReviewHelpfulVote(db, reporter, {
       reviewId: review.id,
       enabled: true,

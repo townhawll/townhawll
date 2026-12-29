@@ -76,6 +76,11 @@ const personReference = named.extend({
   original_name: optionalText,
   profile_path: path,
 });
+export const personSearchSchema = z.object({
+  page: idSchema,
+  total_pages: count,
+  results: z.array(personReference).max(100),
+});
 const cast = personReference.extend({
   character: optionalText,
   credit_id: optionalText,

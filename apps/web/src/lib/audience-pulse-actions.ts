@@ -11,7 +11,7 @@ import {
   type AudiencePulse,
   type SetTitleRatingInput,
 } from "@townhawll/content/audience-pulse";
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 
 import { removeTitleRating, setTitleRating } from "./audience-pulse";
 
@@ -47,7 +47,11 @@ async function updateRating(
 }
 
 export async function setTitleRatingAction(input: SetTitleRatingInput) {
-  return updateRating(() => setTitleRating(input));
+  return updateRating(async () => {
+    const pulse = await setTitleRating(input);
+    revalidatePath("/library");
+    return pulse;
+  });
 }
 
 export async function removeTitleRatingAction(

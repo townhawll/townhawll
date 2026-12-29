@@ -116,6 +116,7 @@ export function CanonicalCatalogueEditor({
   canReview,
   canPublish,
   canDelete,
+  canCleanupArtwork = false,
   publicUrl,
   canCreateChildren = false,
   showGameContent = false,
@@ -128,6 +129,7 @@ export function CanonicalCatalogueEditor({
   canReview: boolean;
   canPublish: boolean;
   canDelete: boolean;
+  canCleanupArtwork?: boolean;
   publicUrl: string;
   canCreateChildren?: boolean;
   showGameContent?: boolean;
@@ -821,6 +823,7 @@ export function CanonicalCatalogueEditor({
           draftId={title.id}
           request={request}
           allowProviderUrl={canEdit}
+          allowArtworkCleanup={canCleanupArtwork}
           onPosterReady={updatePoster}
         />
       )}

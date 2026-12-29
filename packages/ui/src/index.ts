@@ -18,3 +18,8 @@ export { Label } from "./components/label";
 export { Separator, type SeparatorProps } from "./components/separator";
 export { Spinner, type SpinnerProps } from "./components/spinner";
 export { cn } from "./lib/cn";
+export {
+  useDropdown,
+  useDropdownDismissal,
+  useDropdownPosition,
+} from "./lib/use-dropdown";

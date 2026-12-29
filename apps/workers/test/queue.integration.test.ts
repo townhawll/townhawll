@@ -911,7 +911,7 @@ describe.skipIf(!enabled)(
             await db.mediaAssetVersion.findUniqueOrThrow({
               where: { id: deleting.id },
             }),
-          ).toMatchObject({ status: "DELETED" });
+          ).toMatchObject({ status: "DELETING", claimToken: null });
         } finally {
           vi.stubEnv("MEDIA_PROCESSING_ENABLED", processingSetting);
         }
@@ -933,6 +933,16 @@ describe.skipIf(!enabled)(
             { timeout: 10_000 },
           )
           .toBe(interrupted.id);
+
+        await tick(mediaReconciliationCron);
+        expect(
+          await db.mediaAssetVersion.findUniqueOrThrow({
+            where: { id: deleting.id },
+          }),
+        ).toMatchObject({ status: "DELETED" });
+        expect(
+          await db.mediaAsset.findUniqueOrThrow({ where: { id: slot.id } }),
+        ).toMatchObject({ currentVersionId: interrupted.id });
       } finally {
         onUpload = undefined;
         release();

@@ -13,6 +13,7 @@ import { processingProfiles } from "./profiles.js";
 export type MediaCleanupTarget = Readonly<{
   mediaAssetId: string;
   mediaAssetVersionId: string;
+  titleId?: string;
 }>;
 type Tx = Prisma.TransactionClient;
 const includeOwnerAndVariants = {
@@ -27,9 +28,194 @@ export const cleanupGraceMs = 7 * 24 * 60 * 60_000;
 const cleanupLeaseMs = 5 * 60_000;
 
 export function validCleanupTarget(target: MediaCleanupTarget) {
-  return [target.mediaAssetId, target.mediaAssetVersionId].every(
-    isCatalogueMediaIdentifier,
-  );
+  return [
+    target.mediaAssetId,
+    target.mediaAssetVersionId,
+    ...(target.titleId !== undefined ? [target.titleId] : []),
+  ].every(isCatalogueMediaIdentifier);
+}
+
+function recordArtworkWhere(titleId: string): Prisma.MediaAssetWhereInput {
+  return {
+    visibility: "PUBLIC",
+    OR: [
+      {
+        titleId,
+        title: { deletedAt: null },
+        purpose: { in: ["POSTER", "HERO_ART"] },
+      },
+      {
+        season: { seriesTitleId: titleId, series: { deletedAt: null } },
+        purpose: "POSTER",
+      },
+      {
+        person: { credits: { some: { titleId, title: { deletedAt: null } } } },
+        purpose: "PERSON_IMAGE",
+      },
+    ],
+  };
+}
+
+const pendingArtwork: Prisma.MediaAssetVersionWhereInput = {
+  status: { not: "DELETED" },
+  OR: [
+    { status: "PROCESSING" },
+    { dispatchAfter: { not: null } },
+    {
+      status: { in: ["PENDING", "READY"] },
+      activatedAt: null,
+      selectionRevision: { not: null },
+    },
+  ],
+};
+
+function cleanupContext(titleId: string) {
+  return {
+    _count: { select: { versions: { where: pendingArtwork } } },
+    person: {
+      select: {
+        name: true,
+        _count: {
+          select: { credits: { where: { titleId: { not: titleId } } } },
+        },
+      },
+    },
+  } satisfies Prisma.MediaAssetSelect;
+}
+
+async function recordHasTitle(tx: Tx, titleId: string) {
+  return !!(await tx.title.findFirst({
+    where: { id: titleId, deletedAt: null },
+    select: { id: true },
+  }));
+}
+
+async function recordCleanupRejection(
+  tx: Tx,
+  titleId: string,
+  version: CleanupVersion,
+) {
+  const asset = await tx.mediaAsset.findFirst({
+    where: { ...recordArtworkWhere(titleId), id: version.mediaAssetId },
+    select: cleanupContext(titleId),
+  });
+  if (!asset) return "ARTWORK_OUTSIDE_RECORD" as const;
+  if (version.asset.currentVersionId === version.id)
+    return "ACTIVE_VERSION" as const;
+  if (version.status === "DELETED") return "ALREADY_CLEANED" as const;
+  return recordArtworkProtection(asset, version);
+}
+
+function recordArtworkProtection(
+  asset: Prisma.MediaAssetGetPayload<{
+    select: ReturnType<typeof cleanupContext>;
+  }>,
+  version: Pick<
+    CleanupVersion,
+    "dispatchAfter" | "selectionRevision" | "cleanupBlocked"
+  >,
+) {
+  if (asset.person?._count.credits) return "SHARED_ARTWORK" as const;
+  if (
+    asset._count.versions ||
+    version.dispatchAfter ||
+    version.selectionRevision !== null
+  )
+    return "REPLACEMENT_PENDING" as const;
+  if (version.cleanupBlocked) return "UNSAFE_STORAGE_HISTORY" as const;
+}
+
+async function cleanupProtection(
+  tx: Tx,
+  target: MediaCleanupTarget,
+  version: CleanupVersion,
+) {
+  if (
+    version.cleanupTitleId &&
+    target.titleId &&
+    version.cleanupTitleId !== target.titleId
+  )
+    return "ARTWORK_OUTSIDE_RECORD" as const;
+  const titleId = version.cleanupTitleId ?? target.titleId;
+  if (titleId) return recordCleanupRejection(tx, titleId, version);
+
+  // Maintenance and pre-migration reservations have no known title scope.
+  // Apply the same sharing and replacement safeguards across the entire slot.
+  if (version.cleanupBlocked) return "UNSAFE_STORAGE_HISTORY" as const;
+  if (version.asset.personId) {
+    const titles = await tx.credit.groupBy({
+      by: ["titleId"],
+      where: { personId: version.asset.personId },
+      orderBy: { titleId: "asc" },
+      take: 2,
+    });
+    if (titles.length > 1) return "SHARED_ARTWORK" as const;
+  }
+  if (
+    version.dispatchAfter ||
+    version.selectionRevision !== null ||
+    (await tx.mediaAssetVersion.findFirst({
+      where: { ...pendingArtwork, mediaAssetId: version.mediaAssetId },
+      select: { id: true },
+    }))
+  )
+    return "REPLACEMENT_PENDING" as const;
+}
+
+export function listRecordArtworkCleanup(db: MediaDb, titleId: string) {
+  return db.$transaction(async (tx) => {
+    if (!(await recordHasTitle(tx, titleId))) return null;
+    const now = await databaseTime(tx);
+    const assets = await tx.mediaAsset.findMany({
+      where: recordArtworkWhere(titleId),
+      orderBy: [{ purpose: "asc" }, { id: "asc" }],
+      include: {
+        ...cleanupContext(titleId),
+        season: { select: { seasonNumber: true } },
+        versions: {
+          where: { status: { not: "DELETED" }, selectedBy: null },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          include: { variants: true },
+        },
+      },
+    });
+    return assets.flatMap(({ versions, ...asset }) => {
+      return versions.map((version) => {
+        const eligibility = cleanupEligibility({ ...version, asset }, now);
+        const blocked =
+          version.cleanupTitleId && version.cleanupTitleId !== titleId
+            ? "ARTWORK_OUTSIDE_RECORD"
+            : (recordArtworkProtection(asset, version) ??
+              (eligibility.eligible ? null : eligibility.code));
+        const retention = getMediaRetentionState(
+          asset.currentVersionId,
+          version,
+          now,
+        );
+        const knownBytes = version.variants.reduce(
+          (sum, row) => sum + row.byteSize,
+          0n,
+        );
+        return {
+          assetId: asset.id,
+          versionId: version.id,
+          purpose: asset.purpose,
+          seasonNumber: asset.season?.seasonNumber ?? null,
+          personName: asset.person?.name ?? null,
+          state: retention.state,
+          expiresAt: retention.expiresAt?.toISOString() ?? null,
+          createdAt: version.createdAt.toISOString(),
+          blocked,
+          knownBytes: version.variants.length ? knownBytes.toString() : null,
+          previewKey:
+            (
+              version.variants.find(({ type }) => type === "CARD") ??
+              version.variants[0]
+            )?.objectKey ?? null,
+        };
+      });
+    });
+  });
 }
 
 export async function readCleanupVersion(tx: Tx, target: MediaCleanupTarget) {
@@ -177,6 +363,11 @@ export function reserveMediaCleanup(
     if (!record.ok) return record;
     const { version, now } = record;
     const eligibility = cleanupEligibility(version, now);
+    const code =
+      target.titleId || version.cleanupTitleId || eligibility.eligible
+        ? await cleanupProtection(tx, target, version)
+        : undefined;
+    if (code) return { ok: false, code } as const;
     if (!eligibility.eligible)
       return { ok: false, code: eligibility.code } as const;
     const plan = await planMediaObjects(tx, version);
@@ -189,6 +380,7 @@ export function reserveMediaCleanup(
           status: "DELETING",
           claimToken: token,
           claimExpiresAt: new Date(now.getTime() + cleanupLeaseMs),
+          cleanupTitleId: version.cleanupTitleId ?? target.titleId ?? null,
         },
       });
     return {
@@ -205,7 +397,7 @@ export function ownsMediaCleanup(
   db: MediaDb,
   target: MediaCleanupTarget,
   token: string,
-  deletedKeys?: readonly string[],
+  operation: { deleteKey: string } | { finalizeKeys: readonly string[] },
 ) {
   return db.$transaction(async (tx) => {
     const record = await readCleanupVersion(tx, target);
@@ -219,27 +411,29 @@ export function ownsMediaCleanup(
       version.claimExpiresAt <= now
     )
       return false;
-    if (deletedKeys) {
-      const plan = await planMediaObjects(tx, version);
-      if (
-        !plan ||
-        plan.objects.length !== deletedKeys.length ||
-        !plan.objects.every(({ key }) => deletedKeys.includes(key))
-      )
-        return false;
-      await tx.mediaVariant.deleteMany({ where: { versionId: version.id } });
-      // Keep the operation ID reserved permanently. A delayed delivery must
-      // never be able to recreate the deleted version or reuse its R2 keys.
-      await tx.mediaAssetVersion.update({
-        where: { id: version.id },
-        data: {
-          status: "DELETED",
-          deletedAt: now,
-          claimToken: null,
-          claimExpiresAt: null,
-        },
-      });
-    }
+    if (await cleanupProtection(tx, target, version)) return false;
+    const plan = await planMediaObjects(tx, version);
+    if (!plan) return false;
+    if ("deleteKey" in operation)
+      return plan.objects.some(({ key }) => key === operation.deleteKey);
+    const { finalizeKeys } = operation;
+    if (
+      plan.objects.length !== finalizeKeys.length ||
+      !plan.objects.every(({ key }) => finalizeKeys.includes(key))
+    )
+      return false;
+    await tx.mediaVariant.deleteMany({ where: { versionId: version.id } });
+    // Keep the operation ID reserved permanently. A delayed delivery must
+    // never be able to recreate the deleted version or reuse its R2 keys.
+    await tx.mediaAssetVersion.update({
+      where: { id: version.id },
+      data: {
+        status: "DELETED",
+        deletedAt: now,
+        claimToken: null,
+        claimExpiresAt: null,
+      },
+    });
     return true;
   });
 }

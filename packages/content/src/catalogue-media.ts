@@ -90,8 +90,16 @@ export async function reserveSelectedArtwork(
       where: { id: selected.id },
       data: { selectionRevision: null, dispatchAfter: null },
     });
-  if (asset.currentVersion?.providerSourceUrl === data.providerSourceUrl)
-    return;
+  if (
+    asset.currentVersionId &&
+    asset.currentVersion?.providerSourceUrl === data.providerSourceUrl
+  )
+    return selected
+      ? {
+          outcome: "RESELECTED_ACTIVE" as const,
+          versionId: asset.currentVersionId,
+        }
+      : { outcome: "UNCHANGED" as const };
   const version = await tx.mediaAssetVersion.create({
     data: {
       id: randomUUID(),
@@ -261,153 +269,162 @@ export async function readCatalogueArtwork(
   db: Pick<PrismaClient, "mediaAsset">,
   titleId: string,
 ) {
-  const [posterReady, slots] = await Promise.all([
+  const [posterReady, items] = await Promise.all([
     titlePosterReady(db, titleId),
-    db.mediaAsset.findMany({
-      where: catalogueArtworkForTitle(titleId),
-      orderBy: [{ purpose: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        titleId: true,
-        purpose: true,
-        lifecycleRevision: true,
-        providerSourceUrl: true,
-        currentVersionId: true,
-        person: {
-          select: {
-            name: true,
-            mappings: { select: { provider: true, providerPersonId: true } },
-          },
+    readArtworkSlots(db, catalogueArtworkForTitle(titleId)),
+  ]);
+  return { posterReady, items };
+}
+
+export function cataloguePortraitForPerson(
+  personId: string,
+): Prisma.MediaAssetWhereInput {
+  return { personId, purpose: "PERSON_IMAGE", visibility: "PUBLIC" };
+}
+
+export async function readArtworkSlots(
+  db: Pick<PrismaClient, "mediaAsset">,
+  where: Prisma.MediaAssetWhereInput,
+) {
+  const slots = await db.mediaAsset.findMany({
+    where,
+    orderBy: [{ purpose: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      titleId: true,
+      purpose: true,
+      lifecycleRevision: true,
+      providerSourceUrl: true,
+      currentVersionId: true,
+      person: {
+        select: {
+          name: true,
+          mappings: { select: { provider: true, providerPersonId: true } },
         },
-        season: {
-          select: {
-            seasonNumber: true,
-            providerMappings: { select: { provider: true, providerId: true } },
-          },
+      },
+      season: {
+        select: {
+          seasonNumber: true,
+          providerMappings: { select: { provider: true, providerId: true } },
         },
-        currentVersion: {
-          select: {
-            status: true,
-            failureStage: true,
-            providerSourceUrl: true,
-            sourceWidth: true,
-            sourceHeight: true,
-            sourceByteSize: true,
-            variants: {
-              orderBy: { type: "asc" },
-              select: {
-                type: true,
-                objectKey: true,
-                width: true,
-                height: true,
-                byteSize: true,
-              },
+      },
+      currentVersion: {
+        select: {
+          status: true,
+          failureStage: true,
+          providerSourceUrl: true,
+          sourceWidth: true,
+          sourceHeight: true,
+          sourceByteSize: true,
+          variants: {
+            orderBy: { type: "asc" },
+            select: {
+              type: true,
+              objectKey: true,
+              width: true,
+              height: true,
+              byteSize: true,
             },
           },
         },
-        versions: {
-          where: { selectionRevision: { not: null } },
-          select: {
-            id: true,
-            status: true,
-            claimExpiresAt: true,
-            activatedAt: true,
-            updatedAt: true,
-            dispatchAfter: true,
-            failureMessage: true,
-            failureRetryable: true,
-            providerSourceUrl: true,
-          },
-          take: 1,
-        },
       },
-    }),
-  ]);
+      versions: {
+        where: { selectionRevision: { not: null } },
+        select: {
+          id: true,
+          status: true,
+          claimExpiresAt: true,
+          activatedAt: true,
+          updatedAt: true,
+          dispatchAfter: true,
+          failureMessage: true,
+          failureRetryable: true,
+          providerSourceUrl: true,
+        },
+        take: 1,
+      },
+    },
+  });
   const now = new Date();
   const abandonedBy = new Date(now.getTime() - 15 * 60_000);
-  return {
-    posterReady,
-    items: slots.map((slot) => {
-      const version = slot.versions[0];
-      const active = slot.currentVersionId !== null;
-      const expired =
-        version?.status === "PROCESSING" &&
-        !!version.claimExpiresAt &&
-        version.claimExpiresAt <= now;
-      const abandoned =
-        !!version &&
-        !version.failureMessage &&
-        !version.dispatchAfter &&
-        !version.activatedAt &&
-        ["PENDING", "READY"].includes(version.status) &&
-        version.updatedAt <= abandonedBy;
-      const canRetry =
-        !!version &&
-        !version.dispatchAfter &&
-        !version.activatedAt &&
-        (version.failureRetryable === true || expired || abandoned);
-      const state = !version
-        ? active
-          ? "ACTIVE"
-          : "NOT_QUEUED"
-        : slot.currentVersionId === version.id
-          ? "ACTIVE"
-          : version.activatedAt
-            ? "SUPERSEDED"
-            : version.dispatchAfter
-              ? "QUEUED"
-              : version.failureMessage || expired || abandoned
-                ? "FAILED"
-                : version.status === "READY"
-                  ? "ACTIVATING"
-                  : version.status;
-      return {
-        id: slot.id,
-        operationId: version?.id,
-        purpose: slot.purpose,
-        lifecycleRevision: slot.lifecycleRevision,
-        currentVersionId: slot.currentVersionId,
-        sourceUrl:
-          version?.providerSourceUrl ??
-          slot.currentVersion?.providerSourceUrl ??
-          slot.providerSourceUrl,
-        activeVersion: slot.currentVersion && {
-          providerSourceUrl: slot.currentVersion.providerSourceUrl,
-          sourceWidth: slot.currentVersion.sourceWidth,
-          sourceHeight: slot.currentVersion.sourceHeight,
-          sourceByteSize:
-            slot.currentVersion.sourceByteSize === null
-              ? null
-              : Number(slot.currentVersion.sourceByteSize),
-          variants: slot.currentVersion.variants.map((variant) => ({
-            ...variant,
-            byteSize: Number(variant.byteSize),
-          })),
-        },
-        ownerReferences:
-          slot.person?.mappings.map(
-            ({ provider, providerPersonId }) =>
-              `${provider}:person:${providerPersonId}`,
-          ) ??
-          slot.season?.providerMappings.map(
-            ({ provider, providerId }) => `${provider}:${providerId}`,
-          ) ??
-          null,
-        personName: slot.person?.name,
-        seasonNumber: slot.season?.seasonNumber,
-        active,
-        state,
-        canRetry,
-        failureCode:
-          state === "FAILED"
-            ? (version?.failureMessage ??
-              (abandoned
-                ? "DELIVERY_NOT_CONFIRMED"
-                : "PROCESSING_LEASE_EXPIRED"))
-            : undefined,
-      };
-    }),
-  };
+  return slots.map((slot) => {
+    const version = slot.versions[0];
+    const active = slot.currentVersionId !== null;
+    const expired =
+      version?.status === "PROCESSING" &&
+      !!version.claimExpiresAt &&
+      version.claimExpiresAt <= now;
+    const abandoned =
+      !!version &&
+      !version.failureMessage &&
+      !version.dispatchAfter &&
+      !version.activatedAt &&
+      ["PENDING", "READY"].includes(version.status) &&
+      version.updatedAt <= abandonedBy;
+    const canRetry =
+      !!version &&
+      !version.dispatchAfter &&
+      !version.activatedAt &&
+      (version.failureRetryable === true || expired || abandoned);
+    const state = !version
+      ? active
+        ? "ACTIVE"
+        : "NOT_QUEUED"
+      : slot.currentVersionId === version.id
+        ? "ACTIVE"
+        : version.activatedAt
+          ? "SUPERSEDED"
+          : version.dispatchAfter
+            ? "QUEUED"
+            : version.failureMessage || expired || abandoned
+              ? "FAILED"
+              : version.status === "READY"
+                ? "ACTIVATING"
+                : version.status;
+    return {
+      id: slot.id,
+      operationId: version?.id,
+      purpose: slot.purpose,
+      lifecycleRevision: slot.lifecycleRevision,
+      currentVersionId: slot.currentVersionId,
+      sourceUrl:
+        version?.providerSourceUrl ??
+        slot.currentVersion?.providerSourceUrl ??
+        slot.providerSourceUrl,
+      activeVersion: slot.currentVersion && {
+        providerSourceUrl: slot.currentVersion.providerSourceUrl,
+        sourceWidth: slot.currentVersion.sourceWidth,
+        sourceHeight: slot.currentVersion.sourceHeight,
+        sourceByteSize:
+          slot.currentVersion.sourceByteSize === null
+            ? null
+            : Number(slot.currentVersion.sourceByteSize),
+        variants: slot.currentVersion.variants.map((variant) => ({
+          ...variant,
+          byteSize: Number(variant.byteSize),
+        })),
+      },
+      ownerReferences:
+        slot.person?.mappings.map(
+          ({ provider, providerPersonId }) =>
+            `${provider}:person:${providerPersonId}`,
+        ) ??
+        slot.season?.providerMappings.map(
+          ({ provider, providerId }) => `${provider}:${providerId}`,
+        ) ??
+        null,
+      personName: slot.person?.name,
+      seasonNumber: slot.season?.seasonNumber,
+      active,
+      state,
+      canRetry,
+      failureCode:
+        state === "FAILED"
+          ? (version?.failureMessage ??
+            (abandoned ? "DELIVERY_NOT_CONFIRMED" : "PROCESSING_LEASE_EXPIRED"))
+          : undefined,
+    };
+  });
 }
 
 export type CatalogueArtworkStatus = Awaited<

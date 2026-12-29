@@ -16,6 +16,7 @@ import type { z } from "zod";
 import type { ValidatedImportSubmission } from "../validation.ts";
 import type { TaxonomySnapshot } from "../taxonomy/index.ts";
 import { reserveSelectedArtwork } from "../catalogue-media.ts";
+import { resolveCataloguePersonRecord } from "../canonical-person.ts";
 import { claimCatalogueProviderIdentities } from "../provider-identity-repository.ts";
 import { originalReleaseYear, normalizeTitleSlugName } from "../title-slugs.ts";
 import { EditorialDraftError, type EditorialDocument } from "./contracts.ts";
@@ -198,27 +199,7 @@ export async function resolveCataloguePerson(
   tx: Tx,
   person: Candidate["people"][number],
 ) {
-  const mapping = {
-    provider: person.identity.provider,
-    providerPersonId: person.identity.id,
-  };
-  const existing = await tx.personProviderMapping.findUnique({
-    where: { provider_providerPersonId: mapping },
-    select: { personId: true },
-  });
-  if (existing) return existing.personId;
-  const created = await tx.person.create({
-    data: {
-      name: person.name,
-      biography: known(person.biography) ?? null,
-      birthday: date(known(person.birthday)),
-      deathday: date(known(person.deathday)),
-      placeOfBirth: known(person.placeOfBirth) ?? null,
-      mappings: { create: mapping },
-    },
-    select: { id: true },
-  });
-  return created.id;
+  return (await resolveCataloguePersonRecord(tx, person)).id;
 }
 
 async function persistGroups(

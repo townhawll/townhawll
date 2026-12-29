@@ -82,6 +82,7 @@ export const movieSearchInputSchema = search.extend({
 export const seriesSearchInputSchema = search.extend({
   firstAirDateYear: year,
 });
+export const personSearchInputSchema = search.omit({ year: true });
 export const detailInputSchema = z.strictObject({
   language: locale.optional(),
   imageLanguages: z
@@ -98,6 +99,7 @@ export const personInputSchema = detailInputSchema
   .extend({ careerCredits: z.boolean().optional() });
 export type MovieSearchInput = z.input<typeof movieSearchInputSchema>;
 export type SeriesSearchInput = z.input<typeof seriesSearchInputSchema>;
+export type PersonSearchInput = z.input<typeof personSearchInputSchema>;
 export type TmdbDetailOptions = z.input<typeof detailInputSchema>;
 export type TmdbPersonOptions = z.input<typeof personInputSchema>;
 

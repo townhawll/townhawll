@@ -1,10 +1,11 @@
 "use client";
 
 import { CommunityFeedback } from "@/components/account-health/community-feedback";
+import { ContextOptions } from "@/components/context-options";
 
 import type { CollectionCard } from "@townhawll/content/collection-discovery";
 import { Button, buttonVariants } from "@townhawll/ui";
-import { Bookmark, Ellipsis, Trash2 } from "lucide-react";
+import { Bookmark, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -113,24 +114,20 @@ export function CollectionCardMenu({
   collection: CollectionCard;
 }) {
   return (
-    <details className="group">
-      <summary
-        aria-label={`Manage ${collection.name}`}
-        className="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-border-default bg-black/90 focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
+    <ContextOptions
+      label={`Manage ${collection.name}`}
+      triggerClassName="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-border-default bg-black/90 focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
+      panelClassName="absolute top-9 right-0 z-10 flex min-w-36 flex-col items-stretch gap-1 rounded-md border border-border-default bg-background p-1.5"
+    >
+      <Link
+        className={buttonVariants({ size: "sm", variant: "ghost" })}
+        href={collectionHref(collection.slug)}
       >
-        <Ellipsis className="size-4" aria-hidden="true" />
-      </summary>
-      <div className="absolute top-9 right-0 z-10 flex min-w-36 flex-col items-stretch gap-1 rounded-md border border-border-default bg-background p-1.5">
-        <Link
-          className={buttonVariants({ size: "sm", variant: "ghost" })}
-          href={collectionHref(collection.slug)}
-        >
-          Open collection
-        </Link>
-        <OpenCollectionEditor collection={collection} />
-        <DeleteCollection id={collection.id} name={collection.name} />
-      </div>
-    </details>
+        Open collection
+      </Link>
+      <OpenCollectionEditor collection={collection} />
+      <DeleteCollection id={collection.id} name={collection.name} />
+    </ContextOptions>
   );
 }
 

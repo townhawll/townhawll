@@ -576,6 +576,10 @@ export const EDITORIAL_ERRORS = {
     "Check this game's platforms, requirements or included content.",
   MEDIA_SELECTION_CONFLICT:
     "Artwork changed since this panel was loaded. Refresh and try again.",
+  MEDIA_DISCOVERY_UNAVAILABLE:
+    "The provider could not verify this image. Try again before queuing it.",
+  MEDIA_CANDIDATE_UNAVAILABLE:
+    "This image is no longer available for this artwork slot. Search the provider again.",
   MEDIA_ROLLBACK_UNAVAILABLE:
     "This version could not be restored. It may have expired or its stored image may be unavailable.",
   MEDIA_PROCESSOR_UNAVAILABLE:

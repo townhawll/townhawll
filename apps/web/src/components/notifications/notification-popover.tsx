@@ -10,7 +10,8 @@ import { NotificationInbox } from "./notification-inbox";
 const pollInterval = 60_000;
 
 export function NotificationPopover({ pathname }: { pathname: string }) {
-  const [openPath, setOpenPath] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [previousPathname, setPreviousPathname] = useState(pathname);
   const [unread, setUnread] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -20,7 +21,10 @@ export function NotificationPopover({ pathname }: { pathname: string }) {
   const lastRequested = useRef(0);
   const panelId = useId();
   const headingId = useId();
-  const open = openPath === pathname;
+  if (pathname !== previousPathname) {
+    setPreviousPathname(pathname);
+    setOpen(false);
+  }
 
   const refreshCount = useCallback(async function refreshCount() {
     if (
@@ -87,7 +91,7 @@ export function NotificationPopover({ pathname }: { pathname: string }) {
     };
   }, [refreshCount]);
 
-  const close = useCallback(() => setOpenPath(null), []);
+  const close = useCallback(() => setOpen(false), []);
   useEffect(() => {
     if (!open) return;
     function onPointer(event: PointerEvent) {
@@ -100,6 +104,7 @@ export function NotificationPopover({ pathname }: { pathname: string }) {
     function onKey(event: KeyboardEvent) {
       if (
         event.key !== "Escape" ||
+        event.defaultPrevented ||
         container.current?.querySelector("dialog[open]")
       )
         return;
@@ -145,7 +150,7 @@ export function NotificationPopover({ pathname }: { pathname: string }) {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => {
-          setOpenPath(open ? null : pathname);
+          setOpen(!open);
           if (!open) void refreshCount();
         }}
       >

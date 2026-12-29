@@ -19,6 +19,7 @@ import {
   setTitleRating,
   type SetTitleRatingInput,
 } from "./audience-pulse.ts";
+import { setGameOwnership, setLibraryStatus } from "./user-library.ts";
 
 vi.mock("@townhawll/cache", () => ({ takeRateLimit: vi.fn() }));
 
@@ -303,7 +304,7 @@ describe.skipIf(!enabled)("Audience Pulse PostgreSQL", () => {
     ["shows", { type: "SERIES", series: { create: {} } }],
     ["anime", { type: "SERIES", isAnime: true, series: { create: {} } }],
   ] as const)(
-    "accepts independent votes without a library entry for %s",
+    "accepts votes for %s before they are in the library",
     async (_kind, fixture) => {
       const actor = await viewer();
       const { id: titleId } = await title(fixture);
@@ -311,8 +312,39 @@ describe.skipIf(!enabled)("Audience Pulse PostgreSQL", () => {
         await setTitleRating(db, actor, { titleId, category: "TRAIN_WRECK" }),
       ).toMatchObject({ totalVotes: 1, viewerRating: "TRAIN_WRECK" });
       expect(
-        await db.libraryEntry.count({ where: { userId: actor.user.id } }),
-      ).toBe(0);
+        await db.libraryEntry.findUnique({
+          where: { userId_titleId: { userId: actor.user.id, titleId } },
+        }),
+      ).toMatchObject({
+        status: fixture.type === "GAME" ? "PLAYING" : "WATCHED",
+        owned: fixture.type === "GAME",
+      });
     },
   );
+
+  it("marks a tracked game as owned without changing its status or progress", async () => {
+    const actor = await viewer();
+    const { id: titleId } = await title();
+    const where = { userId_titleId: { userId: actor.user.id, titleId } };
+    await setLibraryStatus(db, actor, { titleId, status: "COMPLETED" });
+    const { statusSince, createdAt } = await db.libraryEntry.findUniqueOrThrow({
+      where,
+    });
+
+    await setTitleRating(db, actor, { titleId, category: "HOOKED" });
+    expect(await db.libraryEntry.findUniqueOrThrow({ where })).toMatchObject({
+      status: "COMPLETED",
+      owned: true,
+      statusSince,
+      createdAt,
+    });
+
+    await setGameOwnership(db, actor, { titleId, owned: false });
+    await setTitleRating(db, actor, { titleId, category: "ON_EDGE" });
+    expect(await db.libraryEntry.findUniqueOrThrow({ where })).toMatchObject({
+      owned: false,
+      status: "COMPLETED",
+      statusSince,
+    });
+  });
 });

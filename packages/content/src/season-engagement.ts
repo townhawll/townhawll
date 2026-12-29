@@ -63,6 +63,17 @@ const watchInput = z.strictObject({
   watched: z.boolean(),
 });
 
+export async function recordSeasonWatched(
+  tx: Pick<Prisma.TransactionClient, "seasonWatch">,
+  userId: string,
+  seasonId: string,
+) {
+  await tx.seasonWatch.createMany({
+    data: { userId, seasonId },
+    skipDuplicates: true,
+  });
+}
+
 export async function setSeasonWatched(
   db: PrismaClient,
   session: Parameters<typeof requireVerifiedUser>[0],
@@ -92,10 +103,7 @@ export async function setSeasonWatched(
         select: titleEngagementSelect,
       });
       if (!canEngageWithSeason(title, season)) return false;
-      await tx.seasonWatch.createMany({
-        data: { userId, seasonId },
-        skipDuplicates: true,
-      });
+      await recordSeasonWatched(tx, userId, seasonId);
     } else {
       await tx.seasonWatch.deleteMany({ where: { userId, seasonId } });
     }

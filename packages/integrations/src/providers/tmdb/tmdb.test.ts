@@ -37,6 +37,90 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("validates paginated TMDB person discovery and normalizes profile candidates", async () => {
+  const { adapter } = setup((url) => {
+    expect(url.pathname).toBe("/3/search/person");
+    expect(url.searchParams.get("query")).toBe("Actor");
+    expect(url.searchParams.get("include_adult")).toBe("false");
+    return {
+      page: 2,
+      total_pages: 3,
+      results: [
+        { id: 42, name: "  The   Actor ", profile_path: "/person.jpg" },
+      ],
+    };
+  });
+  const page = await adapter.searchPeople({ query: "Actor", page: 2 });
+  expect(page.nextPage).toBe(3);
+  expect(page.people).toMatchObject([
+    {
+      identity: { provider: "TMDB", entity: "person", id: "42" },
+      name: "The Actor",
+      media: { state: "known", value: [{ purpose: "PERSON_IMAGE" }] },
+    },
+  ]);
+  await expect(
+    adapter.searchPeople({ query: "Actor", page: 1 }),
+  ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+});
+
+describe("canonical artwork lookup", () => {
+  it("returns scoped season images and refuses a mismatched TMDB season identity", async () => {
+    const { adapter } = setup((url) => {
+      expect(url.pathname).toBe("/3/tv/91/season/2");
+      expect(url.searchParams.get("append_to_response")).toBe("images");
+      return {
+        id: 92,
+        poster_path: "/primary.jpg",
+        images: {
+          posters: [
+            { file_path: "/alternative.jpg", width: 800, height: 1200 },
+          ],
+        },
+      };
+    });
+    const target = {
+      entity: "season",
+      id: "92",
+      seriesId: "91",
+      seasonNumber: 2,
+    } as const;
+    const result = await adapter.getArtwork(target);
+    expect(result.partial).toBe(false);
+    expect(result.images).toMatchObject([
+      {
+        purpose: "POSTER",
+        owner: { kind: "SEASON", identity: { id: "92" } },
+        providerAssetId: "/alternative.jpg",
+      },
+      { purpose: "POSTER", providerAssetId: "/primary.jpg" },
+    ]);
+    await expect(
+      adapter.getArtwork({ ...target, id: "93" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
+  it("retains the primary portrait and reports a partial result when alternatives are unavailable", async () => {
+    const { adapter } = setup(() => ({
+      id: 42,
+      profile_path: "/portrait.jpg",
+      images: { profiles: null },
+    }));
+    await expect(
+      adapter.getArtwork({ entity: "person", id: "42" }),
+    ).resolves.toMatchObject({
+      partial: true,
+      images: [
+        {
+          purpose: "PERSON_IMAGE",
+          owner: { kind: "PERSON", identity: { id: "42" } },
+          providerAssetId: "/portrait.jpg",
+        },
+      ],
+    });
+  });
+});
+
 describe("season metadata", () => {
   const seasons = [
     { id: 91, season_number: 0, episode_count: 1, air_date: "2019-01-01" },

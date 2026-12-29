@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@townhawll/ui";
+import { cn, useDropdown } from "@townhawll/ui";
 import {
   ChevronDown,
   Compass,
@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   isDiscoveryPathActive,
@@ -161,63 +161,42 @@ export function DiscoveryNavPopover({
   label: string;
   pathname: string;
 }>) {
-  const [openPathname, setOpenPathname] = useState<string | null>(null);
-  const isOpen = openPathname === pathname;
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    open: isOpen,
+    root: rootRef,
+    trigger: triggerRef,
+    panel: panelRef,
+    panelId,
+    close,
+    toggle,
+    setOpen,
+    onBlur,
+  } = useDropdown(pathname);
   const tileRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const menuId = useId();
 
   const hasActiveChild = isDiscoveryPathActive(pathname, items);
   const activeChild = items.find((item) =>
     isNavItemActive(pathname, item.href, item.exact),
   );
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpenPathname(null);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpenPathname(null);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative" ref={rootRef} onBlur={onBlur}>
       <button
-        aria-controls={menuId}
         aria-expanded={isOpen}
-        aria-haspopup="true"
         className={cn(
           "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors duration-fast",
           hasActiveChild
             ? "bg-surface-2 text-foreground"
             : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
         )}
-        onClick={() => setOpenPathname(isOpen ? null : pathname)}
+        onClick={toggle}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "Home") {
             event.preventDefault();
             if (isOpen) {
               tileRefs.current[0]?.focus();
             } else {
-              setOpenPathname(pathname);
+              setOpen(true);
               requestAnimationFrame(() => tileRefs.current[0]?.focus());
             }
           } else if (event.key === "ArrowUp" || event.key === "End") {
@@ -226,12 +205,13 @@ export function DiscoveryNavPopover({
             if (isOpen) {
               tileRefs.current[lastIdx]?.focus();
             } else {
-              setOpenPathname(pathname);
+              setOpen(true);
               requestAnimationFrame(() => tileRefs.current[lastIdx]?.focus());
             }
           }
         }}
         ref={triggerRef}
+        aria-controls={isOpen ? panelId : undefined}
         type="button"
       >
         <Compass aria-hidden="true" className="size-4 shrink-0" />
@@ -254,12 +234,13 @@ export function DiscoveryNavPopover({
         <div
           aria-label="Discovery navigation"
           className="absolute left-0 z-50 mt-2 w-[min(calc(100vw-2rem),21.5rem)] rounded-xl border border-border-default bg-surface-1 p-3 shadow-overlay"
-          id={menuId}
+          id={panelId}
+          ref={panelRef}
           role="region"
         >
           <DiscoveryTileGrid
             items={items}
-            onNavigate={() => setOpenPathname(null)}
+            onNavigate={close}
             pathname={pathname}
             tileRefs={tileRefs}
           />

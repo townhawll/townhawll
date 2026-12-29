@@ -8,7 +8,6 @@ import type {
 } from "@townhawll/db/runtime-client";
 import { z } from "zod";
 
-import { ratingBadge } from "./audience-pulse.ts";
 import { canonicalIdSchema } from "./contracts.ts";
 import {
   cardSelect,
@@ -17,6 +16,8 @@ import {
   toCard,
 } from "./public-catalogue.ts";
 import { matchingTitles } from "./public-discovery.ts";
+import { ratingBadge } from "./rating-display.ts";
+import { recordSeasonWatched } from "./season-engagement.ts";
 
 type Session = Parameters<typeof requireVerifiedUser>[0];
 const gameStatuses = [
@@ -99,7 +100,7 @@ export function toLibraryCardTitle(
   };
 }
 
-function releaseState(title: LibraryTitle, now: Date) {
+function releaseState(title: Omit<LibraryTitle, "id">, now: Date) {
   const release = readCatalogueRelease(
     title.primaryReleaseDate,
     title.partialReleaseDate,
@@ -132,7 +133,7 @@ function releaseState(title: LibraryTitle, now: Date) {
 }
 
 function allowedStatuses(
-  title: LibraryTitle,
+  title: Omit<LibraryTitle, "id">,
   now: Date,
 ): readonly LibraryStatus[] {
   if (title.type === "GAME") return gameStatuses;
@@ -153,6 +154,37 @@ function allowedStatuses(
   if (release === "UNRELEASED" && status !== "CANCELED")
     return ["INTERESTED_IN"];
   return [];
+}
+
+/** Record a new, eligible contribution inside its existing transaction. */
+export async function trackLibraryFromEngagement(
+  tx: Pick<Prisma.TransactionClient, "libraryEntry" | "seasonWatch">,
+  userId: string,
+  titleId: string,
+  title: Omit<LibraryTitle, "id">,
+  now: Date,
+  engagement: "rating" | "review",
+  seasonId?: string,
+) {
+  if (seasonId) {
+    await recordSeasonWatched(tx, userId, seasonId);
+    return;
+  }
+
+  // Playing records game activity without inferring that the game is complete.
+  const status = title.type === "GAME" ? "PLAYING" : "WATCHED";
+  if (!allowedStatuses(title, now).includes(status)) return;
+  const owned = title.type === "GAME" && engagement === "rating";
+  const { count } = await tx.libraryEntry.createMany({
+    data: { userId, titleId, status, statusSince: now, owned },
+    skipDuplicates: true,
+  });
+  if (owned && count === 0) {
+    await tx.libraryEntry.updateMany({
+      where: { userId, titleId, owned: false },
+      data: { owned: true },
+    });
+  }
 }
 
 function stateForTitle(

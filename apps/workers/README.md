@@ -169,6 +169,16 @@ daily cleanup manually, send a GET request to Wrangler's
 `/cdn-cgi/local/scheduled?cron=<URL-encoded expression>` using an isolated local
 test database and development storage.
 
+For the scoped artwork cleanup rollout, apply
+`20261227000000_preserve_catalogue_media_cleanup_scope` before deploying the
+updated media processor. Pause maintenance and drain old cleanup executions
+before switching processor versions. Resume maintenance after all requests use
+the updated processor. The existing Worker schedule and request contracts stay
+the same. A scoped reservation retains its catalogue title across retries.
+Interrupted reservations created before the migration have no stored title;
+recovery checks the whole artwork slot for shared credits and pending
+replacements in addition to the active version and object ownership checks.
+
 For database-backed tests, use an isolated local database ending in `_test`,
 apply committed migrations and set `DATABASE_URL`, `REDIS_URL`,
 `TOWNHAWLL_DB_INTEGRATION=1` and `TOWNHAWLL_WORKER_INTEGRATION=1`. Wrangler
